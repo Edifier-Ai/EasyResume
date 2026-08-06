@@ -1,0 +1,270 @@
+import { create } from "zustand";
+import type { Resume, Section, SectionType, TemplateId, ContentItem } from "./types";
+import { createContentItem, createId, createResume, createSection } from "./schema";
+import { getResume, saveResume } from "./db";
+
+export type SaveStatus = "idle" | "saving" | "saved";
+
+const HISTORY_LIMIT = 60;
+const SAVE_DEBOUNCE_MS = 700;
+const TEXT_BURST_MS = 800;
+
+function arrayMove<T>(list: T[], from: number, to: number): T[] {
+  const next = list.slice();
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
+}
+
+interface EditorState {
+  resume: Resume | null;
+  past: Resume[];
+  future: Resume[];
+  saveStatus: SaveStatus;
+  loaded: boolean;
+
+  // history coalescing for fast text edits
+  _lastEditKey: string | null;
+  _lastEditAt: number;
+  _saveTimer: ReturnType<typeof setTimeout> | null;
+
+  loadResume: (id: string) => Promise<Resume | null>;
+  newResume: (templateId?: TemplateId) => Resume;
+  setActive: (resume: Resume) => void;
+
+  undo: () => void;
+  redo: () => void;
+  canUndo: () => boolean;
+  canRedo: () => boolean;
+
+  updateBasics: (patch: Partial<Resume["basics"]>) => void;
+  setTemplate: (templateId: TemplateId) => void;
+  setAccentColor: (color: string) => void;
+
+  addSection: (type: SectionType) => string;
+  removeSection: (id: string) => void;
+  renameSection: (id: string, title: string) => void;
+  reorderSections: (from: number, to: number) => void;
+
+  addItem: (sectionId: string) => string;
+  updateItem: (sectionId: string, itemId: string, patch: Partial<ContentItem>) => void;
+  updateItemText: (sectionId: string, itemId: string, html: string) => void;
+  removeItem: (sectionId: string, itemId: string) => void;
+  reorderItems: (sectionId: string, from: number, to: number) => void;
+
+  flushSave: () => Promise<void>;
+}
+
+export const useEditor = create<EditorState>()((set, get) => {
+  // -- internal helpers -----------------------------------------------------
+
+  const scheduleSave = () => {
+    const { _saveTimer } = get();
+    if (_saveTimer) clearTimeout(_saveTimer);
+    set({ saveStatus: "saving" });
+    const timer = setTimeout(async () => {
+      const { resume } = get();
+      if (resume) {
+        await saveResume(resume);
+        set({ saveStatus: "saved" });
+      } else {
+        set({ saveStatus: "idle" });
+      }
+    }, SAVE_DEBOUNCE_MS);
+    set({ _saveTimer: timer });
+  };
+
+  /** Apply a structural change, recording a history snapshot. */
+  const commit = (updater: (r: Resume) => Resume) => {
+    const { resume, past } = get();
+    if (!resume) return;
+    const next = updater(resume);
+    next.meta = { ...next.meta, updatedAt: new Date().toISOString(), version: next.meta.version + 1 };
+    const newPast = [...past, resume].slice(-HISTORY_LIMIT);
+    set({ resume: next, past: newPast, future: [], _lastEditKey: null });
+    scheduleSave();
+  };
+
+  /** Apply a fast text edit with history coalescing (one undo step per burst). */
+  const commitText = (key: string, updater: (r: Resume) => Resume) => {
+    const { resume, past, _lastEditKey, _lastEditAt } = get();
+    if (!resume) return;
+    const now = Date.now();
+    const sameBurst = _lastEditKey === key && now - _lastEditAt < TEXT_BURST_MS;
+    const next = updater(resume);
+    next.meta = { ...next.meta, updatedAt: new Date().toISOString(), version: next.meta.version + 1 };
+    if (sameBurst) {
+      set({ resume: next, _lastEditAt: now });
+    } else {
+      const newPast = [...past, resume].slice(-HISTORY_LIMIT);
+      set({ resume: next, past: newPast, future: [], _lastEditKey: key, _lastEditAt: now });
+    }
+    scheduleSave();
+  };
+
+  const mapSections = (r: Resume, fn: (s: Section) => Section): Resume => ({
+    ...r,
+    sections: r.sections.map(fn),
+  });
+
+  return {
+    resume: null,
+    past: [],
+    future: [],
+    saveStatus: "idle",
+    loaded: false,
+    _lastEditKey: null,
+    _lastEditAt: 0,
+    _saveTimer: null,
+
+    loadResume: async (id) => {
+      const resume = await getResume(id);
+      if (resume) {
+        set({ resume, past: [], future: [], loaded: true, saveStatus: "saved" });
+      } else {
+        set({ resume: null, loaded: true });
+      }
+      return resume ?? null;
+    },
+
+    newResume: (templateId = "classic") => {
+      const resume = createResume(templateId);
+      set({ resume, past: [], future: [], loaded: true, saveStatus: "saving" });
+      void saveResume(resume).then(() => set({ saveStatus: "saved" }));
+      return resume;
+    },
+
+    setActive: (resume) => {
+      set({ resume, past: [], future: [], loaded: true });
+    },
+
+    undo: () => {
+      const { resume, past, future } = get();
+      if (!resume || past.length === 0) return;
+      const prev = past[past.length - 1];
+      set({
+        resume: prev,
+        past: past.slice(0, -1),
+        future: [resume, ...future].slice(0, HISTORY_LIMIT),
+        _lastEditKey: null,
+      });
+      scheduleSave();
+    },
+
+    redo: () => {
+      const { resume, past, future } = get();
+      if (!resume || future.length === 0) return;
+      const next = future[0];
+      set({
+        resume: next,
+        past: [...past, resume].slice(-HISTORY_LIMIT),
+        future: future.slice(1),
+        _lastEditKey: null,
+      });
+      scheduleSave();
+    },
+
+    canUndo: () => get().past.length > 0,
+    canRedo: () => get().future.length > 0,
+
+    updateBasics: (patch) =>
+      commit((r) => ({ ...r, basics: { ...r.basics, ...patch } })),
+
+    setTemplate: (templateId) =>
+      commit((r) => ({ ...r, meta: { ...r.meta, templateId } })),
+
+    setAccentColor: (color) =>
+      commit((r) => ({
+        ...r,
+        meta: { ...r.meta, theme: { ...r.meta.theme, accentColor: color } },
+      })),
+
+    addSection: (type) => {
+      const section = createSection(type);
+      commit((r) => ({ ...r, sections: [...r.sections, section] }));
+      return section.id;
+    },
+
+    removeSection: (id) =>
+      commit((r) => ({ ...r, sections: r.sections.filter((s) => s.id !== id) })),
+
+    renameSection: (id, title) =>
+      commit((r) =>
+        mapSections(r, (s) => (s.id === id ? { ...s, title } : s))
+      ),
+
+    reorderSections: (from, to) =>
+      commit((r) => ({ ...r, sections: arrayMove(r.sections, from, to) })),
+
+    addItem: (sectionId) => {
+      const item = createContentItem();
+      commit((r) =>
+        mapSections(r, (s) =>
+          s.id === sectionId ? { ...s, items: [...s.items, item] } : s
+        )
+      );
+      return item.id;
+    },
+
+    updateItem: (sectionId, itemId, patch) =>
+      commit((r) =>
+        mapSections(r, (s) =>
+          s.id === sectionId
+            ? {
+                ...s,
+                items: s.items.map((it) =>
+                  it.id === itemId ? { ...it, ...patch } : it
+                ),
+              }
+            : s
+        )
+      ),
+
+    updateItemText: (sectionId, itemId, html) =>
+      commitText(`${sectionId}:${itemId}`, (r) =>
+        mapSections(r, (s) =>
+          s.id === sectionId
+            ? {
+                ...s,
+                items: s.items.map((it) =>
+                  it.id === itemId ? { ...it, text: html } : it
+                ),
+              }
+            : s
+        )
+      ),
+
+    removeItem: (sectionId, itemId) =>
+      commit((r) =>
+        mapSections(r, (s) =>
+          s.id === sectionId
+            ? { ...s, items: s.items.filter((it) => it.id !== itemId) }
+            : s
+        )
+      ),
+
+    reorderItems: (sectionId, from, to) =>
+      commit((r) =>
+        mapSections(r, (s) =>
+          s.id === sectionId ? { ...s, items: arrayMove(s.items, from, to) } : s
+        )
+      ),
+
+    flushSave: async () => {
+      const { _saveTimer, resume } = get();
+      if (_saveTimer) clearTimeout(_saveTimer);
+      if (resume) {
+        set({ saveStatus: "saving" });
+        await saveResume(resume);
+        set({ saveStatus: "saved" });
+      }
+    },
+  };
+});
+
+/** Convenience selector for a fresh empty resume id used by the home page. */
+export function buildBlankResume(templateId: TemplateId = "classic"): Resume {
+  return createResume(templateId);
+}
+
+export { createId };
