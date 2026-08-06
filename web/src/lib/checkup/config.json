@@ -1,0 +1,26 @@
+{
+  "$comment": "体检维度权重 —— 外置可配置（PRD E2.7），不写死在代码里",
+  "weights": {
+    "aiTaste": 0.25,
+    "quantification": 0.25,
+    "ats": 0.2,
+    "timeline": 0.15,
+    "length": 0.15
+  },
+  "length": {
+    "charsPerPage": 850,
+    "idealPages": 1,
+    "warnPages": 1.5
+  },
+  "timeline": {
+    "maxGapDays": 92
+  },
+  "quantification": {
+    "weakVerbs": ["负责", "参与", "完成", "协助", "配合", "跟进", "处理", "执行"],
+    "minNumericRatio": 0.6
+  },
+  "aiTaste": {
+    "symmetryWindow": 4,
+    "symmetryLengthTolerance": 0.1
+  }
+}
