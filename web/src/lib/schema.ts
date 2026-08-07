@@ -2,6 +2,7 @@ import { nanoid } from "nanoid";
 import type {
   Basics,
   ContentItem,
+  LayoutSettings,
   Resume,
   Section,
   SectionType,
@@ -15,6 +16,16 @@ export function nowIso(): string {
 export function createId(): string {
   return nanoid(10);
 }
+
+/** 默认排版设置 */
+export const DEFAULT_LAYOUT: LayoutSettings = {
+  fontSize: 12,
+  lineHeight: 1.5,
+  spacing: "normal",
+  pageMargin: 40,
+  sidebarWidthPct: 34,
+  fontFamily: "sans",
+};
 
 export function emptyBasics(): Basics {
   return {
@@ -83,9 +94,26 @@ export function createResume(templateId: TemplateId = "classic"): Resume {
     meta: {
       templateId,
       theme: { accentColor: "#2563eb", darkMode: false },
+      layout: { ...DEFAULT_LAYOUT },
       createdAt: ts,
       updatedAt: ts,
       version: 1,
+    },
+  };
+}
+
+/** 为旧版本（无 layout/photo）的简历补齐默认字段，保证向后兼容 */
+export function migrateResume(resume: Resume): Resume {
+  return {
+    ...resume,
+    basics: { ...emptyBasics(), ...resume.basics },
+    meta: {
+      ...resume.meta,
+      layout: { ...DEFAULT_LAYOUT, ...(resume.meta.layout ?? {}) },
+      theme: {
+        accentColor: resume.meta.theme?.accentColor ?? "#2563eb",
+        darkMode: resume.meta.theme?.darkMode ?? false,
+      },
     },
   };
 }

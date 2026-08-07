@@ -9,18 +9,12 @@ import {
   Redo2,
   Download,
   FileJson,
+  FileCode2,
   FileUp,
   Loader2,
   Check,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,9 +22,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ThemeToggle } from "./ThemeToggle";
+import { DesignPanel } from "./DesignPanel";
 import { useEditor } from "@/lib/store";
-import { exportResumeJSON, importResumeJSON } from "@/lib/export";
-import type { TemplateId } from "@/lib/types";
+import { exportResumeJSON, exportResumeMarkdown, importResumeJSON } from "@/lib/export";
 
 function SaveStatus() {
   const saveStatus = useEditor((s) => s.saveStatus);
@@ -59,7 +53,6 @@ export function TopBar() {
   const redo = useEditor((s) => s.redo);
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
-  const setTemplate = useEditor((s) => s.setTemplate);
   const setActive = useEditor((s) => s.setActive);
   const [exporting, setExporting] = useState(false);
 
@@ -123,19 +116,7 @@ export function TopBar() {
 
       <div className="flex-1" />
 
-      {/* 模板切换 */}
-      <Select
-        value={resume.meta.templateId}
-        onValueChange={(v) => setTemplate(v as TemplateId)}
-      >
-        <SelectTrigger className="h-8 w-[124px]" aria-label="选择模板">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="classic">经典单栏</SelectItem>
-          <SelectItem value="modern">现代双栏</SelectItem>
-        </SelectContent>
-      </Select>
+      <DesignPanel />
 
       {/* 导出 / 导入 */}
       <DropdownMenu>
@@ -151,6 +132,9 @@ export function TopBar() {
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => exportResumeJSON(resume)}>
             <FileJson className="size-4" /> 导出 JSON
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => exportResumeMarkdown(resume)}>
+            <FileCode2 className="size-4" /> 导出 Markdown
           </DropdownMenuItem>
           <label className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none hover:bg-muted">
             <FileUp className="size-4" /> 导入 JSON

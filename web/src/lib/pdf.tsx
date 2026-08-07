@@ -5,21 +5,20 @@ import {
   Page,
   View,
   Text,
-  StyleSheet,
+  Image,
   Font,
   pdf,
 } from "@react-pdf/renderer";
-import type { Resume, Section } from "./types";
+import type { Resume, Section, ContentItem } from "./types";
 import { htmlToLines } from "./richtext";
+import { itemGap, sectionGap, pdfFontFamily } from "./layout";
 
 /**
  * PDF 导出（@react-pdf/renderer，客户端渲染）。
- * - A4 分页正确、无内容截断（react-pdf 自动分页）
- * - 文字层全部为真实 <Text>，可选可复制（ATS 解析友好）
- * - 中文字体：Noto Sans SC（bundled），注册 Regular + Bold
+ * 4 模板 + 排版细调 + 证件照；文字层为真实 <Text>（ATS 友好）。
+ * 中文：Noto Sans SC / Noto Serif SC（bundled）。
  */
 
-// 注册中文字体（只需注册一次）
 if (typeof window !== "undefined") {
   Font.register({
     family: "NotoSansSC",
@@ -28,59 +27,40 @@ if (typeof window !== "undefined") {
       { src: "/fonts/NotoSansSC-Bold.otf", fontWeight: "bold" },
     ],
   });
-  // 连字符会打断中文排版
+  Font.register({
+    family: "NotoSerifSC",
+    fonts: [
+      { src: "/fonts/NotoSerifSC-Regular.otf", fontWeight: "normal" },
+      { src: "/fonts/NotoSerifSC-Bold.otf", fontWeight: "bold" },
+    ],
+  });
   Font.registerHyphenationCallback((word) => [word]);
 }
 
-const styles = StyleSheet.create({
-  page: {
-    fontFamily: "NotoSansSC",
-    fontSize: 9,
-    color: "#1a1a1a",
-    lineHeight: 1.45,
-    padding: "36 40",
-  },
-  name: { fontSize: 20, fontWeight: "bold", marginBottom: 2 },
-  label: { fontSize: 11, color: "#555", marginBottom: 4 },
-  contact: { fontSize: 8.5, color: "#666", marginBottom: 2 },
-  summary: { fontSize: 9, color: "#333", marginTop: 6, marginBottom: 4 },
-  sectionTitle: {
-    fontSize: 10.5,
-    fontWeight: "bold",
-    textTransform: "uppercase",
-    marginTop: 12,
-    marginBottom: 4,
-    paddingBottom: 2,
-    borderBottom: "1 solid #e2e2e2",
-  },
-  item: { marginBottom: 8 },
-  itemHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "baseline",
-  },
-  itemHeading: { fontSize: 9.5, fontWeight: "bold" },
-  itemSubheading: { fontSize: 9, color: "#555", marginLeft: 6 },
-  itemDates: { fontSize: 8, color: "#888" },
-  line: { marginTop: 1 },
-  // modern
-  modernRow: { flexDirection: "row", minHeight: "100%" },
-  sidebar: {
-    width: "32%",
-    padding: "28 20",
-    color: "#ffffff",
-  },
-  sidebarSectionTitle: {
-    fontSize: 9.5,
-    fontWeight: "bold",
-    textTransform: "uppercase",
-    marginTop: 12,
-    marginBottom: 4,
-    borderBottom: "1 solid rgba(255,255,255,0.4)",
-    paddingBottom: 2,
-  },
-  main: { flex: 1, padding: "30 26" },
-});
+interface PSty {
+  family: string;
+  base: number;
+  lh: number;
+  margin: number;
+  sGap: number;
+  iGap: number;
+  accent: string;
+  sidebarPct: number;
+}
+
+function sty(resume: Resume): PSty {
+  const l = resume.meta.layout;
+  return {
+    family: pdfFontFamily(l.fontFamily),
+    base: l.fontSize,
+    lh: l.lineHeight,
+    margin: l.pageMargin,
+    sGap: sectionGap(l),
+    iGap: itemGap(l),
+    accent: resume.meta.theme.accentColor,
+    sidebarPct: l.sidebarWidthPct,
+  };
+}
 
 function fmtDate(v?: string): string {
   if (!v) return "至今";
@@ -88,134 +68,190 @@ function fmtDate(v?: string): string {
   return m ? `${y}.${m.padStart(2, "0")}` : y;
 }
 
-function ItemBlock({ item, accent }: { item: Section["items"][number]; accent: string }) {
+function ItemLines({ item, s }: { item: ContentItem; s: PSty }) {
   const lines = htmlToLines(item.text);
-  const hasHeader = item.heading || item.subheading || item.dates?.start;
   return (
-    <View style={styles.item}>
-      {hasHeader && (
-        <View style={styles.itemHeaderRow}>
-          <View style={{ flexDirection: "row", alignItems: "baseline" }}>
-            {item.heading ? <Text style={styles.itemHeading}>{item.heading}</Text> : null}
-            {item.subheading ? (
-              <Text style={styles.itemSubheading}>{item.subheading}</Text>
-            ) : null}
-          </View>
+    <>
+      {(item.heading || item.subheading) && (
+        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
+          <Text style={{ fontSize: s.base * 1.05, fontWeight: "bold" }}>
+            {item.heading}
+            {item.subheading ? `  ·  ${item.subheading}` : ""}
+          </Text>
           {item.dates?.start ? (
-            <Text style={styles.itemDates}>
+            <Text style={{ fontSize: s.base * 0.85, color: "#888" }}>
               {fmtDate(item.dates.start)} – {fmtDate(item.dates.end)}
             </Text>
           ) : null}
         </View>
       )}
       {lines.map((line, i) => (
-        <Text key={i} style={styles.line}>
+        <Text key={i} style={{ fontSize: s.base, lineHeight: s.lh, marginTop: 1 }}>
           {line}
         </Text>
+      ))}
+    </>
+  );
+}
+
+function SectionView({ section, s }: { section: Section; s: PSty }) {
+  return (
+    <View style={{ marginBottom: s.sGap }}>
+      <Text
+        style={{
+          fontSize: s.base * 1.1,
+          fontWeight: "bold",
+          color: s.accent,
+          borderBottom: `1 solid ${s.accent}33`,
+          paddingBottom: 3,
+          marginBottom: s.iGap,
+        }}
+      >
+        {section.title}
+      </Text>
+      {section.items.map((it) => (
+        <View key={it.id} style={{ marginBottom: s.iGap * 1.5 }}>
+          <ItemLines item={it} s={s} />
+        </View>
       ))}
     </View>
   );
 }
 
-function ClassicDoc({ resume }: { resume: Resume }) {
-  const accent = resume.meta.theme.accentColor;
+function PhotoImg({ resume, width }: { resume: Resume; width: number }) {
+  if (!resume.basics.photo) return null;
+  return (
+    <Image
+      src={resume.basics.photo}
+      style={{ width, height: width * 1.3, objectFit: "cover", borderRadius: 4 }}
+    />
+  );
+}
+
+function ClassicDoc({ resume, s }: { resume: Resume; s: PSty }) {
   const b = resume.basics;
   const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join("  ·  ");
   return (
-    <Page size="A4" style={styles.page}>
-      <Text style={styles.name}>{b.name || "你的姓名"}</Text>
-      {b.label ? <Text style={styles.label}>{b.label}</Text> : null}
-      {contact ? <Text style={styles.contact}>{contact}</Text> : null}
-      {b.summary ? <Text style={styles.summary}>{b.summary}</Text> : null}
-      {resume.sections.map((section) => (
-        <View key={section.id}>
-          <Text style={[styles.sectionTitle, { color: accent }]}>{section.title}</Text>
-          {section.items.map((item) => (
-            <ItemBlock key={item.id} item={item} accent={accent} />
-          ))}
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: s.sGap }}>
+        <View>
+          <Text style={{ fontSize: s.base * 2.1, fontWeight: "bold" }}>{b.name || "你的姓名"}</Text>
+          {b.label ? <Text style={{ fontSize: s.base * 1.15, color: "#555", marginTop: 2 }}>{b.label}</Text> : null}
+          {contact ? <Text style={{ fontSize: s.base * 0.9, color: "#666", marginTop: 4 }}>{contact}</Text> : null}
         </View>
-      ))}
+        <PhotoImg resume={resume} width={s.base * 6} />
+      </View>
+      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap }}>{b.summary}</Text> : null}
+      {resume.sections.map((sec) => <SectionView key={sec.id} section={sec} s={s} />)}
     </Page>
   );
 }
 
 const SIDEBAR_TYPES = new Set(["skill", "education"]);
-
-function ModernDoc({ resume }: { resume: Resume }) {
-  const accent = resume.meta.theme.accentColor;
+function ModernDoc({ resume, s }: { resume: Resume; s: PSty }) {
   const b = resume.basics;
-  const sidebar = resume.sections.filter((s) => SIDEBAR_TYPES.has(s.type));
-  const main = resume.sections.filter((s) => !SIDEBAR_TYPES.has(s.type));
-  const contactLines = [b.email, b.phone, b.location, b.url].filter(Boolean);
-
+  const sidebar = resume.sections.filter((x) => SIDEBAR_TYPES.has(x.type));
+  const main = resume.sections.filter((x) => !SIDEBAR_TYPES.has(x.type));
   return (
-    <Page size="A4" style={[styles.page, { padding: 0 }]}>
-      <View style={styles.modernRow}>
-        <View style={[styles.sidebar, { backgroundColor: accent }]}>
-          <Text style={{ fontSize: 17, fontWeight: "bold" }}>{b.name || "你的姓名"}</Text>
-          {b.label ? <Text style={{ fontSize: 9.5, marginTop: 3 }}>{b.label}</Text> : null}
-          <View style={{ marginTop: 10 }}>
-            {contactLines.map((line) => (
-              <Text key={line} style={{ fontSize: 8, marginBottom: 1 }}>
-                {line}
-              </Text>
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: 0 }}>
+      <View style={{ flexDirection: "row", minHeight: "100%" }}>
+        <View style={{ width: `${s.sidebarPct}%`, backgroundColor: s.accent, color: "#fff", padding: s.margin * 0.7 }}>
+          <PhotoImg resume={resume} width={s.base * 5.5} />
+          <Text style={{ fontSize: s.base * 1.8, fontWeight: "bold", marginTop: 6 }}>{b.name || "你的姓名"}</Text>
+          {b.label ? <Text style={{ fontSize: s.base * 0.95, marginTop: 2 }}>{b.label}</Text> : null}
+          <View style={{ marginTop: s.iGap, marginBottom: s.iGap }}>
+            {[b.email, b.phone, b.location, b.url].filter(Boolean).map((x) => (
+              <Text key={x} style={{ fontSize: s.base * 0.85, marginBottom: 1 }}>{x}</Text>
             ))}
           </View>
-          {b.summary ? (
-            <Text style={{ fontSize: 8.5, marginTop: 10 }}>{b.summary}</Text>
-          ) : null}
-          {sidebar.map((section) => (
-            <View key={section.id}>
-              <Text style={styles.sidebarSectionTitle}>{section.title}</Text>
-              {section.items.map((item) => (
-                <View key={item.id} style={{ marginBottom: 6 }}>
-                  {item.heading ? (
-                    <Text style={{ fontSize: 9, fontWeight: "bold" }}>{item.heading}</Text>
-                  ) : null}
-                  {item.subheading ? (
-                    <Text style={{ fontSize: 8, opacity: 0.85 }}>{item.subheading}</Text>
-                  ) : null}
-                  {htmlToLines(item.text).map((line, i) => (
-                    <Text key={i} style={{ fontSize: 8, marginTop: 1 }}>
-                      {line}
-                    </Text>
+          {b.summary ? <Text style={{ fontSize: s.base * 0.9, lineHeight: s.lh, marginBottom: s.iGap }}>{b.summary}</Text> : null}
+          {sidebar.map((sec) => (
+            <View key={sec.id} style={{ marginBottom: s.sGap }}>
+              <Text style={{ fontSize: s.base * 1.05, fontWeight: "bold", borderBottom: "1 solid rgba(255,255,255,0.4)", paddingBottom: 2, marginBottom: s.iGap }}>
+                {sec.title}
+              </Text>
+              {sec.items.map((it) => (
+                <View key={it.id} style={{ marginBottom: s.iGap }}>
+                  {it.heading ? <Text style={{ fontSize: s.base * 0.95, fontWeight: "bold" }}>{it.heading}</Text> : null}
+                  {htmlToLines(it.text).map((l2, i) => (
+                    <Text key={i} style={{ fontSize: s.base * 0.9, lineHeight: s.lh, marginTop: 1 }}>{l2}</Text>
                   ))}
                 </View>
               ))}
             </View>
           ))}
         </View>
-        <View style={styles.main}>
-          {main.map((section) => (
-            <View key={section.id}>
-              <Text style={[styles.sectionTitle, { color: accent }]}>{section.title}</Text>
-              {section.items.map((item) => (
-                <ItemBlock key={item.id} item={item} accent={accent} />
-              ))}
-            </View>
-          ))}
+        <View style={{ flex: 1, padding: s.margin * 0.8 }}>
+          {main.map((sec) => <SectionView key={sec.id} section={sec} s={s} />)}
         </View>
       </View>
     </Page>
   );
 }
 
-export function ResumePDFDocument({ resume }: { resume: Resume }) {
+function MinimalDoc({ resume, s }: { resume: Resume; s: PSty }) {
+  const b = resume.basics;
+  const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join(" | ");
   return (
-    <Document
-      title={`${resume.basics.name || "简历"}-简历`}
-      author={resume.basics.name || "Easy Resume"}
-    >
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
+      <View style={{ alignItems: "center", marginBottom: s.sGap }}>
+        <Text style={{ fontSize: s.base * 1.9, fontWeight: "bold", letterSpacing: 2 }}>{b.name || "你的姓名"}</Text>
+        {b.label ? <Text style={{ fontSize: s.base, color: "#555", marginTop: 2 }}>{b.label}</Text> : null}
+        {contact ? <Text style={{ fontSize: s.base * 0.85, color: "#666", marginTop: 3 }}>{contact}</Text> : null}
+      </View>
+      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap, textAlign: "center" }}>{b.summary}</Text> : null}
+      {resume.sections.map((sec) => (
+        <View key={sec.id} style={{ marginBottom: s.sGap }}>
+          <Text style={{ fontSize: s.base * 0.95, fontWeight: "bold", letterSpacing: 3, borderBottom: "1 solid #cccccc", paddingBottom: 3, marginBottom: s.iGap }}>
+            {sec.title}
+          </Text>
+          {sec.items.map((it) => (
+            <View key={it.id} style={{ marginBottom: s.iGap * 1.5 }}>
+              <ItemLines item={it} s={s} />
+            </View>
+          ))}
+        </View>
+      ))}
+    </Page>
+  );
+}
+
+function ElegantDoc({ resume, s }: { resume: Resume; s: PSty }) {
+  const b = resume.basics;
+  const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join("  ·  ");
+  return (
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", borderBottom: `2 solid ${s.accent}`, paddingBottom: s.iGap, marginBottom: s.sGap }}>
+        <View>
+          <Text style={{ fontSize: s.base * 2.2, fontWeight: "bold" }}>{b.name || "你的姓名"}</Text>
+          {b.label ? <Text style={{ fontSize: s.base * 1.1, color: s.accent, marginTop: 2 }}>{b.label}</Text> : null}
+          {contact ? <Text style={{ fontSize: s.base * 0.9, color: "#666", marginTop: 4 }}>{contact}</Text> : null}
+        </View>
+        <PhotoImg resume={resume} width={s.base * 6} />
+      </View>
+      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap }}>{b.summary}</Text> : null}
+      {resume.sections.map((sec) => <SectionView key={sec.id} section={sec} s={s} />)}
+    </Page>
+  );
+}
+
+export function ResumePDFDocument({ resume }: { resume: Resume }) {
+  const s = sty(resume);
+  return (
+    <Document title={`${resume.basics.name || "简历"}-简历`} author={resume.basics.name || "Easy Resume"}>
       {resume.meta.templateId === "modern" ? (
-        <ModernDoc resume={resume} />
+        <ModernDoc resume={resume} s={s} />
+      ) : resume.meta.templateId === "minimal" ? (
+        <MinimalDoc resume={resume} s={s} />
+      ) : resume.meta.templateId === "elegant" ? (
+        <ElegantDoc resume={resume} s={s} />
       ) : (
-        <ClassicDoc resume={resume} />
+        <ClassicDoc resume={resume} s={s} />
       )}
     </Document>
   );
 }
 
-/** 生成并下载 PDF（文件名默认"姓名-简历.pdf"） */
 export async function exportResumePDF(resume: Resume): Promise<void> {
   const blob = await pdf(<ResumePDFDocument resume={resume} />).toBlob();
   const name = resume.basics.name?.trim() || "未命名";

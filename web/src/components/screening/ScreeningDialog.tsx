@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { motion } from "motion/react";
 import { Loader2, Crosshair, MapPin, Share2, XCircle, CheckCircle2 } from "lucide-react";
 import {
   Dialog,
@@ -14,7 +16,6 @@ import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
 import { useScreening, type AgentSlot } from "@/lib/screening";
 import { locateSection } from "@/lib/locate";
 import type { AgentPersona, Resume } from "@/lib/types";
-import { useState } from "react";
 import { ShareDialog } from "./ShareDialog";
 
 function AgentCard({
@@ -162,12 +163,18 @@ export function ScreeningDialog({
         )}
 
         <div className="grid gap-3">
-          {AGENTS.map((agent) => (
-            <AgentCard
+          {AGENTS.map((agent, i) => (
+            <motion.div
               key={agent.id}
-              agent={agent}
-              slot={slots[agent.id] ?? { state: "pending" }}
-            />
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.3, delay: i * 0.06, ease: "easeOut" }}
+            >
+              <AgentCard
+                agent={agent}
+                slot={slots[agent.id] ?? { state: "pending" }}
+              />
+            </motion.div>
           ))}
         </div>
 

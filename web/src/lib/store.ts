@@ -1,6 +1,6 @@
 import { create } from "zustand";
-import type { Resume, Section, SectionType, TemplateId, ContentItem } from "./types";
-import { createContentItem, createId, createResume, createSection } from "./schema";
+import type { Resume, Section, SectionType, TemplateId, ContentItem, LayoutSettings } from "./types";
+import { createContentItem, createId, createResume, createSection, migrateResume } from "./schema";
 import { getResume, saveResume } from "./db";
 
 export type SaveStatus = "idle" | "saving" | "saved";
@@ -38,8 +38,10 @@ interface EditorState {
   canRedo: () => boolean;
 
   updateBasics: (patch: Partial<Resume["basics"]>) => void;
+  setPhoto: (dataUrl: string | undefined) => void;
   setTemplate: (templateId: TemplateId) => void;
   setAccentColor: (color: string) => void;
+  setLayout: (patch: Partial<LayoutSettings>) => void;
 
   addSection: (type: SectionType) => string;
   removeSection: (id: string) => void;
@@ -118,13 +120,14 @@ export const useEditor = create<EditorState>()((set, get) => {
     _saveTimer: null,
 
     loadResume: async (id) => {
-      const resume = await getResume(id);
+      const raw = await getResume(id);
+      const resume = raw ? migrateResume(raw) : null;
       if (resume) {
         set({ resume, past: [], future: [], loaded: true, saveStatus: "saved" });
       } else {
         set({ resume: null, loaded: true });
       }
-      return resume ?? null;
+      return resume;
     },
 
     newResume: (templateId = "classic") => {
@@ -135,7 +138,7 @@ export const useEditor = create<EditorState>()((set, get) => {
     },
 
     setActive: (resume) => {
-      set({ resume, past: [], future: [], loaded: true });
+      set({ resume: migrateResume(resume), past: [], future: [], loaded: true });
     },
 
     undo: () => {
@@ -170,6 +173,9 @@ export const useEditor = create<EditorState>()((set, get) => {
     updateBasics: (patch) =>
       commit((r) => ({ ...r, basics: { ...r.basics, ...patch } })),
 
+    setPhoto: (dataUrl) =>
+      commit((r) => ({ ...r, basics: { ...r.basics, photo: dataUrl } })),
+
     setTemplate: (templateId) =>
       commit((r) => ({ ...r, meta: { ...r.meta, templateId } })),
 
@@ -177,6 +183,12 @@ export const useEditor = create<EditorState>()((set, get) => {
       commit((r) => ({
         ...r,
         meta: { ...r.meta, theme: { ...r.meta.theme, accentColor: color } },
+      })),
+
+    setLayout: (patch) =>
+      commit((r) => ({
+        ...r,
+        meta: { ...r.meta, layout: { ...r.meta.layout, ...patch } },
       })),
 
     addSection: (type) => {

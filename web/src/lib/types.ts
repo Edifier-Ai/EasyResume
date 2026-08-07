@@ -25,6 +25,8 @@ export interface Basics {
   url: string;
   summary: string; // 个人简介
   location: string;
+  /** 证件照 / 头像（dataURL，canvas 压缩后存本地） */
+  photo?: string;
   profiles: ProfileLink[];
 }
 
@@ -83,16 +85,36 @@ export interface Section {
 // 简历主题与模板
 // ---------------------------------------------------------------------------
 
-export type TemplateId = "classic" | "modern";
+export type TemplateId = "classic" | "modern" | "minimal" | "elegant";
 
 export interface ResumeTheme {
   accentColor: string;
   darkMode: boolean;
 }
 
+export type FontFamilyId = "sans" | "serif";
+export type SpacingId = "compact" | "normal" | "loose";
+
+/** 排版细调（对齐/超越 Magic Resume 的自定义主题能力） */
+export interface LayoutSettings {
+  /** 正文字号（px/pt） */
+  fontSize: number;
+  /** 行高倍数 */
+  lineHeight: number;
+  /** 段距/分区间距档位 */
+  spacing: SpacingId;
+  /** 页面边距（px/pt） */
+  pageMargin: number;
+  /** 侧栏模板的侧栏宽度百分比 */
+  sidebarWidthPct: number;
+  /** 字体族 */
+  fontFamily: FontFamilyId;
+}
+
 export interface ResumeMeta {
   templateId: TemplateId;
   theme: ResumeTheme;
+  layout: LayoutSettings;
   createdAt: string;
   updatedAt: string;
   /** 乐观锁，为 M2+ 多端同步预留 */

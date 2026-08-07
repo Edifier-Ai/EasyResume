@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { motion } from "motion/react";
 import { ResumePreview } from "./ResumePreview";
 import type { Resume } from "@/lib/types";
 
@@ -30,7 +31,11 @@ export function PreviewPane({ resume }: { resume: Resume }) {
 
   return (
     <div ref={containerRef} className="w-full">
-      <div
+      <motion.div
+        key={resume.meta.templateId}
+        initial={{ opacity: 0, y: 8 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.25, ease: "easeOut" }}
         className="relative mx-auto"
         style={{ width: A4_WIDTH * scale, height: A4_HEIGHT * scale }}
       >
@@ -44,7 +49,7 @@ export function PreviewPane({ resume }: { resume: Resume }) {
         >
           <ResumePreview resume={resume} />
         </div>
-      </div>
+      </motion.div>
     </div>
   );
 }

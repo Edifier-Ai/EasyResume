@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
+import { motion } from "motion/react";
 import {
   Plus,
   Sparkles,
@@ -172,9 +173,14 @@ export function HomeClient() {
           </div>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {summaries.map((s) => (
-              <div
+            {summaries.map((s, i) => (
+              <motion.div
                 key={s.id}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.3, delay: i * 0.05, ease: "easeOut" }}
+              >
+              <div
                 className="group relative cursor-pointer rounded-xl border border-border bg-card p-4 transition-shadow hover:shadow-md"
                 onClick={() => router.push(`/editor/${s.id}`)}
               >
@@ -224,6 +230,7 @@ export function HomeClient() {
                   {s.templateId === "modern" ? "现代双栏" : "经典单栏"} · 更新于 {timeAgo(s.updatedAt)}
                 </p>
               </div>
+              </motion.div>
             ))}
           </div>
         )}

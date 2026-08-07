@@ -1,34 +1,64 @@
 "use client";
 
-import { MonitorSmartphone } from "lucide-react";
+import { useState } from "react";
+import { PencilLine, ShieldCheck, Eye } from "lucide-react";
 import { TopBar } from "./TopBar";
 import { BasicsEditor } from "./BasicsEditor";
 import { SectionList } from "./SectionList";
 import { CheckupPanel } from "@/components/checkup/CheckupPanel";
 import { PreviewPane } from "@/components/preview/PreviewPane";
 import { useEditor } from "@/lib/store";
+import { cn } from "@/lib/utils";
+
+type MobileView = "edit" | "checkup" | "preview";
+
+const MOBILE_TABS: { id: MobileView; label: string; icon: React.ReactNode }[] = [
+  { id: "edit", label: "编辑", icon: <PencilLine className="size-4" /> },
+  { id: "checkup", label: "体检", icon: <ShieldCheck className="size-4" /> },
+  { id: "preview", label: "预览", icon: <Eye className="size-4" /> },
+];
 
 /**
- * 编辑器主界面：左侧编辑区 + 右侧（体检面板 + 实时预览）。
- * 移动端（E1.11）：仅预览与导出，编辑提示去桌面端。
+ * 编辑器主界面。
+ * 桌面：左编辑 + 右（体检 + 预览）。
+ * 移动端（E1.11 升级）：底部"编辑/体检/预览"三页签，可编辑而非仅预览。
  */
 export function EditorShell() {
   const resume = useEditor((s) => s.resume);
+  const [mobileView, setMobileView] = useState<MobileView>("edit");
   if (!resume) return null;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <TopBar />
 
-      {/* 移动端提示 */}
-      <div className="flex items-center gap-2 border-b border-warning/30 bg-warning/10 px-4 py-2 text-sm text-warning md:hidden">
-        <MonitorSmartphone className="size-4" />
-        移动端仅支持预览与导出，请在桌面端编辑
+      {/* 移动端页签 */}
+      <div className="flex border-b border-border md:hidden">
+        {MOBILE_TABS.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setMobileView(t.id)}
+            className={cn(
+              "flex flex-1 items-center justify-center gap-1.5 py-2.5 text-sm transition-colors",
+              mobileView === t.id
+                ? "border-b-2 border-primary font-medium text-primary"
+                : "text-muted-foreground"
+            )}
+          >
+            {t.icon} {t.label}
+          </button>
+        ))}
       </div>
 
       <main className="flex flex-1 overflow-hidden">
-        {/* 编辑区（桌面端） */}
-        <div className="hidden w-[46%] min-w-[380px] flex-col overflow-y-auto border-r border-border bg-muted/20 p-4 md:flex">
+        {/* 编辑区 */}
+        <div
+          className={cn(
+            "w-full flex-col overflow-y-auto border-r border-border bg-muted/20 p-4 md:flex md:w-[46%] md:min-w-[380px]",
+            mobileView === "edit" ? "flex" : "hidden"
+          )}
+        >
           <div className="space-y-4 pb-16">
             <BasicsEditor />
             <SectionList />
@@ -38,10 +68,12 @@ export function EditorShell() {
         {/* 右侧：体检 + 预览 */}
         <div className="flex flex-1 flex-col overflow-y-auto bg-muted/10 p-4">
           <div className="mx-auto w-full max-w-3xl space-y-4 pb-16">
-            <div className="hidden md:block">
+            <div className={cn("md:block", mobileView === "checkup" ? "block" : "hidden")}>
               <CheckupPanel />
             </div>
-            <PreviewPane resume={resume} />
+            <div className={cn("md:block", mobileView === "preview" ? "block" : "hidden")}>
+              <PreviewPane resume={resume} />
+            </div>
           </div>
         </div>
       </main>

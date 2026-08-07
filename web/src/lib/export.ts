@@ -1,4 +1,5 @@
 import type { Resume } from "./types";
+import { htmlToLines } from "./richtext";
 
 /** 触发浏览器下载一个 Blob */
 function downloadBlob(blob: Blob, filename: string) {
@@ -30,7 +31,33 @@ export function exportResumeJSON(resume: Resume) {
   downloadBlob(blob, resumeFileName(resume, "json"));
 }
 
-/** 导入 JSON：兼容带 wrapper 与裸 resume 两种格式 */
+/** 导出 Markdown（列表项转为 "- "） */
+export function exportResumeMarkdown(resume: Resume) {
+  const b = resume.basics;
+  const lines: string[] = [];
+  lines.push(`# ${b.name || "未命名"}`);
+  if (b.label) lines.push(``, `**${b.label}**`);
+  const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join(" | ");
+  if (contact) lines.push(``, contact);
+  if (b.summary) lines.push(``, `> ${b.summary}`);
+
+  for (const section of resume.sections) {
+    lines.push(``, `## ${section.title}`);
+    for (const item of section.items) {
+      const head = [item.heading, item.subheading].filter(Boolean).join(" · ");
+      const dates = item.dates?.start
+        ? `（${item.dates.start} ~ ${item.dates.end || "至今"}）`
+        : "";
+      if (head) lines.push(``, `### ${head}${dates}`);
+      for (const line of htmlToLines(item.text)) {
+        lines.push(line.startsWith("• ") ? `- ${line.slice(2)}` : line);
+      }
+    }
+  }
+
+  const blob = new Blob([lines.join("\n")], { type: "text/markdown" });
+  downloadBlob(blob, resumeFileName(resume, "md"));
+}
 export async function importResumeJSON(file: File): Promise<Resume> {
   const text = await file.text();
   const parsed = JSON.parse(text) as unknown;
