@@ -29,4 +29,4 @@ Next.js 16（App Router / Turbopack）· Tiptap v3 · Zustand + idb-keyval（Ind
 
 ## 当前状态与下一步
 
-M1 五大 Epic 已实现并经浏览器逐页验证（构建通过，2026-08-06）。下一步：配置真实 LLM Key（`ANTHROPIC_API_KEY`/`DEEPSEEK_API_KEY` 或 BYOK）跑真实首筛；品牌 favicon/OG 设计；Cloudflare Worker 部署；PII 脱敏管道（M1.5，待技术验证）。
+M1 五大 Epic 已实现并经浏览器逐页验证；编辑器已对齐并超越 Magic Resume（证件照、排版细调、4 模板、黑体/宋体、Markdown 导出、移动端可编辑、动画），2026-08-07。下一步：配置真实 LLM Key 跑真实首筛；品牌 favicon/OG 设计；Cloudflare Worker 部署；PII 脱敏管道（M1.5）。

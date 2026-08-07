@@ -13,6 +13,15 @@
 
 本产品参考 Magic Resume 的**产品形态**（实时预览/自动保存/PDF 导出等通用模式），但**代码、资源、品牌全部自研原创，零源代码复用**。不克隆参考仓库，提交历史即为自研合规证据。
 
+## 编辑器能力（对齐并超越参考对象）
+
+- 4 套模板：经典单栏 / 现代双栏 / 极简 / 典雅，一键切换不丢内容
+- 证件照/头像上传（canvas 压缩，仅存本地）
+- 排版细调：字号 / 行高 / 间距 / 页边距 / 侧栏宽 / 强调色 / 黑体·宋体
+- 导出：PDF（ATS 友好）/ JSON / Markdown；导入 JSON
+- 移动端可编辑（编辑/体检/预览三页签），桌面端左编辑右预览
+- 撤销重做、自动保存、深色模式、多份简历管理
+
 ## 技术栈
 
 | 层 | 选择 |
@@ -21,7 +30,7 @@
 | 富文本 | Tiptap v3 |
 | 状态 | Zustand（+ idb-keyval IndexedDB 持久层） |
 | 样式 | Tailwind CSS v4 + shadcn/ui（radix-nova） |
-| PDF | @react-pdf/renderer（客户端，bundled Noto Sans SC，ATS 友好文字层） |
+| PDF | @react-pdf/renderer（客户端，bundled Noto Sans SC + Noto Serif SC，ATS 友好文字层） |
 | 拖拽 | @dnd-kit |
 | 动画 | Motion |
 | 后端（生产） | Cloudflare Workers + KV（极薄无状态代理 + 分享快照 30 天 TTL）；开发版为 Next route handlers |
