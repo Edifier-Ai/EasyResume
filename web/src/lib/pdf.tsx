@@ -118,12 +118,12 @@ function SectionView({ section, s }: { section: Section; s: PSty }) {
   );
 }
 
-function PhotoImg({ resume, width }: { resume: Resume; width: number }) {
+function PhotoImg({ resume, width, rounded = false }: { resume: Resume; width: number; rounded?: boolean }) {
   if (!resume.basics.photo) return null;
   return (
     <Image
       src={resume.basics.photo}
-      style={{ width, height: width * 1.3, objectFit: "cover", borderRadius: 4 }}
+      style={{ width, height: width * 1.3, objectFit: "cover", borderRadius: rounded ? width / 2 : 4 }}
     />
   );
 }
@@ -156,7 +156,7 @@ function ModernDoc({ resume, s }: { resume: Resume; s: PSty }) {
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: 0 }}>
       <View style={{ flexDirection: "row", minHeight: "100%" }}>
         <View style={{ width: `${s.sidebarPct}%`, backgroundColor: s.accent, color: "#fff", padding: s.margin * 0.7 }}>
-          <PhotoImg resume={resume} width={s.base * 5.5} />
+          <PhotoImg resume={resume} width={s.base * 5.5} rounded />
           <Text style={{ fontSize: s.base * 1.8, fontWeight: "bold", marginTop: 6 }}>{b.name || "你的姓名"}</Text>
           {b.label ? <Text style={{ fontSize: s.base * 0.95, marginTop: 2 }}>{b.label}</Text> : null}
           <View style={{ marginTop: s.iGap, marginBottom: s.iGap }}>
@@ -173,6 +173,7 @@ function ModernDoc({ resume, s }: { resume: Resume; s: PSty }) {
               {sec.items.map((it) => (
                 <View key={it.id} style={{ marginBottom: s.iGap }}>
                   {it.heading ? <Text style={{ fontSize: s.base * 0.95, fontWeight: "bold" }}>{it.heading}</Text> : null}
+                  {it.subheading ? <Text style={{ fontSize: s.base * 0.85, opacity: 0.85 }}>{it.subheading}</Text> : null}
                   {htmlToLines(it.text).map((l2, i) => (
                     <Text key={i} style={{ fontSize: s.base * 0.9, lineHeight: s.lh, marginTop: 1 }}>{l2}</Text>
                   ))}
@@ -195,6 +196,11 @@ function MinimalDoc({ resume, s }: { resume: Resume; s: PSty }) {
   return (
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
       <View style={{ alignItems: "center", marginBottom: s.sGap }}>
+        {resume.basics.photo ? (
+          <View style={{ marginBottom: s.iGap }}>
+            <PhotoImg resume={resume} width={s.base * 5} rounded />
+          </View>
+        ) : null}
         <Text style={{ fontSize: s.base * 1.9, fontWeight: "bold", letterSpacing: 2 }}>{b.name || "你的姓名"}</Text>
         {b.label ? <Text style={{ fontSize: s.base, color: "#555", marginTop: 2 }}>{b.label}</Text> : null}
         {contact ? <Text style={{ fontSize: s.base * 0.85, color: "#666", marginTop: 3 }}>{contact}</Text> : null}
@@ -229,7 +235,7 @@ function ElegantDoc({ resume, s }: { resume: Resume; s: PSty }) {
         </View>
         <PhotoImg resume={resume} width={s.base * 6} />
       </View>
-      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap }}>{b.summary}</Text> : null}
+      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap, fontStyle: "italic" }}>{b.summary}</Text> : null}
       {resume.sections.map((sec) => <SectionView key={sec.id} section={sec} s={s} />)}
     </Page>
   );

@@ -66,7 +66,12 @@ export function EditorShell() {
         </div>
 
         {/* 右侧：体检 + 预览 */}
-        <div className="flex flex-1 flex-col overflow-y-auto bg-muted/10 p-4">
+        <div
+          className={cn(
+            "flex-1 flex-col overflow-y-auto bg-muted/10 p-4",
+            mobileView === "edit" ? "hidden md:flex" : "flex md:flex"
+          )}
+        >
           <div className="mx-auto w-full max-w-3xl space-y-4 pb-16">
             <div className={cn("md:block", mobileView === "checkup" ? "block" : "hidden")}>
               <CheckupPanel />

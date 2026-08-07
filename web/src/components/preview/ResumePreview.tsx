@@ -102,7 +102,7 @@ function SectionBlock({ section, sty }: { section: Section; sty: Sty }) {
   return (
     <section>
       <SectionTitle title={section.title} sty={sty} />
-      <div style={{ display: "grid", gap: sty.iGap * 2 }}>
+      <div style={{ display: "grid", gap: sty.iGap * 1.5 }}>
         {section.items.map((item) => (
           <ItemBody key={item.id} item={item} sty={sty} />
         ))}
@@ -194,6 +194,11 @@ function MinimalTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
   return (
     <div style={{ padding: sty.l.pageMargin, fontFamily: sty.font }}>
       <header style={{ marginBottom: sty.sGap, textAlign: "center" }}>
+        {resume.basics.photo && (
+          <div style={{ display: "flex", justifyContent: "center", marginBottom: sty.iGap }}>
+            <Photo resume={resume} size={sty.base * 5} rounded />
+          </div>
+        )}
         <h1 style={{ fontSize: sty.base * 1.9, fontWeight: 600, letterSpacing: 2 }}>{b.name || "你的姓名"}</h1>
         {b.label && <p style={{ fontSize: sty.base, color: "var(--muted-foreground)", marginTop: 2 }}>{b.label}</p>}
         {contact && <p style={{ fontSize: sty.base * 0.85, color: "var(--muted-foreground)", marginTop: 4 }}>{contact}</p>}

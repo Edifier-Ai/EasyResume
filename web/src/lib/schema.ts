@@ -4,6 +4,7 @@ import type {
   ContentItem,
   LayoutSettings,
   Resume,
+  ResumeMeta,
   Section,
   SectionType,
   TemplateId,
@@ -102,17 +103,22 @@ export function createResume(templateId: TemplateId = "classic"): Resume {
   };
 }
 
-/** 为旧版本（无 layout/photo）的简历补齐默认字段，保证向后兼容 */
+/** 为旧版本（无 layout/photo/meta）的简历补齐默认字段，保证向后兼容 */
 export function migrateResume(resume: Resume): Resume {
+  const meta = (resume.meta ?? {}) as Partial<ResumeMeta>;
+  const ts = nowIso();
   return {
     ...resume,
     basics: { ...emptyBasics(), ...resume.basics },
     meta: {
-      ...resume.meta,
-      layout: { ...DEFAULT_LAYOUT, ...(resume.meta.layout ?? {}) },
+      templateId: meta.templateId ?? "classic",
+      createdAt: meta.createdAt ?? ts,
+      updatedAt: meta.updatedAt ?? ts,
+      version: meta.version ?? 1,
+      layout: { ...DEFAULT_LAYOUT, ...(meta.layout ?? {}) },
       theme: {
-        accentColor: resume.meta.theme?.accentColor ?? "#2563eb",
-        darkMode: resume.meta.theme?.darkMode ?? false,
+        accentColor: meta.theme?.accentColor ?? "#2563eb",
+        darkMode: meta.theme?.darkMode ?? false,
       },
     },
   };

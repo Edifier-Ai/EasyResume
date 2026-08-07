@@ -36,13 +36,12 @@ export function htmlToLines(html: string): string[] {
         if (text) lines.push(`• ${decodeEntities(text)}`);
       } else if (tag === "br") {
         lines.push("");
-      } else if (["p", "div", "ul", "ol", "h1", "h2", "h3", "h4"].includes(tag)) {
-        if (tag === "ul" || tag === "ol") {
-          el.childNodes.forEach((li) => walk(li));
-        } else {
-          const text = (el.textContent ?? "").trim();
-          if (text) lines.push(decodeEntities(text));
-        }
+      } else if (tag === "ul" || tag === "ol") {
+        // 递归进列表，让子级 <li> 命中上面的 bullet 分支
+        walk(el);
+      } else if (["p", "div", "h1", "h2", "h3", "h4"].includes(tag)) {
+        const text = (el.textContent ?? "").trim();
+        if (text) lines.push(decodeEntities(text));
       } else {
         walk(el);
       }
