@@ -21,7 +21,7 @@ Next.js 16（App Router / Turbopack）· Tiptap v3 · Zustand + idb-keyval（Ind
 - `web/src/lib`：`types/schema/store/db`（数据与持久层）、`checkup/`（本地规则引擎，权重外置 `config.json`）、`llm/`（代理+BYOK+演示兜底）、`agents/`（5 人格 JSON）、`share.ts`、`privacy.ts`。
 - **数据只存浏览器 IndexedDB**；服务端零持久化（分享快照除外，30 天 TTL）。
 - HR 一律用黑话代称（宇宙厂/企鹅厂/福报厂/外企/体制内），不出现真实公司名/logo。
-- **参考不 Fork**：不读、不复制 Magic Resume 任何源码与资源。
+- **参考不 Fork**：默认不读、不复制 Magic Resume 任何代码与资源（合规基线见 `docs/PRD-M1.md` §3.2）；仅当用户逐次会话明确授权时，可对照其开源仓库提取字段/功能清单做对齐，实现一律自研代码。
 
 ## 写 Next 代码前必读
 
