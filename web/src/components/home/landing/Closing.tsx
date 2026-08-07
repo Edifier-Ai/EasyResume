@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { ArrowRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { FadeIn } from "@/components/shared/Animated";
+import { AGENT_DISCLAIMER } from "@/lib/agents";
+
+export function ClosingCta() {
+  return (
+    <section className="border-t border-border bg-muted/30">
+      <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:py-24">
+        <FadeIn>
+          <p className="font-mono text-xs font-semibold uppercase tracking-[0.3em] text-muted-foreground">
+            Easy Resume
+          </p>
+          <h2 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
+            投递之前，先过自己这一关
+          </h2>
+          <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
+            先把简历写明白，再让 5 位「大厂 HR」替你把关。免费，无需注册。
+          </p>
+          <div className="mt-8">
+            <Button size="lg" asChild className="h-11 px-7 text-base">
+              <Link href="/dashboard">
+                免费开始使用 <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+          </div>
+          <p className="mt-4 text-xs text-muted-foreground">
+            简历数据只存本地 · 每天 10 次免费首筛
+          </p>
+        </FadeIn>
+      </div>
+    </section>
+  );
+}
+
+export function SiteFooter() {
+  return (
+    <footer className="border-t border-border">
+      <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 px-4 py-8 text-center">
+        <p className="text-sm font-semibold">Easy Resume · 简单简历</p>
+        <nav className="flex items-center gap-4 text-xs text-muted-foreground">
+          <Link href="/dashboard" className="hover:text-foreground">我的简历</Link>
+          <Link href="/privacy" className="hover:text-foreground">隐私说明</Link>
+          <Link href="/settings" className="hover:text-foreground">设置</Link>
+        </nav>
+        <p className="max-w-xl text-xs text-muted-foreground">{AGENT_DISCLAIMER}</p>
+      </div>
+    </footer>
+  );
+}

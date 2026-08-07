@@ -89,8 +89,8 @@ export function TopBar() {
 
   return (
     <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur">
-      <Button variant="ghost" size="icon" asChild aria-label="返回">
-        <Link href="/">
+      <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
+        <Link href="/dashboard">
           <ArrowLeft className="size-4" />
         </Link>
       </Button>

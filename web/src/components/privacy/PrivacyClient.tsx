@@ -38,8 +38,8 @@ export function PrivacyClient() {
     <div className="min-h-screen">
       <header className="border-b border-border">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
-          <Button variant="ghost" size="icon" asChild aria-label="返回">
-            <Link href="/">
+          <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
+            <Link href="/dashboard">
               <ArrowLeft className="size-4" />
             </Link>
           </Button>

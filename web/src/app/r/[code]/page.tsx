@@ -98,7 +98,7 @@ export default async function SharePage({
 
         {/* 转化 CTA（E4.4） */}
         <Link
-          href="/"
+          href="/dashboard"
           className="mt-8 block rounded-xl bg-primary py-4 text-center text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
         >
           你的简历能过几关？在 Easy Resume 免费测 →

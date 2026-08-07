@@ -78,6 +78,11 @@
   --chart-4: oklch(0.371 0 0);
   --chart-5: oklch(0.269 0 0);
   --radius: 0.625rem;
+  /* 分数文字色（对比度过 AA，与 scoreHex 语义一致：≥80/≥60/≥40/<40） */
+  --score-text-high: #047857;
+  --score-text-good: #1d4ed8;
+  --score-text-mid: #b45309;
+  --score-text-bad: #b91c1c;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.145 0 0);
   --sidebar-primary: oklch(0.205 0 0);
@@ -109,6 +114,10 @@
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
   --ring: #3b82f6;
+  --score-text-high: #34d399;
+  --score-text-good: #60a5fa;
+  --score-text-mid: #fbbf24;
+  --score-text-bad: #f87171;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
