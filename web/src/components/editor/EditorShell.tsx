@@ -7,6 +7,7 @@ import { BasicsEditor } from "./BasicsEditor";
 import { SectionList } from "./SectionList";
 import { CheckupPanel } from "@/components/checkup/CheckupPanel";
 import { PreviewPane } from "@/components/preview/PreviewPane";
+import { FadeIn } from "@/components/shared/Animated";
 import { useEditor } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -59,10 +60,10 @@ export function EditorShell() {
             mobileView === "edit" ? "flex" : "hidden"
           )}
         >
-          <div className="space-y-4 pb-16">
+          <FadeIn className="space-y-4 pb-16">
             <BasicsEditor />
             <SectionList />
-          </div>
+          </FadeIn>
         </div>
 
         {/* 右侧：体检 + 预览 */}
@@ -72,14 +73,14 @@ export function EditorShell() {
             mobileView === "edit" ? "hidden md:flex" : "flex md:flex"
           )}
         >
-          <div className="mx-auto w-full max-w-3xl space-y-4 pb-16">
+          <FadeIn delay={0.08} className="mx-auto w-full max-w-3xl space-y-4 pb-16">
             <div className={cn("md:block", mobileView === "checkup" ? "block" : "hidden")}>
               <CheckupPanel />
             </div>
             <div className={cn("md:block", mobileView === "preview" ? "block" : "hidden")}>
               <PreviewPane resume={resume} />
             </div>
-          </div>
+          </FadeIn>
         </div>
       </main>
     </div>

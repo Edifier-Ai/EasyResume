@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Lock, Bot, KeyRound, Eye, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { getLastAiRequest, clearLastAiRequest, type LastAiRequest } from "@/lib/privacy";
@@ -43,6 +44,9 @@ export function PrivacyClient() {
             </Link>
           </Button>
           <span className="font-semibold">隐私说明</span>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 

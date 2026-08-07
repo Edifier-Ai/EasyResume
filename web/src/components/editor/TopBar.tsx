@@ -21,7 +21,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { ThemeToggle } from "./ThemeToggle";
+import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { DesignPanel } from "./DesignPanel";
 import { useEditor } from "@/lib/store";
 import { exportResumeJSON, exportResumeMarkdown, importResumeJSON } from "@/lib/export";

@@ -11,6 +11,11 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
+/**
+ * 全局主题切换（浅色 / 深色 / 跟随系统）。
+ * 注意：深色模式只作用于编辑相关 UI；简历预览（.resume-page）
+ * 在 globals.css 中被钉为浅色，不随主题变化。
+ */
 export function ThemeToggle() {
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { motion } from "motion/react";
+import { FadeIn } from "@/components/shared/Animated";
 import {
   Plus,
   Sparkles,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -140,13 +142,14 @@ export function HomeClient() {
                 <Settings className="size-4" /> 设置
               </Link>
             </Button>
+            <ThemeToggle />
           </nav>
         </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-4 py-10">
         {/* Hero */}
-        <div className="mb-10 text-center">
+        <FadeIn className="mb-10 text-center">
           <h1 className="text-3xl font-bold tracking-tight">写简历，本该这么简单</h1>
           <p className="mt-2 text-muted-foreground">
             但过筛，需要真话。先体检，再让 5 位「大厂 HR」帮你挨打。
@@ -162,7 +165,7 @@ export function HomeClient() {
           <p className="mt-3 text-xs text-muted-foreground">
             数据全部存在你的浏览器本地，服务端零持久化
           </p>
-        </div>
+        </FadeIn>
 
         {/* 简历列表（E1.10） */}
         {loading ? (

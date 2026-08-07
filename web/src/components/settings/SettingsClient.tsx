@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowLeft, KeyRound, Gauge, Info } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -35,6 +36,9 @@ export function SettingsClient() {
             </Link>
           </Button>
           <span className="font-semibold">设置</span>
+          <div className="ml-auto">
+            <ThemeToggle />
+          </div>
         </div>
       </header>
 
