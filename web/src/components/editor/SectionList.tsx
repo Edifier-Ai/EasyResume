@@ -14,7 +14,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
-import { Plus, GraduationCap, Briefcase, FolderKanban, Wrench, Type } from "lucide-react";
+import { Plus, GraduationCap, Briefcase, FolderKanban, Wrench, Type, MessageSquare, Trophy } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -30,7 +30,9 @@ const SECTION_OPTIONS: { type: SectionType; label: string; icon: React.ReactNode
   { type: "work", label: "工作经历", icon: <Briefcase className="size-4" /> },
   { type: "project", label: "项目经历", icon: <FolderKanban className="size-4" /> },
   { type: "education", label: "教育经历", icon: <GraduationCap className="size-4" /> },
-  { type: "skill", label: "技能", icon: <Wrench className="size-4" /> },
+  { type: "skill", label: "专业技能", icon: <Wrench className="size-4" /> },
+  { type: "selfEvaluation", label: "自我评价", icon: <MessageSquare className="size-4" /> },
+  { type: "certificates", label: "证书作品", icon: <Trophy className="size-4" /> },
   { type: "custom", label: "自定义分区", icon: <Type className="size-4" /> },
 ];
 

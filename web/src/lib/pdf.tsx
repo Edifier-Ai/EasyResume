@@ -6,17 +6,23 @@ import {
   View,
   Text,
   Image,
+  Link,
   Font,
   pdf,
 } from "@react-pdf/renderer";
 import type { Resume, Section, ContentItem } from "./types";
 import { htmlToLines } from "./richtext";
 import { itemGap, sectionGap, pdfFontFamily } from "./layout";
+import {
+  fetchGithubContributions,
+  type ContributionWeeks,
+} from "@/components/shared/GithubContribution";
 
 /**
  * PDF 导出（@react-pdf/renderer，客户端渲染）。
- * 4 模板 + 排版细调 + 证件照；文字层为真实 <Text>（ATS 友好）。
- * 中文：Noto Sans SC / Noto Serif SC（bundled）。
+ * 4 模板 + 排版细调 + 证件照设置 + 字段管理 + 自定义字段 + 图标模式 +
+ * 副标题居中 / 长标题模式 + GitHub 贡献图 + 证书作品 + 自动一页纸。
+ * 文字层为真实 <Text>（ATS 友好）。中文：Noto Sans SC / Noto Serif SC（bundled）。
  */
 
 if (typeof window !== "undefined") {
@@ -37,6 +43,15 @@ if (typeof window !== "undefined") {
   Font.registerHyphenationCallback((word) => [word]);
 }
 
+const FIELD_LABELS: Record<string, string> = {
+  status: "状态",
+  birthDate: "生日",
+  email: "邮箱",
+  phone: "电话",
+  location: "所在城市",
+  url: "个人主页",
+};
+
 interface PSty {
   family: string;
   base: number;
@@ -46,19 +61,39 @@ interface PSty {
   iGap: number;
   accent: string;
   sidebarPct: number;
+  headerSize: number;
+  subheaderSize: number;
+  useIconMode: boolean;
+  centerSubtitle: boolean;
+  flexibleHeaderLayout: boolean;
+  photoW: number;
+  photoH: number;
+  photoRadius: number;
+  photoVisible: boolean;
 }
 
-function sty(resume: Resume): PSty {
+function sty(resume: Resume, k = 1): PSty {
   const l = resume.meta.layout;
+  const c = resume.basics.photoConfig;
   return {
     family: pdfFontFamily(l.fontFamily),
-    base: l.fontSize,
+    base: l.fontSize * k,
     lh: l.lineHeight,
-    margin: l.pageMargin,
-    sGap: sectionGap(l),
-    iGap: itemGap(l),
+    margin: l.pageMargin * k,
+    sGap: sectionGap(l) * k,
+    iGap: itemGap(l) * k,
     accent: resume.meta.theme.accentColor,
     sidebarPct: l.sidebarWidthPct,
+    headerSize: l.headerSize * k,
+    subheaderSize: l.subheaderSize * k,
+    useIconMode: l.useIconMode,
+    centerSubtitle: l.centerSubtitle,
+    flexibleHeaderLayout: l.flexibleHeaderLayout,
+    photoW: c.width * 0.75 * k,
+    photoH: c.height * 0.75 * k,
+    photoRadius:
+      (c.borderRadius === "medium" ? 8 : c.borderRadius === "full" ? 999 : c.borderRadius === "custom" ? c.customBorderRadius : 0) * k,
+    photoVisible: c.visible,
   };
 }
 
@@ -68,25 +103,258 @@ function fmtDate(v?: string): string {
   return m ? `${y}.${m.padStart(2, "0")}` : y;
 }
 
-function ItemLines({ item, s }: { item: ContentItem; s: PSty }) {
+function linkHref(url: string): string {
+  const t = url.trim();
+  return /^https?:\/\//i.test(t) ? t : `https://${t}`;
+}
+
+function linkText(url: string, label?: string): string {
+  const text = label?.trim();
+  if (text) return text;
+  try {
+    return new URL(linkHref(url)).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function EntryText({
+  value,
+  iconMode,
+  labelText,
+  s,
+  light,
+}: {
+  value: string;
+  iconMode: boolean;
+  labelText?: string;
+  s: PSty;
+  light?: boolean;
+}) {
+  const isUrl = /^https?:\/\//i.test(value);
+  const color = light ? "#ffffff" : "#666666";
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", marginRight: 10 }}>
+      {iconMode ? (
+        <View
+          style={{
+            width: 4,
+            height: 4,
+            borderRadius: 2,
+            backgroundColor: light ? "#ffffff" : s.accent,
+            marginRight: 4,
+          }}
+        />
+      ) : labelText ? (
+        <Text style={{ fontSize: s.base * 0.9, color }}>{`${labelText}: `}</Text>
+      ) : null}
+      {isUrl ? (
+        <Link src={value} style={{ fontSize: s.base * 0.9, color, textDecoration: "underline" }}>
+          {value}
+        </Link>
+      ) : (
+        <Text style={{ fontSize: s.base * 0.9, color }}>{value}</Text>
+      )}
+    </View>
+  );
+}
+
+function ContributionGrid({ weeks, s, light }: { weeks: ContributionWeeks; s: PSty; light?: boolean }) {
+  const cell = 5;
+  return (
+    <View style={{ flexDirection: "row", marginTop: 6, flexWrap: "nowrap", overflow: "hidden" }}>
+      {weeks.map((week, wi) => (
+        <View key={wi} style={{ marginRight: 2 }}>
+          {week.map((count, di) => (
+            <View
+              key={di}
+              style={{
+                width: cell,
+                height: cell,
+                marginBottom: 2,
+                borderRadius: 1,
+                backgroundColor:
+                  count <= 0
+                    ? light
+                      ? "rgba(255,255,255,0.2)"
+                      : "rgba(128,128,128,0.18)"
+                    : count < 3
+                      ? `${s.accent}55`
+                      : count < 6
+                        ? `${s.accent}99`
+                        : s.accent,
+              }}
+            />
+          ))}
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function BasicsView({
+  resume,
+  s,
+  light = false,
+  alignOverride,
+  contributions,
+}: {
+  resume: Resume;
+  s: PSty;
+  light?: boolean;
+  alignOverride?: "left" | "center" | "right";
+  contributions?: ContributionWeeks | null;
+}) {
+  const b = resume.basics;
+  const align = alignOverride ?? b.layout;
+  const nameColor = light ? "#ffffff" : "#1a1a1a";
+  const muted = light ? "#ffffff" : "#555555";
+
+  const entries = b.fieldOrder.filter(
+    (f) => f.visible && f.key !== "name" && f.key !== "label" && f.key !== "summary" && (b[f.key] ?? "") !== ""
+  );
+  const customs = b.customFields.filter((c) => (c.visible ?? true) && c.value.trim() !== "");
+  const showSummary = b.fieldOrder.find((f) => f.key === "summary")?.visible && b.summary;
+  const showName = b.fieldOrder.find((f) => f.key === "name")?.visible ?? true;
+  const showLabel = b.fieldOrder.find((f) => f.key === "label")?.visible ?? true;
+
+  const photo =
+    b.photo && s.photoVisible ? (
+      <Image
+        src={b.photo}
+        style={{ width: s.photoW, height: s.photoH, objectFit: "cover", borderRadius: s.photoRadius }}
+      />
+    ) : null;
+
+  const nameBlock = (
+    <View>
+      {showName && (
+        <Text style={{ fontSize: s.base * 2.1, fontWeight: "bold", color: nameColor }}>
+          {b.name || "你的姓名"}
+        </Text>
+      )}
+      {showLabel && b.label ? (
+        <Text style={{ fontSize: s.base * 1.15, color: muted, marginTop: 2 }}>{b.label}</Text>
+      ) : null}
+    </View>
+  );
+
+  const rest = (
+    <View>
+      {(entries.length > 0 || customs.length > 0) && (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 4 }}>
+          {entries.map((f) => (
+            <EntryText key={f.key} value={b[f.key]} iconMode={s.useIconMode} labelText={FIELD_LABELS[f.key]} s={s} light={light} />
+          ))}
+          {customs.map((c) => (
+            <EntryText
+              key={c.id}
+              value={c.value}
+              iconMode={s.useIconMode}
+              labelText={c.displayLabel ? c.label : undefined}
+              s={s}
+              light={light}
+            />
+          ))}
+        </View>
+      )}
+      {showSummary && (
+        <Text style={{ fontSize: s.base, lineHeight: s.lh, color: muted, marginTop: 4 }}>{b.summary}</Text>
+      )}
+      {b.githubContributionsVisible && contributions && (
+        <ContributionGrid weeks={contributions} s={s} light={light} />
+      )}
+    </View>
+  );
+
+  if (align === "center") {
+    return (
+      <View style={{ alignItems: "center", textAlign: "center" }}>
+        {photo && <View style={{ marginBottom: 4 }}>{photo}</View>}
+        {nameBlock}
+        {rest}
+      </View>
+    );
+  }
+  if (align === "right") {
+    return (
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <View style={{ flex: 1, marginRight: 8 }}>
+          {nameBlock}
+          {rest}
+        </View>
+        {photo}
+      </View>
+    );
+  }
+  return (
+    <View style={{ flexDirection: "row" }}>
+      {photo && <View style={{ marginRight: 8 }}>{photo}</View>}
+      <View style={{ flex: 1 }}>
+        {nameBlock}
+        {rest}
+      </View>
+    </View>
+  );
+}
+
+function eduLine(item: ContentItem): string {
+  return [item.major, item.degree, item.gpa ? `GPA ${item.gpa}` : ""]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+function ItemLines({ item, s, light = false, sectionType }: { item: ContentItem; s: PSty; light?: boolean; sectionType: Section["type"] }) {
   const lines = htmlToLines(item.text);
+  const muted = light ? "#ffffff" : "#555555";
+  const sub = sectionType === "education" ? eduLine(item) : item.subheading;
+  const inline = s.centerSubtitle;
+
+  const link =
+    sectionType === "project" && item.link ? (
+      <Link
+        src={linkHref(item.link)}
+        style={{ fontSize: s.base * 0.9, color: light ? "#ffffff" : s.accent, textDecoration: "underline" }}
+      >
+        {linkText(item.link, item.linkLabel)}
+      </Link>
+    ) : null;
+
   return (
     <>
-      {(item.heading || item.subheading) && (
+      {(item.heading || (inline && sub) || item.dates?.start) && (
         <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
-          <Text style={{ fontSize: s.base * 1.05, fontWeight: "bold" }}>
-            {item.heading}
-            {item.subheading ? `  ·  ${item.subheading}` : ""}
-          </Text>
+          <View
+            style={{
+              flexDirection: "row",
+              flexWrap: "wrap",
+              alignItems: "baseline",
+              ...(s.flexibleHeaderLayout ? {} : { flexGrow: 1.5, flexBasis: 0 }),
+            }}
+          >
+            {item.heading ? (
+              <Text style={{ fontSize: s.subheaderSize, fontWeight: "bold", color: light ? "#ffffff" : "#1a1a1a", marginRight: 6 }}>
+                {item.heading}
+              </Text>
+            ) : null}
+            {inline && sub ? (
+              <Text style={{ fontSize: s.base * 0.95, color: muted, marginRight: 6 }}>{sub}</Text>
+            ) : null}
+            {inline && link}
+          </View>
           {item.dates?.start ? (
-            <Text style={{ fontSize: s.base * 0.85, color: "#888" }}>
+            <Text style={{ fontSize: s.base * 0.85, color: light ? "#ffffff" : "#888888" }}>
               {fmtDate(item.dates.start)} – {fmtDate(item.dates.end)}
             </Text>
           ) : null}
         </View>
       )}
+      {!inline && sub ? (
+        <Text style={{ fontSize: s.base * 0.95, color: muted, marginTop: 1 }}>{sub}</Text>
+      ) : null}
+      {!inline && link && <View style={{ marginTop: 1 }}>{link}</View>}
       {lines.map((line, i) => (
-        <Text key={i} style={{ fontSize: s.base, lineHeight: s.lh, marginTop: 1 }}>
+        <Text key={i} style={{ fontSize: s.base, lineHeight: s.lh, marginTop: 1, color: light ? "#ffffff" : "#1a1a1a" }}>
           {line}
         </Text>
       ))}
@@ -94,172 +362,215 @@ function ItemLines({ item, s }: { item: ContentItem; s: PSty }) {
   );
 }
 
-function SectionView({ section, s }: { section: Section; s: PSty }) {
+function SectionView({ section, s, light = false }: { section: Section; s: PSty; light?: boolean }) {
+  const items = section.items.filter((i) => i.visible ?? true);
+  if (section.type === "certificates") {
+    const imgs = items.filter((i) => i.photoUrl);
+    if (imgs.length === 0) return null;
+    return (
+      <View style={{ marginBottom: s.sGap }}>
+        <Text
+          style={{
+            fontSize: s.headerSize,
+            fontWeight: "bold",
+            color: light ? "#ffffff" : s.accent,
+            borderBottom: `1 solid ${light ? "rgba(255,255,255,0.4)" : `${s.accent}33`}`,
+            paddingBottom: 3,
+            marginBottom: s.iGap,
+          }}
+        >
+          {section.title}
+        </Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
+          {imgs.map((i) => (
+            <View key={i.id} style={{ width: `${i.photoWidth ?? 100}%`, paddingRight: 4, marginBottom: 4 }}>
+              <Image src={i.photoUrl!} style={{ width: "100%", objectFit: "cover", borderRadius: 3 }} />
+            </View>
+          ))}
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={{ marginBottom: s.sGap }}>
       <Text
         style={{
-          fontSize: s.base * 1.1,
+          fontSize: s.headerSize,
           fontWeight: "bold",
-          color: s.accent,
-          borderBottom: `1 solid ${s.accent}33`,
+          color: light ? "#ffffff" : s.accent,
+          borderBottom: `1 solid ${light ? "rgba(255,255,255,0.4)" : `${s.accent}33`}`,
           paddingBottom: 3,
           marginBottom: s.iGap,
         }}
       >
         {section.title}
       </Text>
-      {section.items.map((it) => (
+      {items.map((it) => (
         <View key={it.id} style={{ marginBottom: s.iGap * 1.5 }}>
-          <ItemLines item={it} s={s} />
+          <ItemLines item={it} s={s} light={light} sectionType={section.type} />
         </View>
       ))}
     </View>
   );
 }
 
-function PhotoImg({ resume, width, rounded = false }: { resume: Resume; width: number; rounded?: boolean }) {
-  if (!resume.basics.photo) return null;
-  return (
-    <Image
-      src={resume.basics.photo}
-      style={{ width, height: width * 1.3, objectFit: "cover", borderRadius: rounded ? width / 2 : 4 }}
-    />
-  );
-}
+const SIDEBAR_TYPES = new Set(["skill", "education", "selfEvaluation"]);
 
-function ClassicDoc({ resume, s }: { resume: Resume; s: PSty }) {
-  const b = resume.basics;
-  const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join("  ·  ");
+function ClassicDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
   return (
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: s.sGap }}>
-        <View>
-          <Text style={{ fontSize: s.base * 2.1, fontWeight: "bold" }}>{b.name || "你的姓名"}</Text>
-          {b.label ? <Text style={{ fontSize: s.base * 1.15, color: "#555", marginTop: 2 }}>{b.label}</Text> : null}
-          {contact ? <Text style={{ fontSize: s.base * 0.9, color: "#666", marginTop: 4 }}>{contact}</Text> : null}
-        </View>
-        <PhotoImg resume={resume} width={s.base * 6} />
+      <View style={{ marginBottom: s.sGap }}>
+        <BasicsView resume={resume} s={s} contributions={contributions} />
       </View>
-      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap }}>{b.summary}</Text> : null}
-      {resume.sections.map((sec) => <SectionView key={sec.id} section={sec} s={s} />)}
+      {sections.map((sec) => (
+        <SectionView key={sec.id} section={sec} s={s} />
+      ))}
     </Page>
   );
 }
 
-const SIDEBAR_TYPES = new Set(["skill", "education"]);
-function ModernDoc({ resume, s }: { resume: Resume; s: PSty }) {
-  const b = resume.basics;
-  const sidebar = resume.sections.filter((x) => SIDEBAR_TYPES.has(x.type));
-  const main = resume.sections.filter((x) => !SIDEBAR_TYPES.has(x.type));
+function ModernDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
+  const sidebar = sections.filter((x) => SIDEBAR_TYPES.has(x.type));
+  const main = sections.filter((x) => !SIDEBAR_TYPES.has(x.type));
   return (
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: 0 }}>
       <View style={{ flexDirection: "row", minHeight: "100%" }}>
         <View style={{ width: `${s.sidebarPct}%`, backgroundColor: s.accent, color: "#fff", padding: s.margin * 0.7 }}>
-          <PhotoImg resume={resume} width={s.base * 5.5} rounded />
-          <Text style={{ fontSize: s.base * 1.8, fontWeight: "bold", marginTop: 6 }}>{b.name || "你的姓名"}</Text>
-          {b.label ? <Text style={{ fontSize: s.base * 0.95, marginTop: 2 }}>{b.label}</Text> : null}
-          <View style={{ marginTop: s.iGap, marginBottom: s.iGap }}>
-            {[b.email, b.phone, b.location, b.url].filter(Boolean).map((x) => (
-              <Text key={x} style={{ fontSize: s.base * 0.85, marginBottom: 1 }}>{x}</Text>
-            ))}
-          </View>
-          {b.summary ? <Text style={{ fontSize: s.base * 0.9, lineHeight: s.lh, marginBottom: s.iGap }}>{b.summary}</Text> : null}
+          <BasicsView resume={resume} s={s} light alignOverride="center" contributions={contributions} />
           {sidebar.map((sec) => (
-            <View key={sec.id} style={{ marginBottom: s.sGap }}>
-              <Text style={{ fontSize: s.base * 1.05, fontWeight: "bold", borderBottom: "1 solid rgba(255,255,255,0.4)", paddingBottom: 2, marginBottom: s.iGap }}>
-                {sec.title}
-              </Text>
-              {sec.items.map((it) => (
-                <View key={it.id} style={{ marginBottom: s.iGap }}>
-                  {it.heading ? <Text style={{ fontSize: s.base * 0.95, fontWeight: "bold" }}>{it.heading}</Text> : null}
-                  {it.subheading ? <Text style={{ fontSize: s.base * 0.85, opacity: 0.85 }}>{it.subheading}</Text> : null}
-                  {htmlToLines(it.text).map((l2, i) => (
-                    <Text key={i} style={{ fontSize: s.base * 0.9, lineHeight: s.lh, marginTop: 1 }}>{l2}</Text>
-                  ))}
-                </View>
-              ))}
+            <View key={sec.id} style={{ marginTop: s.sGap }}>
+              <SectionView section={sec} s={s} light />
             </View>
           ))}
         </View>
         <View style={{ flex: 1, padding: s.margin * 0.8 }}>
-          {main.map((sec) => <SectionView key={sec.id} section={sec} s={s} />)}
+          {main.map((sec) => (
+            <SectionView key={sec.id} section={sec} s={s} />
+          ))}
         </View>
       </View>
     </Page>
   );
 }
 
-function MinimalDoc({ resume, s }: { resume: Resume; s: PSty }) {
-  const b = resume.basics;
-  const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join(" | ");
+function MinimalDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
   return (
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
       <View style={{ alignItems: "center", marginBottom: s.sGap }}>
-        {resume.basics.photo ? (
-          <View style={{ marginBottom: s.iGap }}>
-            <PhotoImg resume={resume} width={s.base * 5} rounded />
-          </View>
-        ) : null}
-        <Text style={{ fontSize: s.base * 1.9, fontWeight: "bold", letterSpacing: 2 }}>{b.name || "你的姓名"}</Text>
-        {b.label ? <Text style={{ fontSize: s.base, color: "#555", marginTop: 2 }}>{b.label}</Text> : null}
-        {contact ? <Text style={{ fontSize: s.base * 0.85, color: "#666", marginTop: 3 }}>{contact}</Text> : null}
+        <BasicsView resume={resume} s={s} alignOverride="center" contributions={contributions} />
       </View>
-      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap, textAlign: "center" }}>{b.summary}</Text> : null}
-      {resume.sections.map((sec) => (
+      {sections.map((sec) => (
         <View key={sec.id} style={{ marginBottom: s.sGap }}>
-          <Text style={{ fontSize: s.base * 0.95, fontWeight: "bold", letterSpacing: 3, borderBottom: "1 solid #cccccc", paddingBottom: 3, marginBottom: s.iGap }}>
+          <Text
+            style={{
+              fontSize: s.headerSize,
+              fontWeight: "bold",
+              letterSpacing: 3,
+              borderBottom: "1 solid #cccccc",
+              paddingBottom: 3,
+              marginBottom: s.iGap,
+            }}
+          >
             {sec.title}
           </Text>
-          {sec.items.map((it) => (
-            <View key={it.id} style={{ marginBottom: s.iGap * 1.5 }}>
-              <ItemLines item={it} s={s} />
-            </View>
-          ))}
+          {sec.type === "certificates" ? (
+            <SectionView section={sec} s={s} />
+          ) : (
+            sec.items
+              .filter((i) => i.visible ?? true)
+              .map((it) => (
+                <View key={it.id} style={{ marginBottom: s.iGap * 1.5 }}>
+                  <ItemLines item={it} s={s} sectionType={sec.type} />
+                </View>
+              ))
+          )}
         </View>
       ))}
     </Page>
   );
 }
 
-function ElegantDoc({ resume, s }: { resume: Resume; s: PSty }) {
-  const b = resume.basics;
-  const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join("  ·  ");
+function ElegantDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
   return (
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
-      <View style={{ flexDirection: "row", justifyContent: "space-between", borderBottom: `2 solid ${s.accent}`, paddingBottom: s.iGap, marginBottom: s.sGap }}>
-        <View>
-          <Text style={{ fontSize: s.base * 2.2, fontWeight: "bold" }}>{b.name || "你的姓名"}</Text>
-          {b.label ? <Text style={{ fontSize: s.base * 1.1, color: s.accent, marginTop: 2 }}>{b.label}</Text> : null}
-          {contact ? <Text style={{ fontSize: s.base * 0.9, color: "#666", marginTop: 4 }}>{contact}</Text> : null}
-        </View>
-        <PhotoImg resume={resume} width={s.base * 6} />
+      <View
+        style={{
+          borderBottom: `2 solid ${s.accent}`,
+          paddingBottom: s.iGap,
+          marginBottom: s.sGap,
+        }}
+      >
+        <BasicsView resume={resume} s={s} contributions={contributions} />
       </View>
-      {b.summary ? <Text style={{ fontSize: s.base, lineHeight: s.lh, marginBottom: s.sGap, fontStyle: "italic" }}>{b.summary}</Text> : null}
-      {resume.sections.map((sec) => <SectionView key={sec.id} section={sec} s={s} />)}
+      {sections.map((sec) => (
+        <SectionView key={sec.id} section={sec} s={s} />
+      ))}
     </Page>
   );
 }
 
-export function ResumePDFDocument({ resume }: { resume: Resume }) {
-  const s = sty(resume);
+export function ResumePDFDocument({
+  resume,
+  scale = 1,
+  contributions,
+}: {
+  resume: Resume;
+  scale?: number;
+  contributions?: ContributionWeeks | null;
+}) {
+  const s = sty(resume, scale);
+  const doc =
+    resume.meta.templateId === "modern" ? (
+      <ModernDoc resume={resume} s={s} contributions={contributions} />
+    ) : resume.meta.templateId === "minimal" ? (
+      <MinimalDoc resume={resume} s={s} contributions={contributions} />
+    ) : resume.meta.templateId === "elegant" ? (
+      <ElegantDoc resume={resume} s={s} contributions={contributions} />
+    ) : (
+      <ClassicDoc resume={resume} s={s} contributions={contributions} />
+    );
   return (
     <Document title={`${resume.basics.name || "简历"}-简历`} author={resume.basics.name || "Easy Resume"}>
-      {resume.meta.templateId === "modern" ? (
-        <ModernDoc resume={resume} s={s} />
-      ) : resume.meta.templateId === "minimal" ? (
-        <MinimalDoc resume={resume} s={s} />
-      ) : resume.meta.templateId === "elegant" ? (
-        <ElegantDoc resume={resume} s={s} />
-      ) : (
-        <ClassicDoc resume={resume} s={s} />
-      )}
+      {doc}
     </Document>
   );
 }
 
+async function countPages(blob: Blob): Promise<number> {
+  const text = await blob.text();
+  const counts = [...text.matchAll(/\/Count\s+(\d+)/g)].map((m) => Number(m[1]));
+  return counts.length ? Math.max(...counts) : 1;
+}
+
 export async function exportResumePDF(resume: Resume): Promise<void> {
-  const blob = await pdf(<ResumePDFDocument resume={resume} />).toBlob();
+  const b = resume.basics;
+  let contributions: ContributionWeeks | null = null;
+  if (b.githubContributionsVisible && b.githubUsername) {
+    try {
+      contributions = await fetchGithubContributions(b.githubKey, b.githubUsername);
+    } catch {
+      contributions = null;
+    }
+  }
+
+  let blob = await pdf(
+    <ResumePDFDocument resume={resume} contributions={contributions} />
+  ).toBlob();
+
+  // 自动一页纸：逐档缩放重试，直到单页
+  if (resume.meta.layout.autoOnePage) {
+    for (const k of [0.9, 0.8, 0.72]) {
+      if ((await countPages(blob)) <= 1) break;
+      blob = await pdf(
+        <ResumePDFDocument resume={resume} scale={k} contributions={contributions} />
+      ).toBlob();
+    }
+  }
+
   const name = resume.basics.name?.trim() || "未命名";
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

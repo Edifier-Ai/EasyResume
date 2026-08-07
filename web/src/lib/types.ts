@@ -4,17 +4,60 @@
  * 以 JSON Resume 社区标准 Schema 为基线扩展（jsonresume.org），
  * 保证未来与开源生态互通；ContentItem 增加 AI 元数据字段
  * （source / verified / aiGenerated），为 M2/M3 的 AI 能力预留"证据链"。
+ *
+ * 字段/可编辑项对齐 Magic Resume（magicv.art，2026-08 对照）：
+ * 基础字段管理（排序/显隐/删除/图标）、自定义字段、头像设置、布局三选、
+ * GitHub 贡献、模块专属字段（教育 GPA/专业/学历、项目链接/显示文字）、
+ * 条目与分区显隐、自我评价/证书作品模块、排版模式开关等。
  */
 
 // ---------------------------------------------------------------------------
-// 基础信息（对齐 JSON Resume `basics`）
+// 基础信息（对齐 JSON Resume `basics` + 字段级管理能力）
 // ---------------------------------------------------------------------------
 
-export interface ProfileLink {
+/** 可管理的基础字段键（name/label 固定不可删，其余可排序/显隐/删除） */
+export type BasicFieldKey =
+  | "name"
+  | "label"
+  | "status"
+  | "birthDate"
+  | "email"
+  | "phone"
+  | "location"
+  | "url"
+  | "summary";
+
+export interface BasicFieldMeta {
+  key: BasicFieldKey;
+  visible: boolean;
+  /** 图标模式下的 lucide 图标名 */
+  icon: string;
+}
+
+/** 自定义字段（个人网站 / 微信 / GitHub 等），对齐 Magic Resume customFields */
+export interface CustomField {
   id: string;
-  network: string; // 例：GitHub / LinkedIn / 个人网站
-  label: string; // 展示名
-  url: string;
+  label: string;
+  value: string;
+  icon: string;
+  visible: boolean;
+  /** 预览中是否在值前显示标签文字 */
+  displayLabel: boolean;
+}
+
+export type BasicsLayout = "left" | "center" | "right";
+
+export type PhotoAspectRatio = "1:1" | "4:3" | "3:4" | "16:9" | "custom";
+export type PhotoBorderRadius = "none" | "medium" | "full" | "custom";
+
+export interface PhotoConfig {
+  visible: boolean;
+  /** 24–200 px */
+  width: number;
+  height: number;
+  aspectRatio: PhotoAspectRatio;
+  borderRadius: PhotoBorderRadius;
+  customBorderRadius: number;
 }
 
 export interface Basics {
@@ -25,9 +68,22 @@ export interface Basics {
   url: string;
   summary: string; // 个人简介
   location: string;
-  /** 证件照 / 头像（dataURL，canvas 压缩后存本地） */
+  /** 求职状态，例：在职 / 离职 */
+  status: string;
+  /** 生日（yyyy-MM） */
+  birthDate: string;
+  /** 证件照 / 头像（dataURL 或 URL，canvas 压缩后存本地） */
   photo?: string;
-  profiles: ProfileLink[];
+  photoConfig: PhotoConfig;
+  /** 头像与姓名行的排布：居左 / 居中 / 居右 */
+  layout: BasicsLayout;
+  /** 基础字段顺序 + 显隐 + 图标 */
+  fieldOrder: BasicFieldMeta[];
+  customFields: CustomField[];
+  /** GitHub 贡献图配置（token 仅存本地，直连 api.github.com） */
+  githubKey: string;
+  githubUsername: string;
+  githubContributionsVisible: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -39,6 +95,8 @@ export type SectionType =
   | "work"
   | "project"
   | "skill"
+  | "selfEvaluation"
+  | "certificates"
   | "custom";
 
 /** 关联的量化数据（M1 仅存储，M2+ 用于 AI 证据链） */
@@ -72,6 +130,22 @@ export interface ContentItem {
   /** AI 生成痕迹标记 */
   aiGenerated: boolean;
   dates?: ContentItemDates;
+  /** 条目级显隐（对齐 Magic Resume 的条目眼睛开关） */
+  visible?: boolean;
+  /** 教育：专业 */
+  major?: string;
+  /** 教育：学历 */
+  degree?: string;
+  /** 教育：GPA */
+  gpa?: string;
+  /** 项目：链接（仅 http/https） */
+  link?: string;
+  /** 项目：链接显示文字（留空自动显示域名） */
+  linkLabel?: string;
+  /** 证书作品：图片 dataURL / URL */
+  photoUrl?: string;
+  /** 证书作品：横向拼接占比 10–100 */
+  photoWidth?: number;
 }
 
 export interface Section {
@@ -79,6 +153,8 @@ export interface Section {
   type: SectionType;
   title: string;
   items: ContentItem[];
+  /** 分区级显隐（对齐 Magic Resume 模块眼睛开关） */
+  visible?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -93,22 +169,35 @@ export interface ResumeTheme {
 }
 
 export type FontFamilyId = "sans" | "serif";
-export type SpacingId = "compact" | "normal" | "loose";
 
-/** 排版细调（对齐/超越 Magic Resume 的自定义主题能力） */
+/** 排版细调（字段对齐 Magic Resume 设计面板） */
 export interface LayoutSettings {
   /** 正文字号（px/pt） */
   fontSize: number;
   /** 行高倍数 */
   lineHeight: number;
-  /** 段距/分区间距档位 */
-  spacing: SpacingId;
   /** 页面边距（px/pt） */
   pageMargin: number;
   /** 侧栏模板的侧栏宽度百分比 */
   sidebarWidthPct: number;
   /** 字体族 */
   fontFamily: FontFamilyId;
+  /** 模块标题字号 */
+  headerSize: number;
+  /** 模块项一级标题字号 */
+  subheaderSize: number;
+  /** 模块间距（px） */
+  sectionSpacing: number;
+  /** 段落/条目间距（px） */
+  paragraphSpacing: number;
+  /** 图标模式：基础信息用图标而非"标签:"前缀 */
+  useIconMode: boolean;
+  /** 副标题居中：角色/专业等内联在标题行而非第二行 */
+  centerSubtitle: boolean;
+  /** 长标题模式：标题取自然宽度，日期右对齐 */
+  flexibleHeaderLayout: boolean;
+  /** 自动一页纸：整体缩放至单页 */
+  autoOnePage: boolean;
 }
 
 export interface ResumeMeta {

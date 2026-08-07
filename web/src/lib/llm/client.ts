@@ -17,23 +17,38 @@ export function resumeToPromptText(resume: Resume): string {
     [
       b.name && `姓名：${b.name}`,
       b.label && `求职意向：${b.label}`,
+      b.status && `状态：${b.status}`,
+      b.birthDate && `生日：${b.birthDate}`,
       b.email && `邮箱：${b.email}`,
       b.phone && `电话：${b.phone}`,
       b.location && `城市：${b.location}`,
+      b.url && `主页：${b.url}`,
     ]
       .filter(Boolean)
       .join("，")
   );
+  const customs = b.customFields
+    .filter((c) => (c.visible ?? true) && c.label && c.value)
+    .map((c) => `${c.label}：${c.value}`)
+    .join("，");
+  if (customs) lines.push(customs);
   if (b.summary) lines.push(`简介：${b.summary}`);
 
-  for (const section of resume.sections) {
+  for (const section of resume.sections.filter((s) => s.visible ?? true)) {
     lines.push(`\n【${section.title}】`);
-    for (const item of section.items) {
-      const head = [item.heading, item.subheading].filter(Boolean).join(" · ");
+    for (const item of section.items.filter((i) => i.visible ?? true)) {
+      const edu =
+        section.type === "education"
+          ? [item.major, item.degree, item.gpa ? `GPA ${item.gpa}` : ""].filter(Boolean).join(" · ")
+          : "";
+      const head = [item.heading, section.type === "education" ? edu : item.subheading]
+        .filter(Boolean)
+        .join(" · ");
       const dates = item.dates?.start
         ? `（${item.dates.start} ~ ${item.dates.end || "至今"}）`
         : "";
       if (head) lines.push(`- ${head}${dates}`);
+      if (section.type === "project" && item.link) lines.push(`  链接：${item.linkLabel || item.link}`);
       const text = htmlToText(item.text);
       if (text) lines.push(`  ${text.replace(/\n/g, "\n  ")}`);
     }
@@ -85,7 +100,7 @@ async function callAnthropicDirect(apiKey: string, prompt: string): Promise<stri
       "anthropic-dangerous-direct-browser-access": "true",
     },
     body: JSON.stringify({
-      model: "claude-sonnet-4-5",
+      model: "claude-sonnet-5",
       max_tokens: 600,
       temperature: 0.4,
       messages: [{ role: "user", content: prompt }],

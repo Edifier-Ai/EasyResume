@@ -37,18 +37,31 @@ export function exportResumeMarkdown(resume: Resume) {
   const lines: string[] = [];
   lines.push(`# ${b.name || "未命名"}`);
   if (b.label) lines.push(``, `**${b.label}**`);
-  const contact = [b.email, b.phone, b.location, b.url].filter(Boolean).join(" | ");
+  const baseEntries = b.fieldOrder.filter(
+    (f) => f.visible && f.key !== "name" && f.key !== "label" && f.key !== "summary" && (b[f.key] ?? "") !== ""
+  );
+  const contact = [
+    ...baseEntries.map((f) => b[f.key]),
+    ...b.customFields.filter((c) => (c.visible ?? true) && c.value).map((c) => c.value),
+  ].join(" | ");
   if (contact) lines.push(``, contact);
   if (b.summary) lines.push(``, `> ${b.summary}`);
 
-  for (const section of resume.sections) {
+  for (const section of resume.sections.filter((s) => s.visible ?? true)) {
     lines.push(``, `## ${section.title}`);
-    for (const item of section.items) {
-      const head = [item.heading, item.subheading].filter(Boolean).join(" · ");
+    for (const item of section.items.filter((i) => i.visible ?? true)) {
+      const edu =
+        section.type === "education"
+          ? [item.major, item.degree, item.gpa ? `GPA ${item.gpa}` : ""].filter(Boolean).join(" · ")
+          : "";
+      const head = [item.heading, section.type === "education" ? edu : item.subheading]
+        .filter(Boolean)
+        .join(" · ");
       const dates = item.dates?.start
         ? `（${item.dates.start} ~ ${item.dates.end || "至今"}）`
         : "";
       if (head) lines.push(``, `### ${head}${dates}`);
+      if (section.type === "project" && item.link) lines.push(``, `链接：${item.linkLabel || item.link}`);
       for (const line of htmlToLines(item.text)) {
         lines.push(line.startsWith("• ") ? `- ${line.slice(2)}` : line);
       }

@@ -1,6 +1,24 @@
 import { create } from "zustand";
-import type { Resume, Section, SectionType, TemplateId, ContentItem, LayoutSettings } from "./types";
-import { createContentItem, createId, createResume, createSection, migrateResume } from "./schema";
+import type {
+  BasicFieldKey,
+  BasicFieldMeta,
+  ContentItem,
+  CustomField,
+  LayoutSettings,
+  PhotoConfig,
+  Resume,
+  Section,
+  SectionType,
+  TemplateId,
+} from "./types";
+import {
+  createContentItem,
+  createCustomField,
+  createId,
+  createResume,
+  createSection,
+  migrateResume,
+} from "./schema";
 import { getResume, saveResume } from "./db";
 
 export type SaveStatus = "idle" | "saving" | "saved";
@@ -39,6 +57,14 @@ interface EditorState {
 
   updateBasics: (patch: Partial<Resume["basics"]>) => void;
   setPhoto: (dataUrl: string | undefined) => void;
+  setPhotoConfig: (patch: Partial<PhotoConfig>) => void;
+  setFieldOrder: (order: BasicFieldMeta[]) => void;
+  updateFieldMeta: (key: BasicFieldKey, patch: Partial<Omit<BasicFieldMeta, "key">>) => void;
+  removeBasicField: (key: BasicFieldKey) => void;
+  addCustomField: () => string;
+  updateCustomField: (id: string, patch: Partial<CustomField>) => void;
+  removeCustomField: (id: string) => void;
+  reorderCustomFields: (from: number, to: number) => void;
   setTemplate: (templateId: TemplateId) => void;
   setAccentColor: (color: string) => void;
   setLayout: (patch: Partial<LayoutSettings>) => void;
@@ -47,6 +73,7 @@ interface EditorState {
   removeSection: (id: string) => void;
   renameSection: (id: string, title: string) => void;
   reorderSections: (from: number, to: number) => void;
+  toggleSectionVisible: (id: string) => void;
 
   addItem: (sectionId: string) => string;
   updateItem: (sectionId: string, itemId: string, patch: Partial<ContentItem>) => void;
@@ -138,7 +165,9 @@ export const useEditor = create<EditorState>()((set, get) => {
     },
 
     setActive: (resume) => {
-      set({ resume: migrateResume(resume), past: [], future: [], loaded: true });
+      const migrated = migrateResume(resume);
+      set({ resume: migrated, past: [], future: [], loaded: true, saveStatus: "saving" });
+      void saveResume(migrated).then(() => set({ saveStatus: "saved" }));
     },
 
     undo: () => {
@@ -176,6 +205,78 @@ export const useEditor = create<EditorState>()((set, get) => {
     setPhoto: (dataUrl) =>
       commit((r) => ({ ...r, basics: { ...r.basics, photo: dataUrl } })),
 
+    setPhotoConfig: (patch) =>
+      commit((r) => ({
+        ...r,
+        basics: {
+          ...r.basics,
+          photoConfig: { ...r.basics.photoConfig, ...patch },
+        },
+      })),
+
+    setFieldOrder: (order) =>
+      commit((r) => ({ ...r, basics: { ...r.basics, fieldOrder: order } })),
+
+    updateFieldMeta: (key, patch) =>
+      commit((r) => ({
+        ...r,
+        basics: {
+          ...r.basics,
+          fieldOrder: r.basics.fieldOrder.map((f) =>
+            f.key === key ? { ...f, ...patch } : f
+          ),
+        },
+      })),
+
+    removeBasicField: (key) => {
+      if (key === "name" || key === "label") return;
+      commit((r) => ({
+        ...r,
+        basics: {
+          ...r.basics,
+          fieldOrder: r.basics.fieldOrder.filter((f) => f.key !== key),
+        },
+      }));
+    },
+
+    addCustomField: () => {
+      const field = createCustomField();
+      commit((r) => ({
+        ...r,
+        basics: { ...r.basics, customFields: [...r.basics.customFields, field] },
+      }));
+      return field.id;
+    },
+
+    updateCustomField: (id, patch) =>
+      commit((r) => ({
+        ...r,
+        basics: {
+          ...r.basics,
+          customFields: r.basics.customFields.map((c) =>
+            c.id === id ? { ...c, ...patch } : c
+          ),
+        },
+      })),
+
+    removeCustomField: (id) =>
+      commit((r) => ({
+        ...r,
+        basics: {
+          ...r.basics,
+          customFields: r.basics.customFields.filter((c) => c.id !== id),
+        },
+      })),
+
+    reorderCustomFields: (from, to) =>
+      commit((r) => ({
+        ...r,
+        basics: {
+          ...r.basics,
+          customFields: arrayMove(r.basics.customFields, from, to),
+        },
+      })),
+
     setTemplate: (templateId) =>
       commit((r) => ({ ...r, meta: { ...r.meta, templateId } })),
 
@@ -207,6 +308,13 @@ export const useEditor = create<EditorState>()((set, get) => {
 
     reorderSections: (from, to) =>
       commit((r) => ({ ...r, sections: arrayMove(r.sections, from, to) })),
+
+    toggleSectionVisible: (id) =>
+      commit((r) =>
+        mapSections(r, (s) =>
+          s.id === id ? { ...s, visible: !(s.visible ?? true) } : s
+        )
+      ),
 
     addItem: (sectionId) => {
       const item = createContentItem();

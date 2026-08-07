@@ -2,26 +2,32 @@
 
 import { useSortable, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus, Trash2 } from "lucide-react";
+import { Eye, EyeOff, GripVertical, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ItemEditor } from "./ItemEditor";
+import { CertificatesEditor } from "./CertificatesEditor";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useEditor } from "@/lib/store";
 import type { ContentItem, Section } from "@/lib/types";
 
-const SHOW_DATES = new Set(["education", "work", "project"]);
+const SHOW_DATES = new Set(["education", "work", "project", "custom"]);
 
 function SortableItemRow({
   sectionId,
   item,
   showDates,
+  type,
 }: {
   sectionId: string;
   item: ContentItem;
   showDates: boolean;
+  type: Section["type"];
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
   const removeItem = useEditor((s) => s.removeItem);
+  const updateItem = useEditor((s) => s.updateItem);
+  const visible = item.visible ?? true;
 
   return (
     <div
@@ -30,7 +36,7 @@ function SortableItemRow({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={`group/item rounded-lg border border-border/60 bg-card p-3 ${
         isDragging ? "z-10 opacity-70 shadow-lg" : ""
-      }`}
+      } ${!visible ? "opacity-50" : ""}`}
     >
       <div className="mb-2 flex items-center gap-1">
         <button
@@ -46,14 +52,28 @@ function SortableItemRow({
         <Button
           variant="ghost"
           size="icon-xs"
-          className="opacity-0 transition-opacity group-hover/item:opacity-100"
-          onClick={() => removeItem(sectionId, item.id)}
-          aria-label="删除条目"
+          onClick={() => updateItem(sectionId, item.id, { visible: !visible })}
+          aria-label={visible ? "隐藏条目" : "显示条目"}
         >
-          <Trash2 className="size-3.5 text-destructive" />
+          {visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
         </Button>
+        <ConfirmDialog
+          title="删除这条内容？"
+          description="此操作无法撤销。"
+          trigger={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="opacity-0 transition-opacity group-hover/item:opacity-100"
+              aria-label="删除条目"
+            >
+              <Trash2 className="size-3.5 text-destructive" />
+            </Button>
+          }
+          onConfirm={() => removeItem(sectionId, item.id)}
+        />
       </div>
-      <ItemEditor sectionId={sectionId} item={item} showDates={showDates} />
+      <ItemEditor sectionId={sectionId} item={item} showDates={showDates} type={type} />
     </div>
   );
 }
@@ -64,7 +84,9 @@ export function SectionCard({ section }: { section: Section }) {
   const renameSection = useEditor((s) => s.renameSection);
   const removeSection = useEditor((s) => s.removeSection);
   const addItem = useEditor((s) => s.addItem);
+  const toggleSectionVisible = useEditor((s) => s.toggleSectionVisible);
   const showDates = SHOW_DATES.has(section.type);
+  const visible = section.visible ?? true;
 
   return (
     <section
@@ -73,7 +95,7 @@ export function SectionCard({ section }: { section: Section }) {
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={`rounded-xl border border-border bg-card/50 p-3 ${
         isDragging ? "z-20 opacity-80 shadow-xl" : ""
-      }`}
+      } ${!visible ? "opacity-60" : ""}`}
     >
       <div className="mb-3 flex items-center gap-1.5">
         <button
@@ -94,37 +116,54 @@ export function SectionCard({ section }: { section: Section }) {
         <Button
           variant="ghost"
           size="icon-xs"
-          onClick={() => removeSection(section.id)}
-          aria-label="删除分区"
+          onClick={() => toggleSectionVisible(section.id)}
+          aria-label={visible ? "隐藏分区" : "显示分区"}
         >
-          <Trash2 className="size-3.5 text-destructive" />
+          {visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
         </Button>
+        <ConfirmDialog
+          title={`删除「${section.title}」？`}
+          description="确定要删除此模块吗？此操作无法撤销。"
+          trigger={
+            <Button variant="ghost" size="icon-xs" aria-label="删除分区">
+              <Trash2 className="size-3.5 text-destructive" />
+            </Button>
+          }
+          onConfirm={() => removeSection(section.id)}
+        />
       </div>
 
-      <div className="space-y-3">
-        <SortableContext
-          items={section.items.map((i) => i.id)}
-          strategy={verticalListSortingStrategy}
-        >
-          {section.items.map((item) => (
-            <SortableItemRow
-              key={item.id}
-              sectionId={section.id}
-              item={item}
-              showDates={showDates}
-            />
-          ))}
-        </SortableContext>
-      </div>
+      {section.type === "certificates" ? (
+        <CertificatesEditor section={section} />
+      ) : (
+        <>
+          <div className="space-y-3">
+            <SortableContext
+              items={section.items.map((i) => i.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              {section.items.map((item) => (
+                <SortableItemRow
+                  key={item.id}
+                  sectionId={section.id}
+                  item={item}
+                  showDates={showDates}
+                  type={section.type}
+                />
+              ))}
+            </SortableContext>
+          </div>
 
-      <Button
-        variant="ghost"
-        size="sm"
-        className="mt-2 w-full justify-start text-muted-foreground"
-        onClick={() => addItem(section.id)}
-      >
-        <Plus className="size-4" /> 添加一条
-      </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="mt-2 w-full justify-start text-muted-foreground"
+            onClick={() => addItem(section.id)}
+          >
+            <Plus className="size-4" /> 添加一条
+          </Button>
+        </>
+      )}
     </section>
   );
 }

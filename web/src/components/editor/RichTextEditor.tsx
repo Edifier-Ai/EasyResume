@@ -5,14 +5,30 @@ import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
+import { TextStyle } from "@tiptap/extension-text-style";
+import Color from "@tiptap/extension-color";
+import Highlight from "@tiptap/extension-highlight";
+import TextAlign from "@tiptap/extension-text-align";
 import {
+  AlignCenter,
+  AlignJustify,
+  AlignLeft,
+  AlignRight,
   Bold,
+  Highlighter,
   Italic,
   List,
   ListOrdered,
   Link as LinkIcon,
+  Palette,
   RemoveFormatting,
+  Underline,
 } from "lucide-react";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
 interface RichTextEditorProps {
@@ -21,6 +37,25 @@ interface RichTextEditorProps {
   placeholder?: string;
   className?: string;
 }
+
+/** 文字/背景色板（对齐 Magic Resume 富文本 15 色） */
+const TEXT_COLORS: { name: string; value: string }[] = [
+  { name: "黑色", value: "#000000" },
+  { name: "深灰", value: "#4b5563" },
+  { name: "灰色", value: "#9ca3af" },
+  { name: "红色", value: "#dc2626" },
+  { name: "橙色", value: "#ea580c" },
+  { name: "橙黄", value: "#f59e0b" },
+  { name: "黄色", value: "#eab308" },
+  { name: "黄绿", value: "#84cc16" },
+  { name: "绿色", value: "#16a34a" },
+  { name: "青色", value: "#06b6d4" },
+  { name: "浅蓝", value: "#38bdf8" },
+  { name: "蓝色", value: "#2563eb" },
+  { name: "紫色", value: "#7c3aed" },
+  { name: "紫红", value: "#c026d3" },
+  { name: "粉色", value: "#ec4899" },
+];
 
 function ToolbarButton({
   onClick,
@@ -51,6 +86,108 @@ function ToolbarButton({
   );
 }
 
+function ColorPicker({
+  active,
+  onPick,
+  onClear,
+}: {
+  active: boolean;
+  onPick: (color: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="文字颜色"
+          onMouseDown={(e) => e.preventDefault()}
+          className={cn(
+            "inline-flex size-6 items-center justify-center rounded transition-colors",
+            active
+              ? "bg-primary/15 text-primary"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+          )}
+        >
+          <Palette className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-44 p-2">
+        <div className="grid grid-cols-5 gap-1">
+          {TEXT_COLORS.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              title={c.name}
+              onClick={() => onPick(c.value)}
+              className="size-6 rounded ring-1 ring-border transition-transform hover:scale-110"
+              style={{ backgroundColor: c.value }}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={onClear}
+          className="mt-2 w-full rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
+        >
+          清除颜色
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function HighlightPicker({
+  active,
+  onPick,
+  onClear,
+}: {
+  active: boolean;
+  onPick: (color: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="背景颜色"
+          onMouseDown={(e) => e.preventDefault()}
+          className={cn(
+            "inline-flex size-6 items-center justify-center rounded transition-colors",
+            active
+              ? "bg-primary/15 text-primary"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+          )}
+        >
+          <Highlighter className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-44 p-2">
+        <div className="grid grid-cols-5 gap-1">
+          {TEXT_COLORS.map((c) => (
+            <button
+              key={c.value}
+              type="button"
+              title={c.name}
+              onClick={() => onPick(`${c.value}44`)}
+              className="size-6 rounded ring-1 ring-border transition-transform hover:scale-110"
+              style={{ backgroundColor: `${c.value}44` }}
+            />
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={onClear}
+          className="mt-2 w-full rounded border border-border px-2 py-1 text-xs text-muted-foreground hover:bg-muted"
+        >
+          清除背景
+        </button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function Toolbar({ editor }: { editor: Editor }) {
   const setLink = () => {
     const prev = editor.getAttributes("link").href as string | undefined;
@@ -64,7 +201,7 @@ function Toolbar({ editor }: { editor: Editor }) {
   };
 
   return (
-    <div className="flex items-center gap-0.5 border-b border-border/60 px-1 py-1">
+    <div className="flex flex-wrap items-center gap-0.5 border-b border-border/60 px-1 py-1">
       <ToolbarButton
         title="加粗"
         isActive={editor.isActive("bold")}
@@ -78,6 +215,52 @@ function Toolbar({ editor }: { editor: Editor }) {
         onClick={() => editor.chain().focus().toggleItalic().run()}
       >
         <Italic className="size-3.5" />
+      </ToolbarButton>
+      <ToolbarButton
+        title="下划线"
+        isActive={editor.isActive("underline")}
+        onClick={() => editor.chain().focus().toggleUnderline().run()}
+      >
+        <Underline className="size-3.5" />
+      </ToolbarButton>
+      <ColorPicker
+        active={editor.isActive("textStyle")}
+        onPick={(c) => editor.chain().focus().setColor(c).run()}
+        onClear={() => editor.chain().focus().unsetColor().run()}
+      />
+      <HighlightPicker
+        active={editor.isActive("highlight")}
+        onPick={(c) => editor.chain().focus().toggleHighlight({ color: c }).run()}
+        onClear={() => editor.chain().focus().unsetHighlight().run()}
+      />
+      <span className="mx-1 h-4 w-px bg-border/60" />
+      <ToolbarButton
+        title="左对齐"
+        isActive={editor.isActive({ textAlign: "left" })}
+        onClick={() => editor.chain().focus().setTextAlign("left").run()}
+      >
+        <AlignLeft className="size-3.5" />
+      </ToolbarButton>
+      <ToolbarButton
+        title="居中对齐"
+        isActive={editor.isActive({ textAlign: "center" })}
+        onClick={() => editor.chain().focus().setTextAlign("center").run()}
+      >
+        <AlignCenter className="size-3.5" />
+      </ToolbarButton>
+      <ToolbarButton
+        title="右对齐"
+        isActive={editor.isActive({ textAlign: "right" })}
+        onClick={() => editor.chain().focus().setTextAlign("right").run()}
+      >
+        <AlignRight className="size-3.5" />
+      </ToolbarButton>
+      <ToolbarButton
+        title="两端对齐"
+        isActive={editor.isActive({ textAlign: "justify" })}
+        onClick={() => editor.chain().focus().setTextAlign("justify").run()}
+      >
+        <AlignJustify className="size-3.5" />
       </ToolbarButton>
       <span className="mx-1 h-4 w-px bg-border/60" />
       <ToolbarButton
@@ -125,10 +308,14 @@ export function RichTextEditor({
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      // v3 的 StarterKit 已内置 link，这里关掉内置的，用下面自定义配置的 Link
+      // v3 的 StarterKit 已内置 link/underline，这里关掉内置 link，用自定义配置
       StarterKit.configure({ heading: false, blockquote: false, codeBlock: false, horizontalRule: false, link: false }),
       Link.configure({ openOnClick: false, autolink: true }),
       Placeholder.configure({ placeholder }),
+      TextStyle,
+      Color,
+      Highlight.configure({ multicolor: true }),
+      TextAlign.configure({ types: ["paragraph"] }),
     ],
     content,
     editorProps: {
