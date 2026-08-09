@@ -1,13 +1,42 @@
-# Easy Resume · Nginx 反代（生产 resume.easylab.com）
-# 注意：lib/site.ts 规范域名为 HTTPS，此处当前仅监听 80 —— 上线前需补
-# SSL 证书（certbot/acme）并将 80 301 到 443，否则 canonical/OG 的 https URL 无法访问。
+# Easy Resume · Nginx 反代（生产 https://resume.easylab.com）
+#
+# lib/site.ts 规范域名为 HTTPS，canonical/OG/sitemap 全部产出 https URL。
+# 因此必须终止 TLS 并把 80 跳到 443，否则规范 URL 打不开（搜索引擎与用户都受影响）。
+#
+# 证书：用 certbot 签发 Let's Encrypt：
+#   sudo certbot --nginx -d resume.easylab.com
+# certbot 会自动把下方 443 server 的 ssl_certificate* 路径填好并启用本文件；
+# 若手动管理证书，替换 ssl_certificate / ssl_certificate_key 两行即可。
+
+# 80 → 443（同时承担 ACME http-01 挑战）
 server {
     listen 80;
     listen [::]:80;
     server_name resume.easylab.com;
 
+    # Let's Encrypt 续期挑战目录（certbot --nginx 会自动处理，这里兜底）
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# 443 · 正式入口
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name resume.easylab.com;
+
+    # certbot 会替换/生成下面两行（路径示例）
+    ssl_certificate     /etc/letsencrypt/live/resume.easylab.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/resume.easylab.com/privkey.pem;
+
     access_log /var/log/nginx/resume.easylab.com.access.log;
-    error_log /var/log/nginx/resume.easylab.com.error.log;
+    error_log  /var/log/nginx/resume.easylab.com.error.log;
 
     client_max_body_size 10m;
 
@@ -17,6 +46,7 @@ server {
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        # 关键：让 Next 知道外部是 https（canonical/OG 与重定向依赖）
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";

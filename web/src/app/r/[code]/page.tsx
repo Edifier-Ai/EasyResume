@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { CheckCircle2, XCircle, FileText, Clock, Sparkles } from "lucide-react";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
-import { getShareStore, isExpired } from "@/lib/share-store";
+import { lookupShare } from "@/lib/share-store";
 import type { ShareSnapshot } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export async function generateMetadata({
   params: Promise<{ code: string }>;
 }): Promise<Metadata> {
   const { code } = await params;
-  const snapshot = getShareStore().get(code);
+  const lookup = lookupShare(code);
 
   const baseRobots = {
     index: false,
@@ -31,11 +31,12 @@ export async function generateMetadata({
   };
 
   // 不存在：noindex 兜底（页面本体 notFound）
-  if (!snapshot) {
+  if (lookup.status === "missing") {
     return { title: "分享报告", robots: baseRobots };
   }
 
-  const expired = isExpired(snapshot);
+  const snapshot = lookup.snapshot;
+  const expired = lookup.status === "expired";
   const title = expired
     ? "这份简历首筛报告已过期"
     : `一份简历的 AI 模拟首筛：${snapshot.passCount}/${snapshot.total} 个视角通过`;
@@ -66,11 +67,11 @@ export default async function SharePage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
-  const snapshot: ShareSnapshot | undefined = getShareStore().get(code);
   // F9-1：只有「不存在」才 404；过期态内联渲染承接回流流量
-  if (!snapshot) notFound();
-  if (isExpired(snapshot)) return <ExpiredShare />;
-  return <ShareView snapshot={snapshot} />;
+  const lookup = lookupShare(code);
+  if (lookup.status === "missing") notFound();
+  if (lookup.status === "expired") return <ExpiredShare />;
+  return <ShareView snapshot={lookup.snapshot} />;
 }
 
 /**

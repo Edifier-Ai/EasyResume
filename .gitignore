@@ -8,3 +8,6 @@ web/.next/
 
 # 部署/构建中间产物（二进制 tar 包等不入库；文本部署配置见 docs/deploy/）
 tmp/
+
+# 分享快照本地 SQLite（开发期 lib/share-store.ts 默认落点；生产经 SHARE_DB_PATH 指向数据卷）
+web/data/

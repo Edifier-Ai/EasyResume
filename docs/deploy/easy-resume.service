@@ -11,6 +11,11 @@ WorkingDirectory=/opt/easy-resume/current
 Environment=NODE_ENV=production
 Environment=PORT=3010
 Environment=HOSTNAME=127.0.0.1
+# 分享快照 SQLite 落点（lib/share-store.ts）。放数据卷，重装/换版本不丢；
+# 未配置时默认 ./data/shares.db（相对 WorkingDirectory，会随 current 切换被覆盖，故显式注入）。
+Environment=SHARE_DB_PATH=/opt/easy-resume/data/shares.db
+# 正式域名（lib/site.ts SSOT，可在此覆盖回落值）
+Environment=NEXT_PUBLIC_SITE_URL=https://resume.easylab.com
 ExecStart=/opt/easy-resume/runtime/bin/node /opt/easy-resume/current/server.js
 Restart=on-failure
 RestartSec=5

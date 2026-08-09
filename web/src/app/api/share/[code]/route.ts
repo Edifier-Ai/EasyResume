@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getShareStore, isExpired } from "@/lib/share-store";
+import { getShare, deleteShare } from "@/lib/share-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -9,14 +9,10 @@ export async function GET(
   { params }: { params: Promise<{ code: string }> }
 ) {
   const { code } = await params;
-  const snapshot = getShareStore().get(code);
+  // getShare 内做 30 天 TTL 惰性过期删除，命中过期按不存在返回 410
+  const snapshot = getShare(code);
   if (!snapshot) {
     return NextResponse.json({ error: "not found" }, { status: 404 });
-  }
-  // 30 天 TTL 过期判断（生产由 KV TTL 原生处理）
-  if (isExpired(snapshot)) {
-    getShareStore().delete(code);
-    return NextResponse.json({ error: "expired" }, { status: 410 });
   }
   return NextResponse.json(snapshot);
 }
@@ -34,6 +30,6 @@ export async function DELETE(
   if (!code) {
     return NextResponse.json({ error: "invalid code" }, { status: 400 });
   }
-  const deleted = getShareStore().delete(code);
+  const deleted = deleteShare(code);
   return NextResponse.json({ ok: true, deleted });
 }
