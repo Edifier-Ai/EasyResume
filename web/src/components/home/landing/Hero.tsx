@@ -1,186 +1,22 @@
-"use client";
-
-import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, ShieldCheck, Timer } from "lucide-react";
+import { ArrowRight, ShieldCheck, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Brand } from "@/components/shared/Brand";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
-import { AgentAvatarGroup, FadeIn } from "@/components/shared/Animated";
 import { FlipWord } from "./FlipWord";
+import { HeroPreview } from "./HeroIsland";
 
 /**
- * Hero 产品截图：手绘的「现代双栏」简历 mock（原创 JSX，无外部图片）。
- * 以固定 794×860 画布绘制，再按容器宽度等比缩放，任何视口下都清晰。
- * 注：此前尝试直接渲染 ResumePreview，但仓库内另一条数据模型重构线尚未完成，
- * 暂用自绘 mock 解耦；重构稳定后可换回真实预览组件。
+ * Hero（Server Component，P0 §性能基线）。
+ *
+ * 静态文案（H1 / 副标 / CTA / 顶栏链接）直接在服务端渲染进 HTML——
+ * 搜索引擎与读屏无需等 hydration 即可读到完整主题句。
+ * 仅两个「动效岛」是客户端组件：
+ * - FlipWord：H1 里的翻页词（hover 循环）。
+ * - HeroPreview：按容器缩放的简历 mock（见 HeroIsland.tsx）。
+ *
+ * 渐入动画用全局 CSS class（animate-enter-fade-up），不引入 client 边界。
  */
-
-const SHEET_W = 794;
-const SHEET_H = 860;
-
-function MiniResumeMock() {
-  return (
-    <div className="flex h-full w-full bg-white text-neutral-800" style={{ fontFamily: "'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" }}>
-      {/* 侧栏 */}
-      <div className="flex w-[34%] shrink-0 flex-col bg-[#2563eb] px-7 py-8 text-white">
-        <div className="flex size-16 items-center justify-center rounded-full bg-white/20 text-xl font-bold">
-          王
-        </div>
-        <p className="mt-4 text-[26px] font-bold leading-tight">王晓明</p>
-        <p className="mt-1 text-[13px] opacity-90">前端工程师</p>
-        <div className="mt-6 space-y-1.5 text-[11px] opacity-90">
-          <p>xiaoming@example.com</p>
-          <p>138-0000-0000</p>
-          <p>上海 · 在职 · 看机会</p>
-        </div>
-        <p className="mt-7 border-b border-white/30 pb-1.5 text-[13px] font-bold tracking-wider">
-          技能
-        </p>
-        <div className="mt-3 space-y-2.5 text-[11px]">
-          {["TypeScript", "React", "Node.js", "性能优化"].map((s, i) => (
-            <div key={s}>
-              <p>{s}</p>
-              <div className="mt-1 h-1 rounded-full bg-white/25">
-                <div
-                  className="h-full rounded-full bg-white/90"
-                  style={{ width: `${90 - i * 12}%` }}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-        <p className="mt-7 border-b border-white/30 pb-1.5 text-[13px] font-bold tracking-wider">
-          教育经历
-        </p>
-        <p className="mt-3 text-[12px] font-semibold">某大学</p>
-        <p className="text-[11px] opacity-90">计算机科学与技术 · 本科</p>
-        <p className="text-[10px] opacity-75">2015.09 – 2019.06</p>
-      </div>
-
-      {/* 主栏 */}
-      <div className="flex-1 px-8 py-8">
-        <p className="border-b border-[#2563eb]/25 pb-1.5 text-[14px] font-bold tracking-wider text-[#2563eb]">
-          工作经历
-        </p>
-        <div className="mt-4 space-y-5">
-          <div>
-            <div className="flex items-baseline justify-between">
-              <p className="text-[13px] font-semibold">
-                某互联网公司 <span className="font-normal text-neutral-500">· 高级前端工程师</span>
-              </p>
-              <p className="text-[10px] tabular-nums text-neutral-400">2022.03 – 至今</p>
-            </div>
-            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-neutral-600">
-              <li>主导交易链路前端架构升级，首屏 3.2s → 1.1s，转化率 +18%</li>
-              <li>搭建组件库与设计系统，覆盖 40+ 业务组件</li>
-              <li>推动 CI/CD 流程改造，发布效率提升 60%</li>
-            </ul>
-          </div>
-          <div>
-            <div className="flex items-baseline justify-between">
-              <p className="text-[13px] font-semibold">
-                某创业公司 <span className="font-normal text-neutral-500">· 前端工程师</span>
-              </p>
-              <p className="text-[10px] tabular-nums text-neutral-400">2019.07 – 2022.02</p>
-            </div>
-            <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-neutral-600">
-              <li>从 0 到 1 搭建 SaaS 产品前端，独立完成管理后台与数据看板</li>
-            </ul>
-          </div>
-        </div>
-
-        <p className="mt-7 border-b border-[#2563eb]/25 pb-1.5 text-[14px] font-bold tracking-wider text-[#2563eb]">
-          项目经历
-        </p>
-        <div className="mt-4">
-          <div className="flex items-baseline justify-between">
-            <p className="text-[13px] font-semibold">
-              开源可视化组件库 <span className="font-normal text-neutral-500">· 作者 / 维护者</span>
-            </p>
-            <p className="text-[10px] tabular-nums text-neutral-400">2021.01 – 至今</p>
-          </div>
-          <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-neutral-600">
-            <li>GitHub 2.3k stars，被 30+ 企业项目采用</li>
-          </ul>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function HeroPreview() {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.6);
-
-  useEffect(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    const update = () => {
-      const width = el.clientWidth;
-      if (width > 0) setScale(Math.min(1, width / SHEET_W));
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    // 兜底：个别环境下 ResizeObserver 回调不稳定，窗口 resize 再算一次
-    window.addEventListener("resize", update);
-    return () => {
-      ro.disconnect();
-      window.removeEventListener("resize", update);
-    };
-  }, []);
-
-  return (
-    <div ref={containerRef} className="relative mx-auto w-full max-w-2xl">
-      {/* 背景点阵（纯 CSS，原创） */}
-      <div
-        aria-hidden
-        className="absolute -inset-x-8 -top-10 bottom-10 -z-10 opacity-60 [mask-image:radial-gradient(ellipse_70%_60%_at_50%_40%,black,transparent)]"
-        style={{
-          backgroundImage: "radial-gradient(var(--border) 1px, transparent 1px)",
-          backgroundSize: "18px 18px",
-        }}
-      />
-
-      <div
-        className="animate-enter-fade-up-lg relative"
-        style={{ height: SHEET_H * scale, animationDelay: "250ms" }}
-      >
-        {/* 简历纸张（装饰性示意图，对读屏隐藏；两个浮动徽章保留可读） */}
-        <div
-          aria-hidden
-          className="absolute left-0 top-0 origin-top-left overflow-hidden rounded-lg shadow-2xl ring-1 ring-border/60"
-          style={{
-            width: SHEET_W,
-            height: SHEET_H,
-            transform: `scale(${scale})`,
-          }}
-        >
-          <MiniResumeMock />
-        </div>
-
-        {/* 5 位 HR 正在看 —— 浮在左上角 */}
-        <div className="absolute -left-3 top-6 flex items-center gap-2 rounded-full border border-border bg-background/95 py-1.5 pl-2 pr-3 shadow-lg backdrop-blur sm:-left-8">
-          <AgentAvatarGroup active size={24} />
-          <span className="text-xs font-medium text-muted-foreground">
-            正在六秒首筛…
-          </span>
-        </div>
-
-        {/* 结果徽章 —— 浮在右下角 */}
-        <div className="absolute -right-2 bottom-8 flex items-center gap-2 rounded-xl border border-border bg-background/95 px-3 py-2 shadow-lg backdrop-blur sm:-right-6">
-          <CheckCircle2 className="size-4 text-success" />
-          <div className="leading-tight">
-            <p className="text-sm font-semibold tabular-nums">4/5 通过初筛</p>
-            <p className="text-[11px] text-muted-foreground">第一印象均分 78</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function Hero({ children }: { children?: React.ReactNode }) {
   return (
     <>
@@ -189,6 +25,12 @@ export function Hero({ children }: { children?: React.ReactNode }) {
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
           <Brand />
           <nav className="flex items-center gap-1">
+            <Button variant="ghost" size="sm" asChild className="hidden md:inline-flex">
+              <Link href="/resume-builder">简历制作</Link>
+            </Button>
+            <Button variant="ghost" size="sm" asChild className="hidden md:inline-flex">
+              <Link href="/resume-templates">模板</Link>
+            </Button>
             <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
               <Link href="#features">产品特性</Link>
             </Button>
@@ -209,25 +51,28 @@ export function Hero({ children }: { children?: React.ReactNode }) {
       </header>
 
       <main>
-      {/* Hero 文案 */}
+      {/* Hero 文案（服务端渲染，搜索引擎可直接读到主题） */}
       <section className="relative overflow-hidden">
         <div className="mx-auto max-w-5xl px-4 pb-6 pt-16 text-center sm:pt-24">
-          <FadeIn>
+          <div className="animate-enter-fade-up">
             <p className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
               <Timer className="size-3.5" />
               Local First · AI 简历陪练
             </p>
-          </FadeIn>
-          <FadeIn delay={0.06}>
+          </div>
+          <div className="animate-enter-fade-up" style={{ animationDelay: "60ms" }}>
             <h1 className="mx-auto mt-5 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
-              写简历，本该
+              免费在线简历制作，
+              <br className="sm:hidden" />
+              本该
               <FlipWord words={["简单", "免费", "高效", "轻松"]} />
             </h1>
             <p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground sm:text-lg">
-              简历导入 · 模板应用 · AI 体检 · 大厂 HR 初筛，一网打尽
+              Local First AI 简历陪练：免费制作 · AI 简历体检 · ATS 优化，
+              再用 5种招聘视角的 AI 模拟首筛帮你挑刺
             </p>
-          </FadeIn>
-          <FadeIn delay={0.12}>
+          </div>
+          <div className="animate-enter-fade-up" style={{ animationDelay: "120ms" }}>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Button size="lg" asChild className="h-11 px-6 text-base">
                 <Link href="/dashboard">
@@ -239,12 +84,12 @@ export function Hero({ children }: { children?: React.ReactNode }) {
               </Button>
             </div>
             <p className="mt-4 text-xs text-muted-foreground">
-              无需注册，免费制作，免费导出，数十种精美大气模板
+              无需注册，免费制作，免费导出，12 套精美模板任选
             </p>
-          </FadeIn>
+          </div>
         </div>
 
-        {/* 产品截图：自绘简历 + 5 位 HR 首筛 */}
+        {/* 产品截图：自绘简历 + 5种视角首筛（客户端岛，仅负责缩放/动效） */}
         <div className="mx-auto max-w-5xl px-4 pb-20">
           <HeroPreview />
         </div>

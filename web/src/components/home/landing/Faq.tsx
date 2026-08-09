@@ -1,14 +1,15 @@
-"use client";
+import { FaqList } from "./FaqList";
 
-import { useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { FadeIn } from "@/components/shared/Animated";
-import { cn } from "@/lib/utils";
+/**
+ * 常见问题（P0 §性能基线）。
+ * FAQ 数据与区块标题在此 Server Component 中 SSR 进 HTML（可索引、利于 FAQ 富摘要）；
+ * 仅「手风琴折叠」这一交互抽成客户端岛（FaqList）。
+ */
 
-const FAQS: { q: string; a: string }[] = [
+export const FAQS: { q: string; a: string }[] = [
   {
     q: "Easy Resume 收费吗？",
-    a: "目前完全免费，也不需要注册。5 位 HR 首筛每天免费 10 次；想不限次使用，可以在设置里开启 BYOK「极客模式」，用你自己的 API Key 直连模型商。",
+    a: "目前完全免费，也不需要注册。5种招聘视角的 AI 模拟首筛每天免费 10 次；想不限次使用，可以在设置里开启 BYOK「极客模式」，用你自己的 API Key 直连模型商。",
   },
   {
     q: "我的简历数据存在哪里？安全吗？",
@@ -20,7 +21,7 @@ const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "5 位「大厂 HR」是真人吗？",
-    a: "不是，所有 HR 是基于圈内真实 HR 与猎头的真实信息和反馈进行训练而来，他们是 Agent，帮你模拟真实的简历筛选、面试等环节。",
+    a: "不是真人。它们是模拟五种典型招聘视角（互联网数据导向、协作导向、业务导向、外企深度导向、体制内稳定导向）的 AI Agent，基于对真实筛选流程的抽象而成，不代表任何真实公司或个人，结论仅供你参考与自查。",
   },
   {
     q: "有几套模板？可以自定义排版吗？",
@@ -28,58 +29,14 @@ const FAQS: { q: string; a: string }[] = [
   },
 ];
 
-function FaqItem({ q, a, index }: { q: string; a: string; index: number }) {
-  const [open, setOpen] = useState(index === 0);
-  const buttonId = `faq-button-${index}`;
-  const panelId = `faq-panel-${index}`;
-  return (
-    <FadeIn delay={index * 0.04} className="rounded-xl border border-border bg-card">
-      <button
-        type="button"
-        id={buttonId}
-        aria-controls={panelId}
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
-      >
-        <span className="text-sm font-semibold sm:text-base">{q}</span>
-        <ChevronDown
-          className={cn(
-            "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-            open && "rotate-180"
-          )}
-        />
-      </button>
-      <div
-        id={panelId}
-        role="region"
-        aria-labelledby={buttonId}
-        aria-hidden={!open}
-        className={cn(
-          "grid transition-all duration-200 ease-out",
-          open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-        )}
-      >
-        <div className="overflow-hidden">
-          <p className="px-5 pb-4 text-sm leading-relaxed text-muted-foreground">{a}</p>
-        </div>
-      </div>
-    </FadeIn>
-  );
-}
-
 export function Faq() {
   return (
     <section id="faq" className="mx-auto max-w-3xl px-4 py-16 sm:py-20">
-      <FadeIn className="text-center">
+      <div className="animate-enter-fade-up text-center">
         <h2 className="text-3xl font-bold tracking-tight">常见问题</h2>
         <p className="mt-3 text-muted-foreground">关于免费、隐私和模板，你可能想问的。</p>
-      </FadeIn>
-      <div className="mt-8 space-y-3">
-        {FAQS.map((f, i) => (
-          <FaqItem key={f.q} q={f.q} a={f.a} index={i} />
-        ))}
       </div>
+      <FaqList faqs={FAQS} />
     </section>
   );
 }

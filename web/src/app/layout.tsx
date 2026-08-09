@@ -3,6 +3,15 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { OfflineBanner } from "@/components/shared/OfflineBanner";
+import {
+  SITE_URL,
+  SITE_NAME,
+  SITE_NAME_ZH,
+  SITE_DESCRIPTION,
+  SITE_KEYWORDS,
+  SITE_OG_IMAGE,
+  SITE_AUTHOR,
+} from "@/lib/site";
 
 const geistSans = Geist({
   variable: "--font-sans",
@@ -14,20 +23,49 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+/**
+ * 根 metadata（P0 §Canonical / §页面 Metadata）。
+ *
+ * - metadataBase：所有相对 canonical / OG URL 的归一基准，统一
+ *   「HTTPS + 正式域名 + 无尾斜杠」，防重复 URL。
+ * - 这里给出全站默认 OG / Twitter；各公开页用 seoPage() 覆盖标题与描述，
+ *   私密页用 noindexPage() 关闭索引。
+ */
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "Easy Resume · AI简历大师",
-    template: "%s · Easy Resume",
+    default: `${SITE_NAME} · ${SITE_NAME_ZH}`,
+    template: `%s · ${SITE_NAME}`,
   },
-  description:
-    "隐私优先（Local First）的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挑刺。写简历，本该这么简单——但过筛，需要真话。",
-  keywords: ["简历", "简历编辑器", "AI 简历", "简历体检", "HR 首筛", "Easy Resume"],
+  description: SITE_DESCRIPTION,
+  keywords: SITE_KEYWORDS,
+  authors: [{ name: SITE_AUTHOR }],
+  creator: SITE_AUTHOR,
+  publisher: SITE_NAME,
+  alternates: {
+    canonical: "/",
+  },
   openGraph: {
-    title: "Easy Resume · AI简历大师",
-    description:
-      "隐私优先的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挑刺。",
+    title: `${SITE_NAME} · ${SITE_NAME_ZH}`,
+    description: SITE_DESCRIPTION,
+    url: "/",
+    siteName: `${SITE_NAME} · ${SITE_NAME_ZH}`,
     type: "website",
     locale: "zh_CN",
+    images: [
+      {
+        url: SITE_OG_IMAGE,
+        width: 1200,
+        height: 630,
+        alt: `${SITE_NAME} · Local First AI 简历陪练`,
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${SITE_NAME} · ${SITE_NAME_ZH}`,
+    description: SITE_DESCRIPTION,
+    images: [SITE_OG_IMAGE],
   },
 };
 

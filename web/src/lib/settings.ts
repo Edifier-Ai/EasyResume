@@ -46,7 +46,7 @@ export const useSettings = create<SettingsState>()(
       roastLevel: "sharp",
       quotaDate: today(),
       quotaUsed: 0,
-      checkupCollapsed: false,
+      checkupCollapsed: true,
 
       setByok: (patch) => set(patch),
       setRoastLevel: (level) => set({ roastLevel: level }),
@@ -81,6 +81,14 @@ export const useSettings = create<SettingsState>()(
     {
       name: "easy-resume-settings",
       storage: createJSONStorage(() => localStorage),
+      // v1：智能体检默认收起。旧版本持久化的 checkupCollapsed:false 一次性翻成 true，
+      // 之后用户手动展开的偏好以 v1 落库，不再被默认覆盖
+      version: 1,
+      migrate: (persisted, version) => {
+        const state = persisted as { checkupCollapsed?: boolean };
+        if (version < 1) return { ...state, checkupCollapsed: true };
+        return state;
+      },
     }
   )
 );

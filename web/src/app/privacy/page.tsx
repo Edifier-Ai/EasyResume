@@ -1,8 +1,166 @@
-import type { Metadata } from "next";
+import { Database, Share2, Bot, KeyRound, Clock3, ShieldCheck } from "lucide-react";
 import { PrivacyClient } from "@/components/privacy/PrivacyClient";
+import { seoPage } from "@/lib/seo";
+import { Byline } from "@/components/content/ContentPage";
+import { SITE_NAME } from "@/lib/site";
 
-export const metadata: Metadata = { title: "隐私说明" };
+/**
+ * /privacy（P0 §隐私页拆分）。
+ *
+ * 拆成两层：
+ * 1. 静态隐私政策（本文件，Server Component，可索引、可引用）——
+ *    清晰 H1、数据流向、服务商、保存期限、更新时间，供搜索与引用。
+ * 2. 本地数据检查器（PrivacyClient，Client Component）——
+ *    保留原有的「本机存储清单 / 网络请求检查器 / 一键清除」自证工具。
+ *
+ * 该页可索引（canonical /privacy），让隐私承诺成为可被搜索与 AI 引用的公开声明。
+ */
+export const metadata = seoPage({
+  title: "隐私政策",
+  description:
+    "Easy Resume 隐私政策：Local First，简历数据只存浏览器 IndexedDB，服务端零持久化（分享快照脱敏、30 天自动删除）。AI 调用无状态，BYOK 可直连模型商。含数据流向、服务商、保存期限与本地数据自查工具。",
+  path: "/privacy",
+  ogDescription:
+    "Local First：简历数据只存你的浏览器，服务端零持久化。分享快照脱敏、30 天自动删除。可在线自查本机存储与每次 AI 请求。",
+  keywords: ["隐私政策", "Local First", "简历数据安全", "BYOK", "数据本地存储"],
+});
+
+const UPDATED = "2026-08-09";
 
 export default function PrivacyPage() {
-  return <PrivacyClient />;
+  return (
+    <div className="min-h-screen">
+      {/* ── 静态隐私政策（可索引） ─────────────────────────── */}
+      <article className="mx-auto max-w-2xl px-4 pb-4 pt-12 sm:pt-16">
+        <div className="flex items-center gap-2 text-primary">
+          <ShieldCheck className="size-5" />
+          <span className="text-sm font-semibold">隐私优先 · Local First</span>
+        </div>
+        <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+          隐私政策
+        </h1>
+        <p className="mt-3 leading-relaxed text-muted-foreground">
+          {SITE_NAME} 是一款 Local First 的简历工具。我们的核心承诺只有一句：
+          <strong className="text-foreground">你的简历数据默认只存在你自己的浏览器里，
+          我们的服务器不保存你的简历。</strong>本页说明数据如何流动、经过哪些服务商、
+          保存多久，并提供可在线自查的工具。
+        </p>
+        <div className="mt-5">
+          <Byline updated={UPDATED} method="数据流向以下方代码与实际网络请求为准，可用检查器实测" />
+        </div>
+
+        {/* 数据流向 */}
+        <section className="mt-10">
+          <h2 className="flex items-center gap-2 text-xl font-bold">
+            <Database className="size-5 text-primary" /> 数据存储在哪里
+          </h2>
+          <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
+            <p>
+              你的简历、首筛历史、体检快照、设置与 API Key，全部存储在你浏览器的
+              <strong> IndexedDB 与 localStorage</strong> 中，不经过我们的服务器。
+              没有账号体系，也没有云端简历数据库。
+            </p>
+            <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              <li>简历、首筛报告、体检快照 → 浏览器 IndexedDB（库名 easy-resume）</li>
+              <li>编辑器分栏宽度、主题等界面偏好 → 浏览器 localStorage</li>
+              <li>API Key（BYOK）→ 仅存在本机，用于从浏览器直连模型商</li>
+            </ul>
+          </div>
+        </section>
+
+        {/* 数据流向：AI 调用 */}
+        <section className="mt-10">
+          <h2 className="flex items-center gap-2 text-xl font-bold">
+            <Bot className="size-5 text-primary" /> AI 调用时的数据流向
+          </h2>
+          <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
+            <p>
+              体检与首筛需要把简历片段发给大语言模型。根据你的设置，有两种通道：
+            </p>
+            <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              <li>
+                <strong className="text-foreground">无状态代理（默认）</strong>：
+                请求经 {SITE_NAME} 的 <code>/api/screening</code> 转发到模型商，
+                只做鉴权与限流，<strong>不保存任何请求内容</strong>（无状态、用完即走）。
+              </li>
+              <li>
+                <strong className="text-foreground">BYOK 极客模式</strong>：
+                请求从你的浏览器<strong>直接</strong>发往你选择的模型商，
+                全程不经我们的服务器，且不受配额限制。
+              </li>
+            </ul>
+            <p>
+              每次 AI 调用实际发送的内容，都可在下方「网络请求检查器」中逐条查看、
+              复制与导出，口说无凭、以请求为准。
+            </p>
+          </div>
+        </section>
+
+        {/* 服务商 */}
+        <section className="mt-10">
+          <h2 className="flex items-center gap-2 text-xl font-bold">
+            <KeyRound className="size-5 text-primary" /> 涉及的第三方服务商
+          </h2>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
+            <li>
+              <strong className="text-foreground">大语言模型服务商</strong>：
+              仅在你主动触发 AI 体检 / 首筛时接收必要的简历片段；BYOK 模式下由你自选。
+            </li>
+            <li>
+              <strong className="text-foreground">托管与 CDN（部署平台）</strong>：
+              承载页面与分享快照的读写，不接触你的本地简历数据。
+            </li>
+            <li>我们不接入任何广告、行为分析或第三方追踪脚本。</li>
+          </ul>
+        </section>
+
+        {/* 分享快照 + 保存期限 */}
+        <section className="mt-10">
+          <h2 className="flex items-center gap-2 text-xl font-bold">
+            <Share2 className="size-5 text-primary" /> 唯一的例外：分享快照
+          </h2>
+          <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
+            <p>
+              当你<strong>主动</strong>点击「分享报告」时，服务端会暂存一份
+              <strong>脱敏</strong>的报告 JSON：只含各招聘视角的评语、关键词与分数，
+              <strong>不含</strong>简历正文与姓名。
+            </p>
+            <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
+              <li className="flex items-start gap-2">
+                <Clock3 className="mt-0.5 size-4 shrink-0" />
+                保存期限：自发布起 30 天，到期自动删除，说删就删。
+              </li>
+              <li>你可在「我的分享」中随时提前撤回，立即失效。</li>
+              <li>分享页对搜索引擎 noindex，不作为公开页面被收录。</li>
+            </ul>
+          </div>
+        </section>
+
+        {/* 你的权利 */}
+        <section className="mt-10">
+          <h2 className="text-xl font-bold">你对数据的完全控制</h2>
+          <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
+            <li>随时导出全部数据（JSON），可重新导入。</li>
+            <li>一键清除本浏览器里的全部本地数据（下方工具）。</li>
+            <li>撤回任一分享快照，使其立即失效。</li>
+          </ul>
+          <p className="mt-3 text-sm text-muted-foreground">
+            本政策更新时会同步修改上方「更新于」日期。政策主体为静态声明，
+            下方的本地数据检查器为交互工具，用于现场自证上述承诺。
+          </p>
+        </section>
+      </article>
+
+      {/* ── 本地数据检查器（自证工具，保留原实现） ─────────────── */}
+      <div className="mt-12 border-t border-border">
+        <div className="mx-auto max-w-2xl px-4 pt-8">
+          <h2 className="text-xl font-bold">本地数据检查器</h2>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            口说无凭——用下面的工具现场核对本机存了什么、每次 AI 调用发了什么。
+          </p>
+        </div>
+        <PrivacyClient embedded />
+      </div>
+    </div>
+  );
 }

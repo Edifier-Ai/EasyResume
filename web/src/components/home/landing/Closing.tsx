@@ -16,7 +16,7 @@ export function ClosingCta() {
             投递之前，先过自己这一关
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
-            先把简历写明白，再让 5 位「大厂 HR」替你把关。免费，无需注册。
+            先把简历写明白，再用 5种招聘视角的 AI 模拟首筛替你把关。免费，无需注册。
           </p>
           <div className="mt-8">
             <Button size="lg" asChild className="h-11 px-7 text-base">
@@ -39,10 +39,13 @@ export function SiteFooter() {
     <footer className="border-t border-border">
       <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 px-4 py-8 text-center">
         <p className="text-sm font-semibold">Easy Resume · AI简历大师</p>
-        <nav className="flex items-center gap-4 text-xs text-muted-foreground">
-          <Link href="/dashboard" className="hover:text-foreground">我的简历</Link>
-          <Link href="/privacy" className="hover:text-foreground">隐私说明</Link>
-          <Link href="/settings" className="hover:text-foreground">设置</Link>
+        <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <Link href="/resume-builder" className="hover:text-foreground">简历制作</Link>
+          <Link href="/ai-resume-review" className="hover:text-foreground">AI 简历体检</Link>
+          <Link href="/ats-resume-check" className="hover:text-foreground">ATS 检查</Link>
+          <Link href="/resume-templates" className="hover:text-foreground">简历模板</Link>
+          <Link href="/resume-examples" className="hover:text-foreground">简历示例</Link>
+          <Link href="/privacy" className="hover:text-foreground">隐私政策</Link>
         </nav>
         <p className="max-w-xl text-xs text-muted-foreground">{AGENT_DISCLAIMER}</p>
       </div>

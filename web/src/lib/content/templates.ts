@@ -1,0 +1,178 @@
+import type { TemplateId } from "@/lib/types";
+
+/**
+ * 模板 SEO 详情（P1 /resume-templates/[slug]）。
+ * 每套模板一页：适用岗位、单/双栏、ATS 风险、强调色行为、一键使用。
+ * slug 即 TemplateId，URL 稳定可索引。
+ *
+ * ATS 风险为实测结论（见 /methodology/resume-checkup 的文本提取实测方法），
+ * 与该模板在 ATS 检查中的警示口径一致（双栏/侧边栏类整体偏低）。
+ *
+ * 注意：本文件仅依赖 types（server 安全，可被 sitemap/metadata 引用），
+ * 不要从 TemplateGallery（client 组件）取数据，短 desc 直接内联在 shortDesc。
+ */
+
+export type AtsRisk = "低" | "中" | "高";
+
+export interface TemplateDetail {
+  id: TemplateId;
+  label: string;
+  /** 列表卡片用的一句话短描述（与 TemplateGallery 的 desc 对齐） */
+  shortDesc: string;
+  /** 单栏 / 双栏 */
+  columns: "单栏" | "双栏";
+  /** ATS 文本提取风险 */
+  atsRisk: AtsRisk;
+  /** 适用岗位/场景 */
+  bestFor: string[];
+  /** 版式特征一句话 */
+  layout: string;
+  /** ATS 与可读性实测说明（第一手证据） */
+  atsNote: string;
+  /** 该模板的强调色行为 */
+  accent: string;
+}
+
+const ACCENT_ALL = "整页跟随强调色，一键换色不改内容";
+
+export const TEMPLATE_DETAILS: TemplateDetail[] = [
+  {
+    id: "classic",
+    label: "经典单栏",
+    shortDesc: "最 ATS 友好",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["所有岗位", "外企/大厂网申", "ATS 投递"],
+    layout: "自上而下单栏，标题居左，线性阅读",
+    atsNote: "文本提取顺序与视觉阅读顺序完全一致，日期、公司、职位可被主流 ATS 稳定解析。是最稳妥的默认选择。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "modern",
+    label: "现代双栏",
+    shortDesc: "侧栏强调",
+    columns: "双栏",
+    atsRisk: "中",
+    bestFor: ["互联网产品/设计/运营", "直接发给 HR/猎头", "现场面试"],
+    layout: "左主栏经历 + 右侧栏技能/教育",
+    atsNote: "双栏在部分 ATS 中会把左右栏文本交错提取，打乱「公司—职位—时间」的对应关系。建议仅用于人对人传递，网申请换经典单栏。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "minimal",
+    label: "极简",
+    shortDesc: "无彩色·细线",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["设计/学术/外企", "内容本身很强的人"],
+    layout: "单栏无彩色、细分隔线，留白大",
+    atsNote: "单栏线性结构，ATS 解析稳定；无彩色对打印友好。",
+    accent: "仅点缀色跟随强调色",
+  },
+  {
+    id: "elegant",
+    label: "典雅",
+    shortDesc: "宋体·居中",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["国企/事业单位/高校", "偏正式场合"],
+    layout: "单栏宋体、标题居中",
+    atsNote: "单栏结构解析稳定；居中标题不影响文本层提取。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "banner-curve",
+    label: "弧形页眉",
+    shortDesc: "彩眉·圆润",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["应届生/初级岗", "想要一点设计感但不冒险"],
+    layout: "顶部弧形彩色页眉 + 单栏正文",
+    atsNote: "装饰在页眉背景、正文仍是单栏线性结构，对 ATS 影响小。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "banner-flat",
+    label: "平直页眉",
+    shortDesc: "彩眉·利落",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["互联网/科技公司", "校招/社招通用"],
+    layout: "顶部平直彩色页眉 + 单栏正文",
+    atsNote: "同弧形页眉——色块在背景层，正文单栏，ATS 友好。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "header-dark",
+    label: "深色页眉",
+    shortDesc: "主题色·沉稳",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["金融/咨询/管理岗", "想显得沉稳"],
+    layout: "顶部深色页眉 + 单栏正文",
+    atsNote: "深色仅作用于页眉背景，正文单栏线性，解析稳定。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "sidebar-left",
+    label: "左侧边栏",
+    shortDesc: "彩栏·技能",
+    columns: "双栏",
+    atsRisk: "高",
+    bestFor: ["设计/创意岗", "直接发给 HR/猎头"],
+    layout: "左侧彩色边栏（技能/联系）+ 右主栏",
+    atsNote: "彩色边栏会被多数 ATS 当成独立文本块，与主栏交错提取，最易打乱经历结构。仅建议人对人传递。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "sidebar-right",
+    label: "右侧边栏",
+    shortDesc: "主栏在左",
+    columns: "双栏",
+    atsRisk: "高",
+    bestFor: ["设计/创意岗", "直接发给 HR/猎头"],
+    layout: "左主栏 + 右侧彩色边栏",
+    atsNote: "与左侧边栏同理——双栏交错提取风险高。网申请改用经典单栏。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "timeline",
+    label: "时间线",
+    shortDesc: "圆点脉络",
+    columns: "单栏",
+    atsRisk: "中",
+    bestFor: ["职业脉络清晰的人", "直接发给 HR/猎头"],
+    layout: "左侧圆点时间轴串联各段经历",
+    atsNote: "时间轴为视觉装饰，但日期与正文的对应关系在部分 ATS 中可能错位；建议人对人传递。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "compact",
+    label: "紧凑商务",
+    shortDesc: "高密度",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["经历较多的人", "一页装不下的中高级岗"],
+    layout: "单栏高密度排版",
+    atsNote: "单栏线性结构解析稳定；密度高时注意篇幅维度评分。",
+    accent: ACCENT_ALL,
+  },
+  {
+    id: "card",
+    label: "卡片分区",
+    shortDesc: "圆角分块",
+    columns: "单栏",
+    atsRisk: "低",
+    bestFor: ["互联网/创意岗", "想模块化呈现"],
+    layout: "单栏，各模块为圆角卡片分块",
+    atsNote: "卡片为视觉容器，内部仍是单栏线性文本，ATS 影响小。",
+    accent: ACCENT_ALL,
+  },
+];
+
+export function getTemplateDetail(id: TemplateId): TemplateDetail | undefined {
+  return TEMPLATE_DETAILS.find((t) => t.id === id);
+}
+
+/** 模板列表页用（顺序即展示顺序，详情已含 shortDesc） */
+export const TEMPLATE_LIST = TEMPLATE_DETAILS;

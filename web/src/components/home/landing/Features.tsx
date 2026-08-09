@@ -86,7 +86,7 @@ function ScreeningGraphic() {
       <div className="flex items-center justify-between border-b border-border pb-3">
         <div className="flex items-center gap-2">
           <ScanLine className="size-4 text-primary" />
-          <span className="text-sm font-semibold">5 位大厂 HR 的六秒首筛</span>
+          <span className="text-sm font-semibold">5种招聘视角的 AI 模拟首筛</span>
         </div>
         <Badge variant="secondary" className="font-mono">4/5 通过</Badge>
       </div>
@@ -183,8 +183,9 @@ export function Features() {
             为什么用 Easy Resume 写简历？
           </h2>
           <p className="mt-3 text-muted-foreground">
-            不只免费：语法检查、AI 润色一应俱全。我们更与大厂 HR /
-            猎头共创筛选 Agent，助你在投递前看清简历的真实表现，赢在起跑线。
+            不只免费：语法检查、AI 润色一应俱全。我们还把互联网、外企、体制内等
+            五种典型招聘视角做成 AI 模拟首筛，助你在投递前看清简历的真实表现，
+            赢在起跑线。
           </p>
         </FadeIn>
 
@@ -211,18 +212,18 @@ export function Features() {
           <FeaturePanel
             reverse
             label="多人格 · AI 首筛"
-            title="5 位「大厂 HR」，六秒定去留"
-            desc="一键触发 5 个风格迥异的 HR 人格并行首筛：有人盯数据，有人数「我」和「我们」，有人逐月核对时间线。每人给出六秒记住的关键词、第一印象分、过或不过，外加一句毒舌和一条能落地的建议。"
+            title="5种招聘视角，六秒定去留"
+            desc="一键触发 5 个风格迥异的 AI 招聘视角并行首筛：有人盯数据，有人数「我」和「我们」，有人逐月核对时间线。每个视角给出六秒记住的关键词、第一印象分、过或不过，外加一句犀利点评和一条能落地的建议。它们不是真人，而是模拟不同招聘方关注点的 Agent。"
             points={[
               {
                 icon: <Users className="size-4" />,
-                title: "五种口味，各有所盯",
+                title: "五种视角，各有所盯",
                 desc: "宇宙厂看数据、企鹅厂看协作、福报厂看业务、外企看深度、体制内看稳定。",
               },
               {
                 icon: <Crosshair className="size-4" />,
-                title: "毒舌但能落地",
-                desc: "每一句批评都配一条可操作建议，指到具体段落。",
+                title: "犀利但能落地",
+                desc: "每一句点评都配一条可操作建议，指到具体段落。",
               },
             ]}
             graphic={<ScreeningGraphic />}

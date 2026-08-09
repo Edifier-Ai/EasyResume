@@ -900,7 +900,15 @@ function AutoOnePage({
 
   // 无测量需求且未开启时保持旧行为（不额外包层）
   if (!enabled && !onMeasure) return <>{children}</>;
-  if (!enabled) return <div ref={innerRef}>{children}</div>;
+  // 关闭一页纸（但有测量需求）：h-full 把 PreviewPane 的固定 A4 高继续传下去，
+  // 双栏模板的彩底侧栏才能拉通整页；否则本层退回内容高，侧栏随内容截短
+  if (!enabled) {
+    return (
+      <div ref={innerRef} className="h-full">
+        {children}
+      </div>
+    );
+  }
   return (
     <div style={{ width: A4_WIDTH_PX, height: A4_HEIGHT_PX, overflow: "hidden" }}>
       {/* 缩放换宽层：width 反向补偿保证缩放后铺满页宽；height 同样反向补偿，

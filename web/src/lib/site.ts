@@ -1,0 +1,68 @@
+/**
+ * SEO / GEO 基座：站点域名、品牌口径、公开路由清单。
+ *
+ * 单一事实来源（SSOT）——所有 metadata / robots / sitemap / canonical / OG 图
+ * 都从这里取，避免散落各处口径不一。
+ *
+ * 域名策略（PRD SEO §）：正式域名通过环境变量 NEXT_PUBLIC_SITE_URL 注入，
+ * 未配置时回落到 https://www.easyresume.app。统一「HTTPS + www + 无尾斜杠」为
+ * 规范形式，重复 URL 由 canonical 归一（详见各页 alternates.canonical）。
+ * 注意：不要把 robots.txt 当隐私手段——需要防索引的页面一律用 metadata
+ * `robots: { index: false }`，并允许爬虫抓到该指令（见 robots.ts）。
+ */
+
+const ENV_URL = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+
+/** 规范站点源（origin），无尾斜杠。 */
+export const SITE_URL: string = (ENV_URL && ENV_URL.replace(/\/+$/, "")) || "https://www.easyresume.app";
+
+/** 品牌与品类口径（实体识别统一，避免「大师/陪练」混用） */
+export const SITE_NAME = "Easy Resume";
+export const SITE_NAME_ZH = "AI简历大师";
+export const SITE_TAGLINE = "Local First AI 简历陪练";
+/** 功能一句话：五种招聘视角的 AI 模拟首筛 */
+export const SITE_FEATURE = "5种招聘视角的 AI 模拟首筛";
+
+/** 默认分享描述（无 PII，用于 OG / Twitter / 分享兜底） */
+export const SITE_DESCRIPTION =
+  "隐私优先（Local First）的 AI 简历陪练：免费在线简历制作、AI 简历体检、ATS 兼容性检查，再用 5种招聘视角的 AI 模拟首筛帮你挑刺。简历数据只存浏览器本地，无需注册。";
+
+/** 默认 OG / Twitter 图（绝对 URL，1200×630） */
+export const SITE_OG_IMAGE = `${SITE_URL}/opengraph-image`;
+
+/** 默认关键词（首页为主，内容页各自再补） */
+export const SITE_KEYWORDS: string[] = [
+  "简历",
+  "在线简历制作",
+  "免费简历制作",
+  "简历模板",
+  "AI 简历",
+  "AI 简历体检",
+  "简历体检",
+  "ATS 简历",
+  "ATS 优化",
+  "简历首筛",
+  "Easy Resume",
+];
+
+/** 组织/作者署名（GEO：内容页标注作者与审核者） */
+export const SITE_AUTHOR = "Easy Resume 团队";
+
+/**
+ * 公开可索引路由（sitemap 收录范围 = 这里 + 动态内容页）。
+ * 私密路由（/dashboard /editor /settings /r）刻意不在此列。
+ */
+export const PUBLIC_STATIC_ROUTES: { path: string; changeFrequency: "weekly" | "monthly" | "yearly"; priority: number }[] = [
+  { path: "/", changeFrequency: "weekly", priority: 1 },
+  { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9 },
+  { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9 },
+  { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9 },
+  { path: "/resume-templates", changeFrequency: "monthly", priority: 0.8 },
+  { path: "/resume-examples", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/guides/work-experience", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/guides/project-experience", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/guides/quantify-achievements", changeFrequency: "monthly", priority: 0.7 },
+  { path: "/methodology/resume-checkup", changeFrequency: "monthly", priority: 0.6 },
+  { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6 },
+  { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
+];

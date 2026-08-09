@@ -87,7 +87,7 @@ function scrollToInspector() {
     ?.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-export function PrivacyClient() {
+export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
   const [records, setRecords] = useState<AiRequestRecord[]>([]);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([0]));
 
@@ -162,23 +162,26 @@ export function PrivacyClient() {
   };
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-border">
-        <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
-          <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
-            <Link href="/dashboard">
-              <ArrowLeft className="size-4" />
-            </Link>
-          </Button>
-          <span className="font-semibold">隐私说明</span>
-          <div className="ml-auto">
-            <ThemeToggle />
+    <div className={embedded ? "" : "min-h-screen"}>
+      {!embedded && (
+        <header className="border-b border-border">
+          <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
+            <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
+              <Link href="/dashboard">
+                <ArrowLeft className="size-4" />
+              </Link>
+            </Button>
+            <span className="font-semibold">隐私说明</span>
+            <div className="ml-auto">
+              <ThemeToggle />
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
       <main className="mx-auto max-w-2xl space-y-6 px-4 py-8">
-        {/* 隐私三句话 + 每条配「如何自证」入口（S5） */}
+        {/* 隐私三句话 + 每条配「如何自证」入口（S5）。embedded 模式下由页面静态政策承载，此处省略 */}
+        {!embedded && (
         <div className="space-y-3">
           {PROMISES.map((p, idx) => (
             <Card key={p.title}>
@@ -315,6 +318,84 @@ export function PrivacyClient() {
             </Card>
           ))}
         </div>
+        )}
+
+        {/* embedded 模式（隐私政策页）：承诺文案由页面静态政策承载，
+            这里直接给出「本机存储清单 + 一键清除」自证工具 */}
+        {embedded && (
+          <Card>
+            <CardContent className="p-4">
+              <p className="font-semibold">本机存储清单与一键清除</p>
+              <p className="mt-1 text-sm text-muted-foreground">
+                查看本浏览器 IndexedDB / localStorage 里实际存了什么，并可一键清空。
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button variant="outline" size="sm" onClick={toggleInventory} disabled={invLoading}>
+                  {invLoading ? (
+                    <Loader2 className="size-3.5 animate-spin" />
+                  ) : (
+                    <Database className="size-3.5" />
+                  )}
+                  {inventory || invLoading || invError ? "收起本机存储清单" : "查看本机存储清单"}
+                </Button>
+                <ConfirmDialog
+                  trigger={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive hover:text-destructive"
+                      disabled={wiping}
+                    >
+                      {wiping ? <Loader2 className="size-3.5 animate-spin" /> : <Trash2 className="size-3.5" />}
+                      一键清除全部本地数据
+                    </Button>
+                  }
+                  title="清除全部本地数据？"
+                  description="将删除本浏览器里的全部简历、首筛报告、分享记录、体检快照，以及设置与 API Key。删完无法找回——介意的话，先去设置页导出一份 JSON 备份。"
+                  confirmLabel="全部清除"
+                  onConfirm={() => void handleWipe()}
+                />
+              </div>
+              {invError && <p className="mt-2 text-xs text-destructive">{invError}</p>}
+              {inventory && (
+                <div className="mt-3 space-y-2 rounded-lg bg-muted/50 p-3 text-xs">
+                  <p className="font-medium">IndexedDB（库：easy-resume）里只有这些：</p>
+                  <ul className="space-y-0.5 text-muted-foreground">
+                    <li>简历：{inventory.resumes} 条</li>
+                    <li>首筛报告：{inventory.reports} 条</li>
+                    <li>分享记录（本地凭证）：{inventory.shares} 条</li>
+                    <li>体检快照：{inventory.checkupSnapshots} 条</li>
+                  </ul>
+                  <p className="pt-1 font-medium">localStorage 里只有这些键：</p>
+                  {inventory.localStorageKeys.length > 0 ? (
+                    <div className="flex flex-wrap gap-1">
+                      {inventory.localStorageKeys.map((k) => (
+                        <code key={k} className="rounded bg-background px-1.5 py-0.5 font-mono">
+                          {k}
+                        </code>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-muted-foreground">（空）</p>
+                  )}
+                  <p className="pt-1 text-muted-foreground">
+                    就这些，没有别的。不放心可以打开浏览器开发者工具自己翻。
+                  </p>
+                  {wiped && (
+                    <div className="space-y-2 rounded-md border border-border bg-background p-2">
+                      <p className="w-fit rounded bg-success px-1.5 py-0.5 font-medium text-success-foreground">
+                        已清除全部本地数据
+                      </p>
+                      <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+                        <RefreshCw className="size-3.5" /> 刷新页面，从干净状态重新开始
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         {/* 网络请求检查器（E5.4 / S5：保留最近 N 条，可复制/导出） */}
         <Card id="request-inspector" className="scroll-mt-4">

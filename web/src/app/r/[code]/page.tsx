@@ -8,16 +8,57 @@ import type { ShareSnapshot } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "这份简历被 5 位大厂 HR 毒舌了",
-  description: "Easy Resume 六秒首筛：5 位大厂 HR 的犀利点评。你的简历能过几关？",
-  openGraph: {
-    title: "这份简历被 5 位大厂 HR 毒舌了 · Easy Resume",
-    description: "5 位大厂 HR 的六秒首筛点评，免费测你的简历能过几关。",
-    type: "website",
-    locale: "zh_CN",
-  },
-};
+/**
+ * 分享页策略（P0 §分享页策略）：
+ * - 搜索层：一律 noindex（临时报告、含个人结果，不应入索引）。
+ * - 社交层：动态生成「不含 PII」的标题与描述——只放通过数/总数与品类，
+ *   绝不放姓名、公司、岗位等可识别信息（resumeName 刻意不进 metadata）。
+ * - 过期页：返回过期态页面 + metadata 标 unavailable_after，配合 noindex，
+ *   不作为 200 软失效页长期滞留（见 ExpiredShare 与下方分支）。
+ */
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ code: string }>;
+}): Promise<Metadata> {
+  const { code } = await params;
+  const snapshot = getShareStore().get(code);
+
+  const baseRobots = {
+    index: false,
+    follow: true,
+    googleBot: { index: false, follow: true },
+  };
+
+  // 不存在：noindex 兜底（页面本体 notFound）
+  if (!snapshot) {
+    return { title: "分享报告", robots: baseRobots };
+  }
+
+  const expired = isExpired(snapshot);
+  const title = expired
+    ? "这份简历首筛报告已过期"
+    : `一份简历的 AI 模拟首筛：${snapshot.passCount}/${snapshot.total} 个视角通过`;
+  const description = expired
+    ? "该分享快照已按发布时的 30 天承诺自动删除。Easy Resume：5种招聘视角的 AI 模拟首筛，免费测你的简历能过几关。"
+    : "Easy Resume 六秒首筛：5种招聘视角的 AI 模拟点评。你的简历能过几关？免费测，无需注册。";
+
+  return {
+    title,
+    description,
+    robots: {
+      ...baseRobots,
+      // 过期页显式声明不可用时间，提示搜索引擎不要再收录
+      ...(expired ? { unavailable_after: snapshot.expiresAt } : {}),
+    },
+    openGraph: {
+      title: `${title} · Easy Resume`,
+      description,
+      type: "website",
+      locale: "zh_CN",
+    },
+  };
+}
 
 export default async function SharePage({
   params,
@@ -65,7 +106,7 @@ function ExpiredShare() {
           ))}
         </div>
         <p className="mt-4 text-sm text-slate-300">
-          5 位大厂 HR 已就位，就等你的简历来试试。
+          5种招聘视角已就位，就等你的简历来试试。
         </p>
 
         <Link
@@ -92,7 +133,7 @@ function ShareView({ snapshot }: { snapshot: ShareSnapshot }) {
           <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-white shadow-lg">
             <FileText className="size-6" />
           </div>
-          <h1 className="text-2xl font-bold">这份简历，被 5 位大厂 HR 毒舌了</h1>
+          <h1 className="text-2xl font-bold">这份简历，被 5种招聘视角犀利点评了</h1>
           <p className="mt-2 text-sm text-slate-400">Easy Resume · 六秒首筛</p>
           {/* S3-2：演示态角标——演示结果不能以「真实 HR 点评」面貌传播 */}
           {snapshot.isDemo && (

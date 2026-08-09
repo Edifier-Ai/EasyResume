@@ -1,0 +1,132 @@
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, CalendarDays, UserRound, FlaskConical } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+
+/**
+ * 内容页共享骨架（P1 SEO/GEO）。
+ * 全部为 Server Component（无 "use client"）——静态文案直接 SSR，
+ * 不增加 hydration 成本（P0 §性能基线的原则同样适用于内容页）。
+ */
+
+/** 页头：面包屑返回 + 品类徽章 + H1 + 副描述 */
+export function ContentHero({
+  badge,
+  title,
+  desc,
+  back = { href: "/", label: "返回首页" },
+}: {
+  badge: string;
+  title: string;
+  desc: string;
+  back?: { href: string; label: string };
+}) {
+  return (
+    <div className="border-b border-border bg-muted/30">
+      <div className="mx-auto max-w-3xl px-4 pb-10 pt-10 sm:pt-14">
+        <Link
+          href={back.href}
+          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="size-3.5" /> {back.label}
+        </Link>
+        <Badge variant="secondary" className="mt-4">{badge}</Badge>
+        <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
+        <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{desc}</p>
+      </div>
+    </div>
+  );
+}
+
+/** 区块标题 */
+export function SectionTitle({ children }: { children: React.ReactNode }) {
+  return (
+    <h2 className="text-xl font-bold tracking-tight sm:text-2xl">{children}</h2>
+  );
+}
+
+/** 小节标题 */
+export function SubTitle({ children }: { children: React.ReactNode }) {
+  return <h3 className="text-base font-semibold sm:text-lg">{children}</h3>;
+}
+
+/** 正文段落容器（统一排版节奏） */
+export function Prose({ children }: { children: React.ReactNode }) {
+  return <div className="space-y-4 leading-relaxed text-foreground/90">{children}</div>;
+}
+
+/** GEO 署名条：作者 / 更新时间 / 测试方法（E-E-A-T 信号） */
+export function Byline({
+  updated,
+  method,
+  author = "Easy Resume 团队",
+}: {
+  /** 最近更新时间（YYYY-MM-DD） */
+  updated: string;
+  /** 测试/产出方法一句话 */
+  method?: string;
+  author?: string;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
+      <span className="inline-flex items-center gap-1.5">
+        <UserRound className="size-3.5" /> 作者：{author}
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <CalendarDays className="size-3.5" /> 更新于 {updated}
+      </span>
+      {method ? (
+        <span className="inline-flex items-center gap-1.5">
+          <FlaskConical className="size-3.5" /> {method}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/** 页底 CTA：导流到编辑器 */
+export function ContentCta({
+  title = "现在，免费做一份能过筛的简历",
+  desc = "简历数据只存你的浏览器本地，无需注册。体检 + 5种招聘视角的 AI 模拟首筛，投递前先把关。",
+}: {
+  title?: string;
+  desc?: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-border bg-gradient-to-b from-muted/50 to-muted/20 p-8 text-center">
+      <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
+      <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">{desc}</p>
+      <Button size="lg" asChild className="mt-6 h-11 px-7 text-base">
+        <Link href="/dashboard">
+          免费制作简历 <ArrowRight className="size-4" />
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
+/** 相关阅读（内链，利于抓取与权重传递） */
+export function RelatedLinks({
+  links,
+}: {
+  links: { href: string; label: string }[];
+}) {
+  return (
+    <nav aria-label="相关阅读" className="border-t border-border pt-6">
+      <p className="text-sm font-semibold">相关阅读</p>
+      <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+        {links.map((l) => (
+          <li key={l.href}>
+            <Link
+              href={l.href}
+              className="group inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+            >
+              <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+              {l.label}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </nav>
+  );
+}
