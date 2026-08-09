@@ -1,8 +1,8 @@
-# Easy Resume · 简单简历
+# Easy Resume · AI简历大师
 
 > 写简历，本该这么简单——但过筛，需要真话。
 
-隐私优先（Local First）的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挨打。
+隐私优先（Local First）的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挑刺。
 
 **里程碑**：M1 / v0.1.0（自研编辑器 MVP + 简历体检 + 大厂 HR 六秒首筛）
 **需求文档**：[`docs/PRD-M1.md`](docs/PRD-M1.md)
