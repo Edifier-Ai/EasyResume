@@ -8,10 +8,14 @@ import { cn } from "@/lib/utils";
  * - 鼠标/触摸拖拽；键盘 ←/→ 微调（10px，Shift=30px）；双击复位默认。
  * - 拖动期间给 <html> 加 col-resize 光标 + 禁选中，避免卡顿。
  * onDelta(dx)：相对拖动起始的横向位移（px），由父组件换算目标栏宽并 clamp。
+ * onDragStart/onDragEnd：拖动会话边界，父组件借此锁定/释放宽度基准，
+ * 保证一次会话内往复反向拖动都以同一起点换算（不会因落库时序跳动）。
  */
 export function ColumnDivider({
   onDelta,
   onReset,
+  onDragStart,
+  onDragEnd,
   label,
   valueNow,
   min = 0,
@@ -19,6 +23,8 @@ export function ColumnDivider({
 }: {
   onDelta: (dx: number) => void;
   onReset: () => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
   label: string;
   /** 当前栏宽映射到 0-100（ARIA 滑杆语义） */
   valueNow: number;
@@ -35,6 +41,7 @@ export function ColumnDivider({
     el.setPointerCapture(e.pointerId);
     document.documentElement.style.cursor = "col-resize";
     document.documentElement.style.userSelect = "none";
+    onDragStart?.();
   };
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging.current) return;
@@ -50,6 +57,7 @@ export function ColumnDivider({
     }
     document.documentElement.style.cursor = "";
     document.documentElement.style.userSelect = "";
+    onDragEnd?.();
   };
 
   // 键盘可调：←/→ 以 valueNow 为语义换算回 px 由父组件处理；这里仅转发方向步进

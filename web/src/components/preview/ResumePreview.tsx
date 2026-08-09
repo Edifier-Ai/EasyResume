@@ -485,10 +485,13 @@ function ModernTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
   const sidebar = sections.filter((s) => SIDEBAR_TYPES.has(s.type));
   const main = sections.filter((s) => !SIDEBAR_TYPES.has(s.type));
   return (
-    <div className="flex h-full" style={{ fontFamily: sty.font }}>
+    // minHeight 100%：开「自动一页纸」时测量内层为内容高（auto），
+    // 无此约束侧栏彩底会被截短成内容高，无法拉通整页左右分栏
+    <div className="flex h-full" style={{ fontFamily: sty.font, minHeight: "100%" }}>
       <aside
         style={{
           width: `${sty.l.sidebarWidthPct}%`,
+          minHeight: "100%",
           backgroundColor: sty.accent,
           color: "#fff",
           padding: sty.l.pageMargin * 0.7,
@@ -704,6 +707,7 @@ function SidebarSplitTemplate({ resume, sty, side }: { resume: Resume; sty: Sty;
     <aside
       style={{
         width: `${sty.l.sidebarWidthPct}%`,
+        minHeight: "100%",
         backgroundColor: sty.accent,
         color: "#fff",
         padding: m * 0.7,
@@ -731,7 +735,8 @@ function SidebarSplitTemplate({ resume, sty, side }: { resume: Resume; sty: Sty;
     </main>
   );
   return (
-    <div className="flex h-full" style={{ fontFamily: sty.font }}>
+    // minHeight 100% 同 ModernTemplate：保证自动一页纸下彩底侧栏拉通整页
+    <div className="flex h-full" style={{ fontFamily: sty.font, minHeight: "100%" }}>
       {side === "left" ? bar : body}
       {side === "left" ? body : bar}
     </div>
@@ -898,8 +903,20 @@ function AutoOnePage({
   if (!enabled) return <div ref={innerRef}>{children}</div>;
   return (
     <div style={{ width: A4_WIDTH_PX, height: A4_HEIGHT_PX, overflow: "hidden" }}>
-      <div style={{ transform: `scale(${k})`, transformOrigin: "top left", width: A4_WIDTH_PX / k }}>
-        <div ref={innerRef}>{children}</div>
+      {/* 缩放换宽层：width 反向补偿保证缩放后铺满页宽；height 同样反向补偿，
+          否则本层无显式高度会被内容撑短，下游 % 高度全部解析到内容高而非页高，
+          双栏模板的彩底侧栏就会被截短（无法拉通整页） */}
+      <div
+        style={{
+          transform: `scale(${k})`,
+          transformOrigin: "top left",
+          width: A4_WIDTH_PX / k,
+          height: A4_HEIGHT_PX / k,
+        }}
+      >
+        <div ref={innerRef} className="h-full">
+          {children}
+        </div>
       </div>
     </div>
   );

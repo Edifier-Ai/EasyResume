@@ -40,15 +40,15 @@ export function EditorShell() {
   const setSidePanelW = useEditor((s) => s.setSidePanelW);
   const setCenterPanelW = useEditor((s) => s.setCenterPanelW);
 
-  // 分隔条拖动目标宽度 = 拖动起始宽度 + 位移，再 clamp
-  const dragStart = useRef({ side: sideW, center: centerW });
-  // 宽度落库后同步起始基准，保证下一次拖动从当前值起算
-  useEffect(() => {
-    dragStart.current = { side: sideW, center: centerW };
-  }, [sideW, centerW]);
+  // 拖动会话基准：onDragStart 时锁定当前宽度，会话内 onDelta 都以它为起点换算。
+  // 键盘 ←/→ 微调不走 drag start（dragging=false），此时回退用实时 store 值。
+  const dragBase = useRef({ side: sideW, center: centerW });
+  const dragging = useRef(false);
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
   const sideRange = { lo: 200, hi: 460 };
   const centerRange = { lo: 300, hi: 720 };
+  const baseSide = () => (dragging.current ? dragBase.current.side : sideW);
+  const baseCenter = () => (dragging.current ? dragBase.current.center : centerW);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -132,7 +132,14 @@ export function EditorShell() {
         <ColumnDivider
           label="调整模块栏宽度"
           valueNow={((sideW - sideRange.lo) / (sideRange.hi - sideRange.lo)) * 100}
-          onDelta={(dx) => setSidePanelW(clamp(dragStart.current.side + dx, sideRange.lo, sideRange.hi))}
+          onDragStart={() => {
+            dragging.current = true;
+            dragBase.current = { ...dragBase.current, side: sideW };
+          }}
+          onDragEnd={() => {
+            dragging.current = false;
+          }}
+          onDelta={(dx) => setSidePanelW(clamp(baseSide() + dx, sideRange.lo, sideRange.hi))}
           onReset={() => setSidePanelW(256)}
         />
 
@@ -165,7 +172,14 @@ export function EditorShell() {
         <ColumnDivider
           label="调整编辑栏宽度"
           valueNow={((centerW - centerRange.lo) / (centerRange.hi - centerRange.lo)) * 100}
-          onDelta={(dx) => setCenterPanelW(clamp(dragStart.current.center + dx, centerRange.lo, centerRange.hi))}
+          onDragStart={() => {
+            dragging.current = true;
+            dragBase.current = { ...dragBase.current, center: centerW };
+          }}
+          onDragEnd={() => {
+            dragging.current = false;
+          }}
+          onDelta={(dx) => setCenterPanelW(clamp(baseCenter() + dx, centerRange.lo, centerRange.hi))}
           onReset={() => setCenterPanelW(384)}
         />
 

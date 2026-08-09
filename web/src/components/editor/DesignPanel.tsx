@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Palette, X } from "lucide-react";
+import { ChevronDown, Palette, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -13,11 +13,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { TemplateGallery } from "@/components/shared/TemplateGallery";
+import { TemplateGallery, TemplateThumb, TEMPLATES } from "@/components/shared/TemplateGallery";
 import { subscribePageEstimate, type PageEstimate } from "@/components/preview/PreviewPane";
 import { useEditor } from "@/lib/store";
 import { FONT_OPTIONS } from "@/lib/layout";
 import { FONT_SIZE_OPTIONS } from "@/lib/schema";
+import { cn } from "@/lib/utils";
 import type { FontFamilyId } from "@/lib/types";
 
 const ACCENT_PRESETS = ["#2563eb", "#0ea5e9", "#059669", "#f59e0b", "#dc2626", "#8b5cf6", "#0f172a"];
@@ -166,6 +167,8 @@ function DesignControls({ onClose }: { onClose?: () => void }) {
   const setTemplate = useEditor((s) => s.setTemplate);
   const setLayout = useEditor((s) => s.setLayout);
   const [pageInfo, setPageInfo] = useState<PageEstimate | null>(null);
+  // 12 套模板默认折叠态：只露当前模板缩略条，点击展开完整画廊，选择后自动收起
+  const [templatesOpen, setTemplatesOpen] = useState(false);
 
   useEffect(() => {
     const unsubscribe = subscribePageEstimate(setPageInfo);
@@ -183,12 +186,47 @@ function DesignControls({ onClose }: { onClose?: () => void }) {
     else autoOnePageHint = "已压缩至一页";
   }
 
+  const currentTemplate = TEMPLATES.find((t) => t.id === resume.meta.templateId);
+
   return (
     <div className="space-y-6">
-      {/* 模板库（一键切换不丢内容，预览即时联动） */}
+      {/* 模板库（一键切换不丢内容，预览即时联动；默认折叠只露当前模板） */}
       <div>
         <Label className="mb-2 block text-xs text-muted-foreground">模板（一键切换不丢内容）</Label>
-        <TemplateGallery resume={resume} selected={resume.meta.templateId} onSelect={setTemplate} columns={3} />
+        <button
+          type="button"
+          onClick={() => setTemplatesOpen((o) => !o)}
+          aria-expanded={templatesOpen}
+          className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left transition-colors hover:border-primary/50"
+        >
+          <TemplateThumb resume={resume} id={resume.meta.templateId} className="w-12 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-medium">{currentTemplate?.label ?? "经典单栏"}</span>
+            <span className="block text-[11px] text-muted-foreground">
+              {currentTemplate?.desc ?? ""} · 共 {TEMPLATES.length} 套
+            </span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+            更换模板
+            <ChevronDown
+              className={cn("size-4 transition-transform", templatesOpen && "rotate-180")}
+              aria-hidden
+            />
+          </span>
+        </button>
+        {templatesOpen && (
+          <div className="mt-3">
+            <TemplateGallery
+              resume={resume}
+              selected={resume.meta.templateId}
+              onSelect={(id) => {
+                setTemplate(id);
+                setTemplatesOpen(false);
+              }}
+              columns={3}
+            />
+          </div>
+        )}
       </div>
 
       {/* 排版细调 */}
