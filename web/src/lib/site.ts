@@ -4,9 +4,10 @@
  * 单一事实来源（SSOT）——所有 metadata / robots / sitemap / canonical / OG 图
  * 都从这里取，避免散落各处口径不一。
  *
- * 域名策略（PRD SEO §）：正式域名通过环境变量 NEXT_PUBLIC_SITE_URL 注入，
- * 未配置时回落到 https://www.easyresume.app。统一「HTTPS + www + 无尾斜杠」为
- * 规范形式，重复 URL 由 canonical 归一（详见各页 alternates.canonical）。
+ * 域名策略（PRD SEO §）：正式域名为 https://resume.easylab.com（VPS 部署），
+ * 也可通过环境变量 NEXT_PUBLIC_SITE_URL 覆盖；未配置时回落到正式域名。
+ * 统一「HTTPS + 无尾斜杠」为规范形式（子域 resume，本身无 www），重复 URL
+ * 由 canonical 归一（详见各页 alternates.canonical）。
  * 注意：不要把 robots.txt 当隐私手段——需要防索引的页面一律用 metadata
  * `robots: { index: false }`，并允许爬虫抓到该指令（见 robots.ts）。
  */
@@ -14,7 +15,7 @@
 const ENV_URL = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 
 /** 规范站点源（origin），无尾斜杠。 */
-export const SITE_URL: string = (ENV_URL && ENV_URL.replace(/\/+$/, "")) || "https://www.easyresume.app";
+export const SITE_URL: string = (ENV_URL && ENV_URL.replace(/\/+$/, "")) || "https://resume.easylab.com";
 
 /** 品牌与品类口径（实体识别统一，避免「大师/陪练」混用） */
 export const SITE_NAME = "Easy Resume";

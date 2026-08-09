@@ -110,7 +110,11 @@ export default function PrivacyPage() {
               <strong className="text-foreground">托管与 CDN（部署平台）</strong>：
               承载页面与分享快照的读写，不接触你的本地简历数据。
             </li>
-            <li>我们不接入任何广告、行为分析或第三方追踪脚本。</li>
+            <li>
+              <strong className="text-foreground">百度统计</strong>：
+              用于统计页面访问量、来源及设备等基础访问数据；不会读取或上传你的简历正文、
+              API Key 或浏览器本地简历数据。我们不接入广告脚本。
+            </li>
           </ul>
         </section>
 

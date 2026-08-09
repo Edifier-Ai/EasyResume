@@ -5,3 +5,6 @@ out/
 .env*
 .DS_Store
 web/.next/
+
+# 部署/构建中间产物（二进制 tar 包等不入库；文本部署配置见 docs/deploy/）
+tmp/

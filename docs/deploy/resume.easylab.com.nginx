@@ -1,3 +1,6 @@
+# Easy Resume · Nginx 反代（生产 resume.easylab.com）
+# 注意：lib/site.ts 规范域名为 HTTPS，此处当前仅监听 80 —— 上线前需补
+# SSL 证书（certbot/acme）并将 80 301 到 443，否则 canonical/OG 的 https URL 无法访问。
 server {
     listen 80;
     listen [::]:80;

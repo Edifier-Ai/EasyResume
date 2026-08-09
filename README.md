@@ -39,7 +39,7 @@
 | PDF | @react-pdf/renderer（客户端，bundled Noto Sans SC + Noto Serif SC，ATS 友好文字层） |
 | 拖拽 | @dnd-kit |
 | 动画 | Motion |
-| 后端（生产） | Cloudflare Workers + KV（极薄无状态代理 + 分享快照 30 天 TTL）；开发版为 Next route handlers |
+| 后端（生产） | 自建 VPS：systemd 守护 Next standalone（`server.js`，端口 3010）+ Nginx 反代 `resume.easylab.com`；分享快照 30 天 TTL。开发版为 Next route handlers（`web/src/app/api/*`） |
 
 ## 本地运行
 
