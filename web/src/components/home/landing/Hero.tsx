@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { motion } from "motion/react";
 import { ArrowRight, CheckCircle2, FileText, ShieldCheck, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
@@ -142,12 +141,9 @@ function HeroPreview() {
         }}
       />
 
-      <motion.div
-        initial={{ opacity: 0, y: 24 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.25, ease: "easeOut" }}
-        className="relative"
-        style={{ height: SHEET_H * scale }}
+      <div
+        className="animate-enter-fade-up-lg relative"
+        style={{ height: SHEET_H * scale, animationDelay: "250ms" }}
       >
         {/* 简历纸张（装饰性示意图，对读屏隐藏；两个浮动徽章保留可读） */}
         <div
@@ -172,13 +168,13 @@ function HeroPreview() {
 
         {/* 结果徽章 —— 浮在右下角 */}
         <div className="absolute -right-2 bottom-8 flex items-center gap-2 rounded-xl border border-border bg-background/95 px-3 py-2 shadow-lg backdrop-blur sm:-right-6">
-          <CheckCircle2 className="size-4 text-emerald-500" />
+          <CheckCircle2 className="size-4 text-success" />
           <div className="leading-tight">
             <p className="text-sm font-semibold tabular-nums">4/5 通过初筛</p>
             <p className="text-[11px] text-muted-foreground">第一印象均分 78</p>
           </div>
         </div>
-      </motion.div>
+      </div>
     </div>
   );
 }

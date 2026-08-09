@@ -27,6 +27,8 @@ interface SettingsState {
   setByok: (patch: Partial<Pick<SettingsState, "byokEnabled" | "provider" | "apiKey">>) => void;
   setRoastLevel: (level: "mild" | "sharp") => void;
   consumeQuota: () => boolean; // 返回是否还有配额
+  /** G1-1：首筛全部失败时退还本次已消耗配额（失败不计次；仅同一配额日内退还） */
+  refundQuota: () => void;
   remainingQuota: () => number;
   setCheckupCollapsed: (v: boolean) => void;
 }
@@ -64,6 +66,14 @@ export const useSettings = create<SettingsState>()(
       remainingQuota: () => {
         const { quotaDate, quotaUsed } = get();
         return quotaDate === today() ? Math.max(0, QUOTA_PER_DAY - quotaUsed) : QUOTA_PER_DAY;
+      },
+
+      // G1-1：配额按 UTC 切日（东八区实际北京时间 08:00 重置）；翻篇后无需退还
+      refundQuota: () => {
+        const { quotaDate, quotaUsed } = get();
+        if (quotaDate === today() && quotaUsed > 0) {
+          set({ quotaUsed: quotaUsed - 1 });
+        }
       },
 
       setCheckupCollapsed: (v) => set({ checkupCollapsed: v }),

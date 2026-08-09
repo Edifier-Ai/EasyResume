@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CheckCircle2, XCircle, FileText } from "lucide-react";
+import { CheckCircle2, XCircle, FileText, Clock, Sparkles } from "lucide-react";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
 import { getShareStore, isExpired } from "@/lib/share-store";
 import type { ShareSnapshot } from "@/lib/types";
@@ -26,12 +26,66 @@ export default async function SharePage({
 }) {
   const { code } = await params;
   const snapshot: ShareSnapshot | undefined = getShareStore().get(code);
-  if (!snapshot || isExpired(snapshot)) notFound();
+  // F9-1：只有「不存在」才 404；过期态内联渲染承接回流流量
+  if (!snapshot) notFound();
+  if (isExpired(snapshot)) return <ExpiredShare />;
+  return <ShareView snapshot={snapshot} />;
+}
 
+/**
+ * F9-1：过期态（快照仍在但已过 30 天 TTL）。
+ * 分享链接常留微信群，过期后是最高意向回流流量——沿用深色视觉，
+ * 讲清「已按 30 天承诺删除」+ 转化钩子 + 五位 HR 头像预览。
+ * 根节点挂 `dark` 类：本页视觉恒为深色，语义 token（--success 等）
+ * 需固定取深色变体，不跟随访客的系统/站点主题。
+ */
+function ExpiredShare() {
+  return (
+    <div className="dark min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100">
+      <div className="mx-auto max-w-2xl px-4 py-16 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">
+          <Clock className="size-6 text-slate-400" />
+        </div>
+        <h1 className="text-2xl font-bold">这份战报，已完成它的 30 天使命</h1>
+        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400">
+          报告快照已按发布时的 30 天承诺自动删除——说删就删，绝不拖堂。
+        </p>
+
+        {/* 五位 HR 头像预览 */}
+        <div className="mt-8 flex justify-center -space-x-2">
+          {AGENTS.map((a) => (
+            <span
+              key={a.id}
+              title={a.displayName}
+              className="flex size-11 items-center justify-center rounded-full text-xl ring-2 ring-slate-900"
+              style={{ backgroundColor: `${a.accentColor}33` }}
+            >
+              {a.avatar}
+            </span>
+          ))}
+        </div>
+        <p className="mt-4 text-sm text-slate-300">
+          5 位大厂 HR 已就位，就等一份新简历来挨打了。
+        </p>
+
+        <Link
+          href="/dashboard"
+          className="mt-6 block rounded-xl bg-primary py-4 text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
+        >
+          现场做一个：免费测你的简历能过几关 →
+        </Link>
+
+        <p className="mt-6 text-xs text-slate-500">{AGENT_DISCLAIMER}</p>
+      </div>
+    </div>
+  );
+}
+
+function ShareView({ snapshot }: { snapshot: ShareSnapshot }) {
   const pass = snapshot.passCount;
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100">
+    <div className="dark min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100">
       <div className="mx-auto max-w-2xl px-4 py-10">
         {/* Header */}
         <div className="mb-8 text-center">
@@ -40,6 +94,12 @@ export default async function SharePage({
           </div>
           <h1 className="text-2xl font-bold">这份简历，被 5 位大厂 HR 毒舌了</h1>
           <p className="mt-2 text-sm text-slate-400">Easy Resume · 六秒首筛</p>
+          {/* S3-2：演示态角标——演示结果不能以「真实 HR 点评」面貌传播 */}
+          {snapshot.isDemo && (
+            <span className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300 ring-1 ring-amber-400/30">
+              <Sparkles className="size-3.5" /> 演示结果 · 虚构人格仅供娱乐
+            </span>
+          )}
         </div>
 
         {/* 通过汇总 */}
@@ -80,7 +140,7 @@ export default async function SharePage({
                       {r.firstImpressionScore}
                     </p>
                     {r.passed ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
+                      <span className="inline-flex items-center gap-1 text-xs text-success">
                         <CheckCircle2 className="size-3.5" /> 过初筛
                       </span>
                     ) : (

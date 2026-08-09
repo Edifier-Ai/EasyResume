@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import { customAlphabet } from "nanoid";
 import type { Resume, ScreeningReport, ShareSnapshot } from "./types";
 import { AGENTS } from "./agents";
@@ -6,6 +7,10 @@ import { AGENTS } from "./agents";
  * 分享（Epic 4，增长引擎）。
  * 分享内容脱敏：只含各 Agent 评语 + 关键词 + 分数 + 通过结果，
  * 不含完整简历正文，默认隐藏姓名等基础信息。
+ *
+ * S1 改造：发布前预览→逐条勾选→再发布；发布成功存本地记录
+ * （saveLocalShare，见 db.ts），同一份报告复用已发布 code（findLocalShare），
+ * 撤回走 DELETE /api/share/[code]（revokeShare）。
  */
 
 const codeAlphabet = "abcdefghijkmnpqrstuvwxyz23456789";
@@ -15,21 +20,39 @@ export function createShareCode(): string {
   return makeCode();
 }
 
+export interface BuildSnapshotOptions {
+  /** S1-3：预览阶段被逐条隐藏的 Agent（按 agentId 过滤，不公开） */
+  excludeAgentIds?: string[];
+  /**
+   * 演示标记（S3）：优先用调用方运行时状态（useScreening.isDemo），
+   * 未提供时回退报告持久化字段 report.isDemo（S3-1 首筛包写入）。
+   */
+  isDemo?: boolean;
+}
+
 export function buildShareSnapshot(
   report: ScreeningReport,
-  resume?: Resume
+  resume?: Resume,
+  options?: BuildSnapshotOptions
 ): ShareSnapshot {
   const now = Date.now();
   const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
+  const exclude = new Set(options?.excludeAgentIds ?? []);
+  const results = exclude.size
+    ? report.results.filter((r) => !exclude.has(r.agentId))
+    : report.results;
+  const isDemo = Boolean(options?.isDemo ?? report.isDemo);
   return {
     code: createShareCode(),
-    results: report.results, // 仅评语/关键词/分数/通过结果，无简历正文
+    results, // 仅评语/关键词/分数/通过结果，无简历正文
     // 默认隐藏姓名（E4.2）
     resumeName: undefined,
-    passCount: report.results.filter((r) => r.passed).length,
-    total: report.results.length,
+    passCount: results.filter((r) => r.passed).length,
+    total: results.length,
     createdAt: new Date(now).toISOString(),
     expiresAt: new Date(now + THIRTY_DAYS).toISOString(),
+    // S3-2：演示标记透传，分享页/分享图据此打标
+    ...(isDemo ? { isDemo: true } : {}),
   };
 }
 
@@ -43,6 +66,32 @@ export async function publishShare(snapshot: ShareSnapshot): Promise<string> {
   if (!res.ok) throw new Error(`分享失败：${res.status}`);
   const data = await res.json();
   return data.code as string;
+}
+
+/**
+ * 撤回分享（S1-4）：删除服务端快照。code 即 6 位短链凭证，
+ * 接口幂等（记录已不存在也算撤回成功）。本地记录另删 deleteLocalShare。
+ */
+export async function revokeShare(code: string): Promise<void> {
+  const res = await fetch(`/api/share/${encodeURIComponent(code)}`, {
+    method: "DELETE",
+  });
+  if (!res.ok) throw new Error(`撤回失败：${res.status}`);
+}
+
+/**
+ * F8-6：发布/撤回失败的人话文案——先判 navigator.onLine，
+ * 再区分网络层失败与服务端失败。失败态 UI 需附「重试」按钮。
+ */
+export function publishErrorMessage(err: unknown): string {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return "当前离线。分享需要联网发布快照，连上网络后点「重试」。";
+  }
+  const msg = err instanceof Error ? err.message : "";
+  if (err instanceof TypeError || /fetch|network|load failed/i.test(msg)) {
+    return "网络不通，检查一下连接后点「重试」。";
+  }
+  return "发布失败（服务暂时不可用），点「重试」再试一次。";
 }
 
 export function shareUrl(code: string): string {
@@ -69,9 +118,38 @@ export async function copyToClipboard(text: string): Promise<boolean> {
 // Canvas 分享图（零服务器成本，E4.5）
 // ---------------------------------------------------------------------------
 
-export function generateShareImage(snapshot: ShareSnapshot): Promise<Blob> {
-  const W = 1080;
-  const H = 1350;
+const IMG_W = 1080;
+const IMG_H = 1350;
+const FONT = "'PingFang SC','Microsoft YaHei',sans-serif";
+
+/** 按最大宽度截断文本（Canvas 无自动换行） */
+function truncateToWidth(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  if (ctx.measureText(text).width <= maxWidth) return text;
+  let t = text;
+  while (t.length > 1 && ctx.measureText(t + "…").width > maxWidth) {
+    t = t.slice(0, -1);
+  }
+  return t + "…";
+}
+
+/**
+ * 生成分享图（S2/S3-3）。
+ *
+ * ⚠️ url 必须是 publishShare 已返回的真实链接（ShareDialog 的 url state），
+ * 勿在此重新 buildShareSnapshot——重造会生成未发布的新 code，二维码指向 404。
+ * 二维码内容由 url 决定，水印读 window.location.origin（与 shareUrl() 一致），
+ * snapshot.isDemo 时叠加「演示结果」水印与角标。
+ */
+export async function generateShareImage(
+  snapshot: ShareSnapshot,
+  url: string
+): Promise<Blob> {
+  const W = IMG_W;
+  const H = IMG_H;
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
@@ -86,67 +164,130 @@ export function generateShareImage(snapshot: ShareSnapshot): Promise<Blob> {
 
   // 标题
   ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 52px 'PingFang SC','Microsoft YaHei',sans-serif";
+  ctx.font = `bold 52px ${FONT}`;
   ctx.fillText("我的简历，被 5 位大厂 HR 毒舌了", 60, 110);
 
-  ctx.font = "28px 'PingFang SC','Microsoft YaHei',sans-serif";
+  ctx.font = `28px ${FONT}`;
   ctx.fillStyle = "#94a3b8";
   ctx.fillText("Easy Resume · 六秒首筛", 60, 160);
 
-  // 通过汇总
-  ctx.font = "bold 96px 'PingFang SC','Microsoft YaHei',sans-serif";
-  ctx.fillStyle = "#2563eb";
-  ctx.fillText(`${snapshot.passCount}/${snapshot.total}`, 60, 300);
-  ctx.font = "30px 'PingFang SC','Microsoft YaHei',sans-serif";
-  ctx.fillStyle = "#cbd5e1";
-  ctx.fillText("通过初筛", 60 + ctx.measureText(`${snapshot.passCount}/${snapshot.total}  `).width + 40, 300);
+  // S3-3：演示角标（右上角，与分享页角标呼应）
+  if (snapshot.isDemo) {
+    const label = "演示结果 · 仅供娱乐";
+    ctx.font = `bold 24px ${FONT}`;
+    const pw = ctx.measureText(label).width + 40;
+    ctx.fillStyle = "rgba(251,191,36,0.16)";
+    roundRect(ctx, W - 60 - pw, 62, pw, 46, 23);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(251,191,36,0.5)";
+    ctx.lineWidth = 2;
+    roundRect(ctx, W - 60 - pw, 62, pw, 46, 23);
+    ctx.stroke();
+    ctx.fillStyle = "#fbbf24";
+    ctx.textBaseline = "middle";
+    ctx.fillText(label, W - 60 - pw + 20, 62 + 24);
+    ctx.textBaseline = "alphabetic";
+  }
 
-  // 各 Agent 卡片
+  // 通过汇总（先用 96px 字体量宽，再换小字体——避免量宽与实绘字号不一致）
+  const summary = `${snapshot.passCount}/${snapshot.total}`;
+  ctx.font = `bold 96px ${FONT}`;
+  ctx.fillStyle = "#2563eb";
+  ctx.fillText(summary, 60, 300);
+  const summaryW = ctx.measureText(summary).width;
+  ctx.font = `30px ${FONT}`;
+  ctx.fillStyle = "#cbd5e1";
+  ctx.fillText("通过初筛", 60 + summaryW + 30, 300);
+
+  // 各 Agent 卡片（步长/高度较旧版收紧，为底部二维码区留空间）
   let y = 380;
   for (const r of snapshot.results) {
     const agent = AGENTS.find((a) => a.id === r.agentId);
     if (!agent) continue;
 
     ctx.fillStyle = "rgba(255,255,255,0.06)";
-    roundRect(ctx, 60, y, W - 120, 150, 20);
+    roundRect(ctx, 60, y, W - 120, 140, 20);
     ctx.fill();
 
-    ctx.font = "44px sans-serif";
-    ctx.fillText(agent.avatar, 90, y + 70);
-
-    ctx.font = "bold 30px 'PingFang SC','Microsoft YaHei',sans-serif";
+    ctx.font = "40px sans-serif";
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(agent.displayName, 170, y + 60);
+    ctx.fillText(agent.avatar, 88, y + 62);
 
-    ctx.font = "26px 'PingFang SC','Microsoft YaHei',sans-serif";
+    ctx.font = `bold 30px ${FONT}`;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(agent.displayName, 170, y + 52);
+
+    ctx.font = `26px ${FONT}`;
     ctx.fillStyle = "#94a3b8";
     const roast = r.roast.length > 30 ? r.roast.slice(0, 30) + "…" : r.roast;
-    ctx.fillText(`“${roast}”`, 170, y + 105);
+    ctx.fillText(`“${roast}”`, 170, y + 100);
 
     ctx.font = "bold 44px sans-serif";
     ctx.fillStyle = r.passed ? "#34d399" : "#f87171";
     ctx.textAlign = "right";
-    ctx.fillText(`${r.firstImpressionScore}`, W - 90, y + 70);
-    ctx.font = "24px 'PingFang SC','Microsoft YaHei',sans-serif";
-    ctx.fillText(r.passed ? "过" : "未过", W - 90, y + 110);
+    ctx.fillText(`${r.firstImpressionScore}`, W - 90, y + 62);
+    ctx.font = `24px ${FONT}`;
+    ctx.fillText(r.passed ? "过" : "未过", W - 90, y + 102);
     ctx.textAlign = "left";
 
-    y += 170;
+    y += 160;
   }
 
-  // CTA + 水印
-  ctx.fillStyle = "#2563eb";
-  roundRect(ctx, 60, H - 150, W - 120, 90, 16);
-  ctx.fill();
-  ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 34px 'PingFang SC','Microsoft YaHei',sans-serif";
-  ctx.textAlign = "center";
-  ctx.fillText("你的简历能过几关？在 Easy Resume 免费测 →", W / 2, H - 92);
-  ctx.textAlign = "left";
+  // ------------------------------------------------------------------
+  // 底部：二维码 + 真实分享 URL + CTA（S2）
+  // ------------------------------------------------------------------
+  const qrPad = 132; // 白色圆角底座
+  const qrPadX = 60;
+  const qrPadY = 1176;
 
-  ctx.font = "22px sans-serif";
+  ctx.fillStyle = "#ffffff";
+  roundRect(ctx, qrPadX, qrPadY, qrPad, qrPad, 16);
+  ctx.fill();
+
+  // 二维码以 2x 生成再缩绘，保证清晰度
+  const qrCanvas = document.createElement("canvas");
+  await QRCode.toCanvas(qrCanvas, url, {
+    width: (qrPad - 20) * 2,
+    margin: 0,
+    color: { dark: "#0f172a", light: "#ffffff" },
+  });
+  ctx.drawImage(qrCanvas, qrPadX + 10, qrPadY + 10, qrPad - 20, qrPad - 20);
+
+  const textX = qrPadX + qrPad + 32;
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#ffffff";
+  ctx.font = `bold 34px ${FONT}`;
+  ctx.fillText("你的简历能过几关？", textX, 1222);
+  ctx.font = `28px ${FONT}`;
+  ctx.fillStyle = "#93c5fd";
+  ctx.fillText("在 Easy Resume 免费测 →", textX, 1262);
+  ctx.font = `20px ${FONT}`;
+  ctx.fillStyle = "#94a3b8";
+  ctx.fillText(truncateToWidth(ctx, url, W - textX - 60), textX, 1298);
+
+  // 水印：读 window.location.origin（与 shareUrl() 一致），保留免责文案
+  const origin =
+    typeof window !== "undefined" && window.location.origin
+      ? window.location.origin
+      : "Easy Resume";
+  ctx.font = `22px ${FONT}`;
   ctx.fillStyle = "rgba(255,255,255,0.35)";
-  ctx.fillText("easyresume.app · 虚构人格仅供娱乐", 60, H - 30);
+  ctx.fillText(`${origin} · 虚构人格仅供娱乐`, 60, H - 14);
+
+  // S3-3：演示斜向水印（分享图是比链接更直接的社交传播载体，必须可辨识）
+  if (snapshot.isDemo) {
+    ctx.save();
+    ctx.translate(W / 2, H / 2);
+    ctx.rotate((-18 * Math.PI) / 180);
+    ctx.globalAlpha = 0.1;
+    ctx.fillStyle = "#ffffff";
+    ctx.font = `bold 64px ${FONT}`;
+    ctx.textAlign = "center";
+    for (const dy of [-380, 0, 380]) {
+      ctx.fillText("演示结果 · 仅供娱乐", 0, dy);
+    }
+    ctx.restore();
+  }
 
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {

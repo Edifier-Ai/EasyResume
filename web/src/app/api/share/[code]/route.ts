@@ -20,3 +20,20 @@ export async function GET(
   }
   return NextResponse.json(snapshot);
 }
+
+/**
+ * 撤回分享（S1-4）：删除服务端快照。
+ * code 即 6 位短链凭证，删除时校验存在即可，无需额外鉴权；
+ * 幂等——快照已不存在（过期清理/重复撤回）也返回成功。
+ */
+export async function DELETE(
+  _request: Request,
+  { params }: { params: Promise<{ code: string }> }
+) {
+  const { code } = await params;
+  if (!code) {
+    return NextResponse.json({ error: "invalid code" }, { status: 400 });
+  }
+  const deleted = getShareStore().delete(code);
+  return NextResponse.json({ ok: true, deleted });
+}

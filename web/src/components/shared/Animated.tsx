@@ -5,12 +5,71 @@ import { motion } from "motion/react";
 import { AGENTS } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 
-/** 得分 → 语义色（hex，供进度条/文字共用） */
+/** 得分 → 语义色（hex，供圆环/进度条等「图形填充」共用） */
 export function scoreHex(score: number): string {
   if (score >= 80) return "#10b981";
   if (score >= 60) return "#2563eb";
   if (score >= 40) return "#f59e0b";
   return "#ef4444";
+}
+
+/**
+ * 得分 → 文字色主题变量名（I6-4：分数作「文字色」时必须过 AA 对比度，
+ * 白卡上直接用 scoreHex 约 2.4:1 不达标；globals.css 提供 --score-text-*
+ * light/dark 两套取值）。用法：style={{ color: `var(${scoreTextColor(s)})` }}
+ */
+export function scoreTextColor(score: number): string {
+  if (score >= 80) return "--score-text-high";
+  if (score >= 60) return "--score-text-good";
+  if (score >= 40) return "--score-text-mid";
+  return "--score-text-bad";
+}
+
+/**
+ * 分数圆环（I7-1：自首页 Features 提取共享，供体检面板总分复用）。
+ * size 控制渲染尺寸（viewBox 固定 80），label 传 null 隐藏中心文案。
+ */
+export function ScoreRing({
+  score,
+  size = 80,
+  label = "总分",
+  numberClassName = "text-xl",
+  className,
+}: {
+  score: number;
+  size?: number;
+  /** 圆环中心的说明文案；传 null 只留数字 */
+  label?: string | null;
+  numberClassName?: string;
+  className?: string;
+}) {
+  const r = 34;
+  const circ = 2 * Math.PI * r;
+  return (
+    <div
+      className={cn("relative shrink-0", className)}
+      style={{ width: size, height: size }}
+    >
+      <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90">
+        <circle cx="40" cy="40" r={r} fill="none" strokeWidth="7" className="stroke-muted" />
+        <circle
+          cx="40"
+          cy="40"
+          r={r}
+          fill="none"
+          strokeWidth="7"
+          strokeLinecap="round"
+          stroke={scoreHex(score)}
+          strokeDasharray={circ}
+          strokeDashoffset={circ * (1 - Math.max(0, Math.min(100, score)) / 100)}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center">
+        <AnimatedNumber value={score} className={cn("font-mono font-bold", numberClassName)} />
+        {label && <span className="text-[10px] text-muted-foreground">{label}</span>}
+      </div>
+    </div>
+  );
 }
 
 /** 数字滚动（count-up），挂载时从 0 滚到目标，变化时从旧值滚到新值 */
@@ -109,26 +168,24 @@ export function AgentAvatarGroup({
   );
 }
 
-/** 通用渐入容器（opacity + 轻微上移） */
+/** 通用渐入容器（opacity + 轻微上移）。纯 CSS @keyframes（compositor 驱动），无焦点/后台也能播 */
 export function FadeIn({
   children,
   delay = 0,
   className,
-  y = 8,
 }: {
   children: React.ReactNode;
   delay?: number;
   className?: string;
+  /** @deprecated 位移量固定 8px（enter-fade-up）；保留仅为兼容旧调用签名 */
   y?: number;
 }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, y }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay, ease: "easeOut" }}
-      className={className}
+    <div
+      style={delay ? { animationDelay: `${Math.round(delay * 1000)}ms` } : undefined}
+      className={cn("animate-enter-fade-up", className)}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }

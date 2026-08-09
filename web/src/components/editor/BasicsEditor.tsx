@@ -34,8 +34,10 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useEditor } from "@/lib/store";
 import { fileToPhotoDataUrl } from "@/lib/photo";
+import { webFontStack } from "@/lib/layout";
 import { IconSelector } from "./IconSelector";
 import { PhotoConfigDialog } from "./PhotoConfigDialog";
+import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { BasicFieldKey, Basics } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -170,15 +172,16 @@ function BasicFieldRow({ field, basics }: { field: { key: BasicFieldKey; visible
         {field.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
       </Button>
       {!fixed && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          className="mt-5"
-          onClick={() => removeBasicField(field.key)}
-          aria-label="删除字段"
-        >
-          <Trash2 className="size-3.5 text-destructive" />
-        </Button>
+        <ConfirmDialog
+          title={`删除字段「${FIELD_LABELS[field.key]}」？`}
+          description="删除后可点顶部「撤销」找回；也可用「隐藏」临时不显示。"
+          trigger={
+            <Button variant="ghost" size="icon-xs" className="mt-5" aria-label="删除字段">
+              <Trash2 className="size-3.5 text-destructive" />
+            </Button>
+          }
+          onConfirm={() => removeBasicField(field.key)}
+        />
       )}
     </div>
   );
@@ -246,9 +249,13 @@ function CustomFieldRow({ id }: { id: string }) {
  * 基本信息（对齐 Magic Resume 基础信息面板）：
  * 布局三选 / 头像（上传+设置+显隐）/ 基础字段管理（排序+图标+显隐+删除）/
  * 自定义字段（图标+标签+值+显示标签+显隐）/ GitHub 贡献。
+ *
+ * bare：模块分块导航（E①）下外层已由 SelectedBasicsCard 提供卡片+标题，
+ * 此时只渲染内容、去掉自带 section 壳与标题（EditorShell 全览仍用默认壳）。
  */
-export function BasicsEditor() {
+export function BasicsEditor({ bare = false }: { bare?: boolean }) {
   const basics = useEditor((s) => s.resume?.basics);
+  const fontFamily = useEditor((s) => s.resume?.meta.layout.fontFamily);
   const updateBasics = useEditor((s) => s.updateBasics);
   const setPhoto = useEditor((s) => s.setPhoto);
   const setPhotoConfig = useEditor((s) => s.setPhotoConfig);
@@ -302,13 +309,11 @@ export function BasicsEditor() {
     }
   };
 
-  return (
-    <section className="rounded-xl border border-border bg-card/50 p-3">
-      <h2 className="mb-3 text-sm font-semibold">基本信息</h2>
-
-      {/* 布局三选 */}
-      <div className="mb-3 space-y-1">
-        <Label className="text-xs text-muted-foreground">布局</Label>
+  const content = (
+    <>
+      {/* 布局三选（随简历主题字体，app 编辑器自身恒为无衬线，需自带字体避免 serif 主题下跳变） */}
+      <div className="mb-3 space-y-1" style={{ fontFamily: webFontStack(fontFamily ?? "sans") }}>
+        <Label className="text-xs text-muted-foreground">布局（随简历主题字体）</Label>
         <LayoutPicker value={basics.layout} onChange={(layout) => updateBasics({ layout })} />
       </div>
 
@@ -422,6 +427,14 @@ export function BasicsEditor() {
       </div>
 
       <PhotoConfigDialog open={photoDialog} onOpenChange={setPhotoDialog} />
+    </>
+  );
+
+  if (bare) return <div>{content}</div>;
+  return (
+    <section className="rounded-xl border border-border bg-card/50 p-3">
+      <h2 className="mb-3 text-sm font-semibold">基本信息</h2>
+      {content}
     </section>
   );
 }

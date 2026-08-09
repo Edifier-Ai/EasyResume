@@ -18,6 +18,12 @@
       "runtimeExecutable": "pnpm",
       "runtimeArgs": ["--dir", "web", "dev", "--port", "3001"],
       "port": 3001
+    },
+    {
+      "name": "web-prod",
+      "runtimeExecutable": "pnpm",
+      "runtimeArgs": ["--dir", "web", "start", "--port", "3002"],
+      "port": 3002
     }
   ]
 }

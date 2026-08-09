@@ -37,6 +37,8 @@
   --color-primary: var(--primary);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -68,6 +70,9 @@
   --accent-foreground: oklch(0.205 0 0);
   --warning: #f59e0b;
   --warning-foreground: oklch(0.205 0 0);
+  /* 成功语义色（emerald，白底对比度 ≥4.5:1）：统一替换全站手写 emerald */
+  --success: #047857;
+  --success-foreground: oklch(0.985 0 0);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.922 0 0);
   --input: oklch(0.922 0 0);
@@ -110,6 +115,9 @@
   --accent-foreground: oklch(0.985 0 0);
   --warning: #fbbf24;
   --warning-foreground: oklch(0.205 0 0);
+  /* 成功语义色（dark：emerald-400 底 + 深色前景，与 --score-text-high 同源） */
+  --success: #34d399;
+  --success-foreground: oklch(0.205 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
@@ -191,4 +199,88 @@
 .resume-page {
   background: var(--card);
   color: var(--foreground);
+}
+
+/* ---- 进入动画（CSS @keyframes，compositor 驱动） ----
+   M1 热修：进入动画若依赖 rAF（Motion initial→animate / JS 双 rAF 加类），
+   在页面无焦点 / 后台标签 / 节能模式下会被 Chrome 节流（rAF 降到 ~1fps 或暂停），
+   表现为「点了没反应」——DOM 已渲染但动画 10 秒后才播。
+   CSS @keyframes 由 compositor 线程驱动，不经主线程 rAF，无焦点也能正常播放。
+   尊重系统「减弱动态效果」：reduce 时这些动画直接跳到终态（时长压到 ~0）。 */
+
+@keyframes enter-fade-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes enter-fade-up-lg {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+@keyframes enter-slide-x {
+  from { opacity: 0; transform: translateX(24px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+/* 体检内容展开：淡入（高度由 grid-rows 类另行过渡） */
+@keyframes enter-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.animate-enter-fade-up {
+  animation: enter-fade-up 0.3s ease-out both;
+}
+.animate-enter-fade-up-lg {
+  animation: enter-fade-up-lg 0.5s ease-out both;
+}
+.animate-enter-slide-x {
+  animation: enter-slide-x 0.2s ease-out both;
+}
+.animate-enter-fade {
+  animation: enter-fade 0.3s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-enter-fade-up,
+  .animate-enter-fade-up-lg,
+  .animate-enter-slide-x,
+  .animate-enter-fade {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+}
+
+/* ---- AI 价值卡动效（compositor 驱动，条件触发） ----
+   体检面板紧凑化（AI 是高阶诉求）：吸睛靠动效而非大面积色块。
+   - card-glow：卡片呼吸发光。仅在「可发起首筛且尚未首筛」时点亮，
+     完成态/运行中/未就绪即熄灭——动效本身作状态信号，不长期抢占注意力。
+   - sparkle-breathe：Sparkles 图标呼吸缩放，全绿态时叠加。
+   发光用 drop-shadow filter 而非 box-shadow：opacity/filter 由 compositor
+   线程合成，box-shadow 每次关键帧都触发主线程重绘，非真 compositor 驱动。
+   发光色用 color-mix + var(--primary)，深浅双主题自动取正确色值，无硬编码。 */
+
+@keyframes card-glow {
+  0%, 100% {
+    filter: drop-shadow(0 0 0px color-mix(in oklch, var(--primary) 0%, transparent));
+  }
+  50% {
+    filter: drop-shadow(0 0 10px color-mix(in oklch, var(--primary) 35%, transparent));
+  }
+}
+@keyframes sparkle-breathe {
+  0%, 100% { opacity: 0.55; transform: scale(1); }
+  50%      { opacity: 1;    transform: scale(1.18); }
+}
+
+.animate-card-glow {
+  animation: card-glow 2.8s ease-in-out infinite;
+}
+.animate-sparkle-breathe {
+  animation: sparkle-breathe 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-card-glow,
+  .animate-sparkle-breathe {
+    animation: none;
+  }
 }

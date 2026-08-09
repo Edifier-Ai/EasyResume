@@ -29,4 +29,4 @@ Next.js 16（App Router / Turbopack）· Tiptap v3 · Zustand + idb-keyval（Ind
 
 ## 当前状态与下一步
 
-M1 五大 Epic 已实现并经浏览器逐页验证；编辑器字段/可编辑项于 2026-08-08 全量对齐 Magic Resume（magicv.art，经用户授权对照其开源仓库字段清单，仅参考不复制代码）：基础字段管理（排序/显隐/删除/图标）、自定义字段、头像设置与布局三选、GitHub 贡献图、教育 专业/学历/GPA、项目 链接/显示文字、条目与分区显隐、自我评价/证书作品模块、排版（模块标题/条目标题字号、模块/段落间距 px）、模式（图标模式/副标题居中/长标题模式/自动一页纸）、富文本（下划线/字色/背景色/四对齐）；旧数据自动迁移。下一步：配置真实 LLM Key 跑真实首筛；品牌 favicon/OG 设计；Cloudflare Worker 部署；PII 脱敏管道（M1.5）。
+M1 五大 Epic 已实现并经浏览器逐页验证；编辑器字段/可编辑项于 2026-08-08 全量对齐 Magic Resume（magicv.art，经用户授权对照其开源仓库字段清单，仅参考不复制代码）：基础字段管理（排序/显隐/删除/图标）、自定义字段、头像设置与布局三选、GitHub 贡献图、教育 专业/学历/GPA、项目 链接/显示文字、条目与分区显隐、自我评价/证书作品模块、排版（模块标题/条目标题字号、模块/段落间距 px）、模式（图标模式/副标题居中/长标题模式/自动一页纸）、富文本（下划线/字色/背景色/四对齐）；旧数据自动迁移。模板库已扩至 **12 套**（types.ts `TemplateId` / TemplateGallery / ResumePreview / pdf.tsx 逐套对齐，全部跟随 accentColor，ATS 检查对双栏类模板警示）。编辑器为**三栏布局**：左模块导航+设计、中选中模块编辑、右体检+预览，分栏竖条可拖宽（`sidePanelW`/`centerPanelW` 持久化 localStorage `er:editor-panels`）；移动端保留三页签。下一步：配置真实 LLM Key 跑真实首筛；品牌 favicon/OG 设计；Cloudflare Worker 部署；PII 脱敏管道（M1.5）。

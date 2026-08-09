@@ -1,11 +1,15 @@
 {
-  "$comment": "体检维度权重 —— 外置可配置（PRD E2.7），不写死在代码里",
+  "$comment": "体检维度权重与首筛软门槛 —— 外置可配置（PRD E2.7），不写死在代码里",
   "weights": {
     "aiTaste": 0.25,
     "quantification": 0.25,
     "ats": 0.2,
     "timeline": 0.15,
     "length": 0.15
+  },
+  "screeningGate": {
+    "$comment": "F1-1 首筛软门槛：总分低于 minTotal 或存在 error 级问题时，弹软提示建议先修（不硬拦截）",
+    "minTotal": 60
   },
   "length": {
     "charsPerPage": 850,

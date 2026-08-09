@@ -1,6 +1,5 @@
 "use client";
 
-import { motion } from "motion/react";
 import {
   Activity,
   Crosshair,
@@ -15,18 +14,15 @@ import {
   Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { AnimatedBar, AnimatedNumber, FadeIn, scoreHex } from "@/components/shared/Animated";
+import {
+  AnimatedBar,
+  FadeIn,
+  ScoreRing,
+  scoreTextColor,
+} from "@/components/shared/Animated";
 import { AGENTS } from "@/lib/agents";
 import { DIMENSION_LABELS } from "@/lib/checkup/engine";
 import type { CheckupDimensionId } from "@/lib/types";
-
-/** 分数作「文字色」时用对比度过 AA 的主题变量（scoreHex 只用于图形填充） */
-function scoreTextColor(score: number): string {
-  if (score >= 80) return "--score-text-high";
-  if (score >= 60) return "--score-text-good";
-  if (score >= 40) return "--score-text-mid";
-  return "--score-text-bad";
-}
 
 /* ------------------------------------------------------------------ */
 /* 图形一：体检报告卡片（原创 mock，数据仅用于展示）                      */
@@ -48,33 +44,6 @@ const DIMENSION_ORDER: CheckupDimensionId[] = [
   "timeline",
   "length",
 ];
-
-function ScoreRing({ score }: { score: number }) {
-  const r = 34;
-  const circ = 2 * Math.PI * r;
-  return (
-    <div className="relative h-20 w-20 shrink-0">
-      <svg viewBox="0 0 80 80" className="h-full w-full -rotate-90">
-        <circle cx="40" cy="40" r={r} fill="none" strokeWidth="7" className="stroke-muted" />
-        <circle
-          cx="40"
-          cy="40"
-          r={r}
-          fill="none"
-          strokeWidth="7"
-          strokeLinecap="round"
-          stroke={scoreHex(score)}
-          strokeDasharray={circ}
-          strokeDashoffset={circ * (1 - score / 100)}
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <AnimatedNumber value={score} className="font-mono text-xl font-bold" />
-        <span className="text-[10px] text-muted-foreground">总分</span>
-      </div>
-    </div>
-  );
-}
 
 function CheckupGraphic() {
   return (

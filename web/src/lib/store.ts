@@ -21,11 +21,43 @@ import {
 } from "./schema";
 import { getResume, saveResume } from "./db";
 
-export type SaveStatus = "idle" | "saving" | "saved";
+export type SaveStatus = "idle" | "saving" | "saved" | "error";
+
+/** 编辑器移动端三页签（I2：提升进 store，供 CheckupPanel 等跨组件切换） */
+export type MobileView = "edit" | "checkup" | "preview";
+
+/** 模块分块导航（E①）：当前选中编辑的模块。"basics" 或分区 id；null=未选中 */
+export type SelectedModule = string | null;
 
 const HISTORY_LIMIT = 60;
 const SAVE_DEBOUNCE_MS = 700;
 const TEXT_BURST_MS = 800;
+
+/** 三栏分隔条拖动（E①）：左栏/中栏宽度，localStorage 持久化 */
+const PANEL_W_KEY = "er:editor-panels";
+const DEFAULT_PANEL_W = { side: 256, center: 384 };
+function readPanelW(): { side: number; center: number } {
+  if (typeof window === "undefined") return { ...DEFAULT_PANEL_W };
+  try {
+    const raw = window.localStorage.getItem(PANEL_W_KEY);
+    if (!raw) return { ...DEFAULT_PANEL_W };
+    const p = JSON.parse(raw) as Partial<{ side: number; center: number }>;
+    return {
+      side: typeof p.side === "number" ? p.side : DEFAULT_PANEL_W.side,
+      center: typeof p.center === "number" ? p.center : DEFAULT_PANEL_W.center,
+    };
+  } catch {
+    return { ...DEFAULT_PANEL_W };
+  }
+}
+function persistPanelW(w: { side: number; center: number }) {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(PANEL_W_KEY, JSON.stringify(w));
+  } catch {
+    /* 忽略持久化失败 */
+  }
+}
 
 function arrayMove<T>(list: T[], from: number, to: number): T[] {
   const next = list.slice();
@@ -40,6 +72,17 @@ interface EditorState {
   future: Resume[];
   saveStatus: SaveStatus;
   loaded: boolean;
+  /** 移动端三页签当前项（I2：体检定位前可先切回编辑页签） */
+  mobileView: MobileView;
+   /** 模块分块导航：当前选中编辑的模块（"basics" 或分区 id，null=未选中） */
+  selectedModule: SelectedModule;
+  /** 选中卡是否折叠收起（true=只保留选中态，隐藏展开编辑器） */
+  moduleCollapsed: boolean;
+  /** 选中模块时锁定编辑面板滚动（滚动锁定 + 底部填充至高，E①） */
+  editLocked: boolean;
+  /** 三栏左/中栏宽度（px，分隔条拖动，E①） */
+  sidePanelW: number;
+  centerPanelW: number;
 
   // history coalescing for fast text edits
   _lastEditKey: string | null;
@@ -49,6 +92,12 @@ interface EditorState {
   loadResume: (id: string) => Promise<Resume | null>;
   newResume: (templateId?: TemplateId) => Resume;
   setActive: (resume: Resume) => void;
+  setMobileView: (view: MobileView) => void;
+  setSelectedModule: (id: SelectedModule) => void;
+  toggleModuleCollapsed: () => void;
+  setEditLocked: (locked: boolean) => void;
+  setSidePanelW: (px: number) => void;
+  setCenterPanelW: (px: number) => void;
 
   undo: () => void;
   redo: () => void;
@@ -82,6 +131,8 @@ interface EditorState {
   reorderItems: (sectionId: string, from: number, to: number) => void;
 
   flushSave: () => Promise<void>;
+  /** F8：保存失败（saveStatus 为 "error"）后的手动重试 */
+  retrySave: () => Promise<void>;
 }
 
 export const useEditor = create<EditorState>()((set, get) => {
@@ -94,8 +145,13 @@ export const useEditor = create<EditorState>()((set, get) => {
     const timer = setTimeout(async () => {
       const { resume } = get();
       if (resume) {
-        await saveResume(resume);
-        set({ saveStatus: "saved" });
+        try {
+          await saveResume(resume);
+          set({ saveStatus: "saved" });
+        } catch {
+          // F8：IndexedDB 不可用/写满等失败不再静默，落 error 态等待手动重试
+          set({ saveStatus: "error" });
+        }
       } else {
         set({ saveStatus: "idle" });
       }
@@ -142,6 +198,12 @@ export const useEditor = create<EditorState>()((set, get) => {
     future: [],
     saveStatus: "idle",
     loaded: false,
+    mobileView: "edit",
+    selectedModule: null,
+    moduleCollapsed: false,
+    editLocked: false,
+    sidePanelW: readPanelW().side,
+    centerPanelW: readPanelW().center,
     _lastEditKey: null,
     _lastEditAt: 0,
     _saveTimer: null,
@@ -160,15 +222,47 @@ export const useEditor = create<EditorState>()((set, get) => {
     newResume: (templateId = "classic") => {
       const resume = createResume(templateId);
       set({ resume, past: [], future: [], loaded: true, saveStatus: "saving" });
-      void saveResume(resume).then(() => set({ saveStatus: "saved" }));
+      void saveResume(resume)
+        .then(() => set({ saveStatus: "saved" }))
+        .catch(() => set({ saveStatus: "error" }));
       return resume;
     },
 
     setActive: (resume) => {
       const migrated = migrateResume(resume);
       set({ resume: migrated, past: [], future: [], loaded: true, saveStatus: "saving" });
-      void saveResume(migrated).then(() => set({ saveStatus: "saved" }));
+      void saveResume(migrated)
+        .then(() => set({ saveStatus: "saved" }))
+        .catch(() => set({ saveStatus: "error" }));
     },
+
+    setMobileView: (view) => set({ mobileView: view }),
+
+    setSelectedModule: (id) =>
+      set((s) => {
+        // null：清空。选不同模块：选中并展开。
+        // 同一模块：展开中→折叠（保留选中高亮）；已折叠→重新展开。
+        if (id === null) return { selectedModule: null, moduleCollapsed: false };
+        if (id === s.selectedModule) {
+          return s.moduleCollapsed ? { moduleCollapsed: false } : { moduleCollapsed: true };
+        }
+        return { selectedModule: id, moduleCollapsed: false };
+      }),
+    toggleModuleCollapsed: () => set((s) => ({ moduleCollapsed: !s.moduleCollapsed })),
+    setEditLocked: (locked) => set({ editLocked: locked }),
+
+    setSidePanelW: (px) =>
+      set((s) => {
+        const sidePanelW = Math.round(px);
+        persistPanelW({ side: sidePanelW, center: s.centerPanelW });
+        return { sidePanelW };
+      }),
+    setCenterPanelW: (px) =>
+      set((s) => {
+        const centerPanelW = Math.round(px);
+        persistPanelW({ side: s.sidePanelW, center: centerPanelW });
+        return { centerPanelW };
+      }),
 
     undo: () => {
       const { resume, past, future } = get();
@@ -199,8 +293,31 @@ export const useEditor = create<EditorState>()((set, get) => {
     canUndo: () => get().past.length > 0,
     canRedo: () => get().future.length > 0,
 
-    updateBasics: (patch) =>
-      commit((r) => ({ ...r, basics: { ...r.basics, ...patch } })),
+    updateBasics: (patch) => {
+      // Q2：字符串文本输入按 burst 合并历史（commitText）；
+      // 离散操作（layout 选择/checkbox/数组/对象）保留独立历史步（commit）。
+      // 注意 layout 虽是字符串枚举，但属离散选择，不进合并通道。
+      const textPatch: Partial<Resume["basics"]> = {};
+      const discretePatch: Partial<Resume["basics"]> = {};
+      const textKeys: string[] = [];
+      for (const [key, value] of Object.entries(patch)) {
+        if (typeof value === "string" && key !== "layout") {
+          (textPatch as Record<string, unknown>)[key] = value;
+          textKeys.push(key);
+        } else {
+          (discretePatch as Record<string, unknown>)[key] = value;
+        }
+      }
+      if (Object.keys(discretePatch).length > 0) {
+        commit((r) => ({ ...r, basics: { ...r.basics, ...discretePatch } }));
+      }
+      if (textKeys.length > 0) {
+        commitText(`basics:${textKeys.join(",")}`, (r) => ({
+          ...r,
+          basics: { ...r.basics, ...textPatch },
+        }));
+      }
+    },
 
     setPhoto: (dataUrl) =>
       commit((r) => ({ ...r, basics: { ...r.basics, photo: dataUrl } })),
@@ -248,16 +365,38 @@ export const useEditor = create<EditorState>()((set, get) => {
       return field.id;
     },
 
-    updateCustomField: (id, patch) =>
-      commit((r) => ({
-        ...r,
-        basics: {
-          ...r.basics,
-          customFields: r.basics.customFields.map((c) =>
-            c.id === id ? { ...c, ...patch } : c
-          ),
-        },
-      })),
+    updateCustomField: (id, patch) => {
+      // Q2：label/value 为连续文本输入 → commitText 合并；
+      // icon/visible/displayLabel 等为离散操作 → commit 独立历史步。
+      const textPatch: Partial<CustomField> = {};
+      const discretePatch: Partial<CustomField> = {};
+      const textKeys: string[] = [];
+      for (const [key, value] of Object.entries(patch)) {
+        if ((key === "label" || key === "value") && typeof value === "string") {
+          (textPatch as Record<string, unknown>)[key] = value;
+          textKeys.push(key);
+        } else {
+          (discretePatch as Record<string, unknown>)[key] = value;
+        }
+      }
+      const apply =
+        (p: Partial<CustomField>) =>
+        (r: Resume): Resume => ({
+          ...r,
+          basics: {
+            ...r.basics,
+            customFields: r.basics.customFields.map((c) =>
+              c.id === id ? { ...c, ...p } : c
+            ),
+          },
+        });
+      if (Object.keys(discretePatch).length > 0) {
+        commit(apply(discretePatch));
+      }
+      if (textKeys.length > 0) {
+        commitText(`custom:${id}:${textKeys.join(",")}`, apply(textPatch));
+      }
+    },
 
     removeCustomField: (id) =>
       commit((r) => ({
@@ -302,7 +441,7 @@ export const useEditor = create<EditorState>()((set, get) => {
       commit((r) => ({ ...r, sections: r.sections.filter((s) => s.id !== id) })),
 
     renameSection: (id, title) =>
-      commit((r) =>
+      commitText(`section-title:${id}`, (r) =>
         mapSections(r, (s) => (s.id === id ? { ...s, title } : s))
       ),
 
@@ -375,8 +514,26 @@ export const useEditor = create<EditorState>()((set, get) => {
       if (_saveTimer) clearTimeout(_saveTimer);
       if (resume) {
         set({ saveStatus: "saving" });
+        try {
+          await saveResume(resume);
+          set({ saveStatus: "saved" });
+        } catch {
+          // F8：失败不再让调用方拿到 unhandled rejection，落 error 态由 UI 引导重试
+          set({ saveStatus: "error" });
+        }
+      }
+    },
+
+    retrySave: async () => {
+      const { _saveTimer, resume } = get();
+      if (_saveTimer) clearTimeout(_saveTimer);
+      if (!resume) return;
+      set({ saveStatus: "saving", _saveTimer: null });
+      try {
         await saveResume(resume);
         set({ saveStatus: "saved" });
+      } catch {
+        set({ saveStatus: "error" });
       }
     },
   };

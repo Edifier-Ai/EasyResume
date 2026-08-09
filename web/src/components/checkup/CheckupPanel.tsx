@@ -1,73 +1,281 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ChevronDown,
   ChevronUp,
   Sparkles,
   AlertTriangle,
+  CircleAlert,
   Info,
   ShieldCheck,
   Lock,
+  MapPin,
+  CheckCircle2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useEditor } from "@/lib/store";
 import { useSettings } from "@/lib/settings";
-import { runCheckup, DIMENSION_LABELS } from "@/lib/checkup/engine";
-import { isResumeReadyForScreening, useScreening } from "@/lib/screening";
+import {
+  runCheckup,
+  DIMENSION_LABELS,
+  SCREENING_GATE_MIN_TOTAL,
+  isPositiveNote,
+} from "@/lib/checkup/engine";
+import {
+  isResumeReadyForScreening,
+  useScreening,
+  isReportStale,
+  describeScreeningMode,
+} from "@/lib/screening";
+import { AGENTS } from "@/lib/agents";
 import { locateSection } from "@/lib/locate";
+import { saveCheckupSnapshot } from "@/lib/db";
+import { hashResumeContent } from "@/lib/schema";
+import { cn } from "@/lib/utils";
 import {
   AnimatedNumber,
   AnimatedBar,
   AgentAvatarGroup,
-  scoreHex,
+  ScoreRing,
+  scoreTextColor,
 } from "@/components/shared/Animated";
-import type { CheckupDimensionId, CheckupIssue, CheckupReport } from "@/lib/types";
+import type {
+  CheckupDimensionId,
+  CheckupIssue,
+  CheckupReport,
+  Resume,
+} from "@/lib/types";
 import { ScreeningDialog } from "@/components/screening/ScreeningDialog";
 
+/** I7-4：error 用红色 CircleAlert，与 warn 的三角拉开层级 */
 function IssueIcon({ severity }: { severity: CheckupIssue["severity"] }) {
-  if (severity === "info") return <Info className="size-3.5 shrink-0 text-primary/70" />;
-  return <AlertTriangle className="size-3.5 shrink-0 text-warning" />;
+  if (severity === "error")
+    return <CircleAlert className="size-3.5 shrink-0 text-destructive" />;
+  if (severity === "warn")
+    return <AlertTriangle className="size-3.5 shrink-0 text-warning" />;
+  return <Info className="size-3.5 shrink-0 text-primary/70" />;
 }
+
+/**
+ * F3-2 快照节流：分数/问题数变化立即写；仅内容哈希变化（分数未变）
+ * 则等编辑停顿满 4s 再写，避免每次停笔都触发 idb-keyval。
+ */
+const SNAPSHOT_IDLE_MS = 4000;
+/** I7-5：里程碑庆祝阈值（编辑过程中上穿才触发） */
+const MILESTONE_GOOD = 60;
+const MILESTONE_GREAT = 80;
 
 export function CheckupPanel() {
   const resume = useEditor((s) => s.resume);
   const collapsed = useSettings((s) => s.checkupCollapsed);
   const setCollapsed = useSettings((s) => s.setCheckupCollapsed);
+  const byokEnabled = useSettings((s) => s.byokEnabled);
+  const apiKey = useSettings((s) => s.apiKey);
+  const remainingQuota = useSettings((s) => s.remainingQuota());
   const startScreening = useScreening((s) => s.startScreening);
   const screeningStatus = useScreening((s) => s.status);
+  const screeningReport = useScreening((s) => s.report);
 
   const [report, setReport] = useState<CheckupReport | null>(null);
-  const [reviewing, setReviewing] = useState(false);
+  /** 当前 report 是基于哪份 resume 计算的；reviewing 由引用对比派生（resume 一变即"复核中"） */
+  const [computedFor, setComputedFor] = useState<Resume | null>(null);
   const [screeningOpen, setScreeningOpen] = useState(false);
+  const [gateOpen, setGateOpen] = useState(false);
+  const [delta, setDelta] = useState<number | null>(null);
+  // 紧凑化：问题清单/正向提示/全绿态收进「展开详情」，默认只露摘要条
+  const [issuesExpanded, setIssuesExpanded] = useState(false);
+  // AI 首筛卡（高阶/低频）默认收成一行，点击展开完整卡
+  const [aiExpanded, setAiExpanded] = useState(false);
+
+  // I7-5：上一份 report —— 「+N ↑」回血与 60/80 里程碑的基线
+  const prevReportRef = useRef<CheckupReport | null>(null);
+  const lastResumeIdRef = useRef<string | null>(null);
+  const deltaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // F3-2：快照节流状态
+  const snapMetaRef = useRef<{
+    total: number;
+    issueCount: number;
+    contentHash: string;
+  } | null>(null);
+  const snapLastWriteRef = useRef(0);
+  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const writeSnapshot = useCallback((target: Resume, rep: CheckupReport) => {
+    const contentHash = hashResumeContent(target);
+    const dims: Record<string, number> = {};
+    // 口径与快照契约一致（F-B）：warn/error 计为可优化问题数
+    let issueCount = 0;
+    for (const d of rep.dimensions) {
+      dims[d.dimension] = d.score;
+      issueCount += d.issues.filter((i) => i.severity !== "info").length;
+    }
+    snapMetaRef.current = { total: rep.total, issueCount, contentHash };
+    snapLastWriteRef.current = Date.now();
+    // 写入可能以 DbError 拒绝（库不可用等）：快照只是回流钩子，绝不影响编辑
+    saveCheckupSnapshot(target.id, {
+      total: rep.total,
+      dims,
+      issueCount,
+      computedAt: Date.now(),
+      contentHash,
+    }).catch(() => {});
+  }, []);
 
   // E2.8：编辑停止 800ms 内刷新；刷新期间头像群脉冲，体现"HR 复核中"
   useEffect(() => {
     if (!resume) return;
-    setReviewing(true);
     const timer = setTimeout(() => {
-      if (typeof window !== "undefined") {
-        setReport(runCheckup(resume));
-        setReviewing(false);
+      if (typeof window === "undefined") return;
+      // 切换简历时重置基线：不拿旧简历的分数庆祝，也不沿用旧快照元信息
+      if (lastResumeIdRef.current !== resume.id) {
+        lastResumeIdRef.current = resume.id;
+        prevReportRef.current = null;
+        snapMetaRef.current = null;
+        snapLastWriteRef.current = 0;
+      }
+      const next = runCheckup(resume);
+      setReport(next);
+      setComputedFor(resume);
+
+      // I7-5：仅总分上升时浮「+N ↑」；里程碑只在编辑过程中上穿 60/80 触发，
+      // 首次加载（prev 为空）即高分不庆祝
+      const prev = prevReportRef.current;
+      if (prev && next.total > prev.total) {
+        setDelta(next.total - prev.total);
+        if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
+        deltaTimerRef.current = setTimeout(() => setDelta(null), 2500);
+        if (prev.total < MILESTONE_GOOD && next.total >= MILESTONE_GOOD) {
+          toast.success("体检分冲上 60：简历站稳了，继续磨");
+        }
+        if (prev.total < MILESTONE_GREAT && next.total >= MILESTONE_GREAT) {
+          toast.success("体检分冲上 80：可以放心送去首筛了");
+        }
+      }
+      prevReportRef.current = next;
+
+      // F3-2：快照节流写入
+      const contentHash = hashResumeContent(resume);
+      const issueCount = next.dimensions.reduce(
+        (acc, d) => acc + d.issues.filter((i) => i.severity !== "info").length,
+        0
+      );
+      const meta = snapMetaRef.current;
+      const scoreChanged =
+        !meta || meta.total !== next.total || meta.issueCount !== issueCount;
+      const hashStale = !meta || meta.contentHash !== contentHash;
+      if (snapTimerRef.current) {
+        clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = null;
+      }
+      if (scoreChanged) {
+        writeSnapshot(resume, next);
+      } else if (hashStale) {
+        const wait = Math.max(
+          0,
+          SNAPSHOT_IDLE_MS - (Date.now() - snapLastWriteRef.current)
+        );
+        if (wait === 0) {
+          writeSnapshot(resume, next);
+        } else {
+          const target = resume;
+          const rep = next;
+          snapTimerRef.current = setTimeout(
+            () => writeSnapshot(target, rep),
+            wait
+          );
+        }
       }
     }, 800);
-    return () => clearTimeout(timer);
-  }, [resume]);
+    return () => {
+      clearTimeout(timer);
+      if (snapTimerRef.current) {
+        clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = null;
+      }
+    };
+  }, [resume, writeSnapshot]);
+
+  useEffect(
+    () => () => {
+      if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
+    },
+    []
+  );
 
   if (!resume) return null;
 
+  // resume 引用新于上次计算即视为"复核中"（含首次计算前），无需 effect 内同步 setState
+  const reviewing = resume !== computedFor;
   const gate = isResumeReadyForScreening(resume);
   const running = screeningStatus === "running";
   const busy = reviewing || running;
+  // 与 screening.ts 的执行条件同口径（Q6：Key 为空不算 BYOK）
+  const byokActive = byokEnabled && apiKey.trim().length > 0;
 
-  const handleScreen = async () => {
-    setScreeningOpen(true);
-    await startScreening(resume);
-  };
+  // F1-2（首筛包 crossNeeds 集成）：已完成且内容未变化 → 入口转完成态状态条，
+  // 点击只打开报告弹窗，不再发起 startScreening（避免缓存复用流程的视觉跳变）；
+  // 内容一改 isReportStale 即 true，自动回退默认文案
+  const doneReport =
+    screeningStatus === "done" &&
+    screeningReport &&
+    !isReportStale(screeningReport, resume)
+      ? screeningReport
+      : null;
+  const screeningPassCount = doneReport
+    ? doneReport.results.filter((r) => r.passed).length
+    : 0;
 
   const allIssues = report ? report.dimensions.flatMap((d) => d.issues) : [];
+  // I7-3：正向/中性提示（「经典单栏对 ATS 最友好」「内容偏少」）单独一行，不凑数
+  const positiveNotes = allIssues.filter(isPositiveNote);
+  const actionableIssues = allIssues.filter((i) => !isPositiveNote(i));
+  const errorIssues = actionableIssues.filter((i) => i.severity === "error");
+  const allGreen = Boolean(report) && actionableIssues.length === 0;
+
+  // F1-1 软门槛：error 级问题存在或总分低于建议线时，列出最值得修的条目
+  const gateIssues: CheckupIssue[] =
+    errorIssues.length > 0
+      ? errorIssues
+      : actionableIssues
+          .filter((i) => i.severity === "warn")
+          .sort((a, b) => (b.penalty ?? 0) - (a.penalty ?? 0))
+          .slice(0, 3);
+  const belowGate = report ? report.total < SCREENING_GATE_MIN_TOTAL : false;
+  const shouldSoftGate = gate.ready && (errorIssues.length > 0 || belowGate);
+
+  // I2-1：移动端体检页签的编辑区 display:none —— 先切回 edit 页签，
+  // 等一帧渲染完成再定位（locate.ts 自带隐藏节点重试兜底）
+  const locateIssue = (issue: CheckupIssue) => {
+    useEditor.getState().setMobileView("edit");
+    requestAnimationFrame(() => {
+      locateSection(issue.targetSectionId, issue.targetItemId);
+    });
+  };
+
+  const launchScreening = () => {
+    setScreeningOpen(true);
+    void startScreening(resume);
+  };
+
+  const handleScreen = () => {
+    if (shouldSoftGate) {
+      setGateOpen(true);
+      return;
+    }
+    launchScreening();
+  };
 
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card/60">
@@ -85,9 +293,31 @@ export function CheckupPanel() {
         </span>
         <span className="flex-1" />
         {report && (
-          <span style={{ color: scoreHex(report.total) }}>
-            <AnimatedNumber value={report.total} className="text-xl font-bold" />
-          </span>
+          <>
+            {/* I7-5：总分上升时的「+N ↑」回血浮标 */}
+            <AnimatePresence>
+              {delta !== null && (
+                <motion.span
+                  key={`delta-${report.computedAt}`}
+                  initial={{ opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="text-[11px] font-semibold tabular-nums"
+                  style={{ color: "var(--score-text-high)" }}
+                >
+                  +{delta} ↑
+                </motion.span>
+              )}
+            </AnimatePresence>
+            {/* I7-1：总分换 ScoreRing（自 Features 提取共享） */}
+            <ScoreRing
+              score={report.total}
+              size={40}
+              label={null}
+              numberClassName="text-xs"
+            />
+          </>
         )}
         {collapsed ? (
           <ChevronDown className="size-4 text-muted-foreground" />
@@ -96,102 +326,280 @@ export function CheckupPanel() {
         )}
       </button>
 
-      <AnimatePresence initial={false}>
-        {!collapsed && (
-          <motion.div
-            key="content"
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.28, ease: "easeInOut" }}
-            className="overflow-hidden"
-          >
-            <div className="space-y-3 border-t border-border/60 px-3 py-3">
-              {/* 首筛入口 */}
-              <div className="rounded-lg bg-gradient-to-br from-primary/10 to-primary/5 p-3 ring-1 ring-primary/20">
-                <Button
-                  className="w-full"
-                  onClick={handleScreen}
-                  disabled={!gate.ready || running}
-                  title={gate.ready ? undefined : gate.reason}
-                >
-                  <Sparkles className="size-4" />
-                  {running ? "5 位 HR 正在看…" : "让 5 位大厂 HR 看看你的简历"}
-                </Button>
-                {!gate.ready && (
-                  <p className="mt-1.5 text-xs text-warning">{gate.reason}</p>
-                )}
-                <p className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <Lock className="size-3" /> 数据不出本地，AI 仅按需调用
-                </p>
-              </div>
-
-              {/* 维度分项 */}
+      {/* 体检内容：纯 CSS 淡入（compositor 驱动，无焦点/后台也能播），绕开 Motion v13 进入动画延迟 bug */}
+      {!collapsed && (
+        <div className="animate-enter-fade">
+          <div className="overflow-hidden">
+            {/* 紧凑化：体检结果（本地/即时/高频）为主，AI 首筛（高阶/耗配额/低频）收成可展开小卡置底 */}
+            <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
+              {/* 维度分项：单行（标签固定左 | 全宽进度条自适应 | badge | 分数右），
+                  面板约 470px 宽，bar 用 flex-1 填满中间，消除两端空隙 */}
               {report && (
-                <div className="space-y-2.5">
+                <div className="space-y-1.5">
                   {report.dimensions.map((d, i) => (
-                    <motion.div
+                    <div
                       key={d.dimension}
-                      initial={{ opacity: 0, x: -8 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      transition={{ delay: i * 0.06, duration: 0.3, ease: "easeOut" }}
+                      className="animate-enter-fade flex h-6 items-center gap-3 text-xs"
+                      style={{ animationDelay: `${i * 60}ms` }}
                     >
-                      <div className="mb-1 flex items-center justify-between text-xs">
-                        <span className="text-foreground/90">{DIMENSION_LABELS[d.dimension as CheckupDimensionId]}</span>
-                        <span className="flex items-center gap-1.5">
-                          {d.issues.length > 0 && (
-                            <Badge variant="outline" className="h-4 px-1 text-[10px]">
-                              {d.issues.length}
-                            </Badge>
-                          )}
-                          <span style={{ color: scoreHex(d.score) }}>
-                            <AnimatedNumber value={d.score} className="font-semibold" />
-                          </span>
+                      <span className="shrink-0 text-foreground/90">
+                        {DIMENSION_LABELS[d.dimension as CheckupDimensionId]}
+                        <span className="ml-1 text-[10px] text-muted-foreground">
+                          {Math.round(d.weight * 100)}%
                         </span>
-                      </div>
-                      <AnimatedBar value={d.score} />
-                    </motion.div>
+                      </span>
+                      <AnimatedBar value={d.score} className="h-1.5 min-w-0 flex-1" />
+                      {d.issues.length > 0 && (
+                        <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]">
+                          {d.issues.length}
+                        </Badge>
+                      )}
+                      <span
+                        className="w-7 shrink-0 text-right tabular-nums"
+                        style={{ color: `var(${scoreTextColor(d.score)})` }}
+                      >
+                        <AnimatedNumber value={d.score} className="font-semibold" />
+                      </span>
+                    </div>
                   ))}
                 </div>
               )}
 
-              {/* 问题清单 */}
-              {report && allIssues.length > 0 && (
-                <div className="border-t border-border/60 pt-2">
-                  <p className="mb-1.5 text-xs font-medium text-muted-foreground">
-                    发现 {allIssues.length} 处可优化
-                  </p>
-                  <div className="max-h-56 space-y-1 overflow-y-auto pr-1">
-                    <AnimatePresence initial={false}>
-                      {allIssues.map((issue, i) => (
-                        <motion.button
-                          key={issue.id}
-                          type="button"
-                          initial={{ opacity: 0, y: 6 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: -4 }}
-                          transition={{ delay: i * 0.04, duration: 0.25, ease: "easeOut" }}
-                          onClick={() => locateSection(issue.targetSectionId)}
-                          className="flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:bg-muted"
-                        >
-                          <IssueIcon severity={issue.severity} />
-                          <span className="leading-relaxed text-foreground/90">{issue.message}</span>
-                        </motion.button>
-                      ))}
-                    </AnimatePresence>
-                  </div>
+              {/* 问题清单：默认只露摘要条，点击就地展开；正向提示/全绿态一并归入展开区 */}
+              {report && actionableIssues.length > 0 && (
+                <div className="border-t border-border/60 pt-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setIssuesExpanded((v) => !v)}
+                    aria-expanded={issuesExpanded}
+                    className="flex w-full items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                  >
+                    <AlertTriangle className="size-3.5 text-warning" />
+                    发现 {actionableIssues.length} 处可优化
+                    {issuesExpanded ? (
+                      <ChevronUp className="ml-auto size-3.5" />
+                    ) : (
+                      <ChevronDown className="ml-auto size-3.5" />
+                    )}
+                  </button>
+                  {issuesExpanded && (
+                    <div className="animate-enter-fade mt-1.5 max-h-48 space-y-1 overflow-y-auto pr-1">
+                      <AnimatePresence initial={false}>
+                        {actionableIssues.map((issue, i) => (
+                          <motion.button
+                            key={issue.id}
+                            type="button"
+                            initial={{ opacity: 0, y: 6 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0, y: -4 }}
+                            transition={{ delay: i * 0.04, duration: 0.25, ease: "easeOut" }}
+                            onClick={() => locateIssue(issue)}
+                            title="点击定位到对应段落，去修改"
+                            className="flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:bg-muted"
+                          >
+                            <IssueIcon severity={issue.severity} />
+                            <span className="min-w-0 flex-1 leading-relaxed text-foreground/90">
+                              {issue.message}
+                            </span>
+                            {typeof issue.penalty === "number" && issue.penalty > 0 && (
+                              <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                                -{issue.penalty} 分
+                              </span>
+                            )}
+                            {(issue.targetSectionId || issue.targetItemId) && (
+                              <MapPin className="mt-0.5 size-3 shrink-0 text-primary/70" />
+                            )}
+                          </motion.button>
+                        ))}
+                      </AnimatePresence>
+                    </div>
+                  )}
                 </div>
               )}
 
-              {report && allIssues.length === 0 && (
-                <p className="text-xs text-muted-foreground">
-                  暂无明显问题，继续完善内容让体检更准确。
-                </p>
+              {/* 正向/中性提示 + 全绿态横幅：随问题区一起展开（无问题时单独一条摘要即可展开看） */}
+              {report && (positiveNotes.length > 0 || actionableIssues.length === 0) && (
+                <div className={cn(actionableIssues.length > 0 && issuesExpanded && "border-t border-border/60 pt-2")}>
+                  {actionableIssues.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setIssuesExpanded((v) => !v)}
+                      aria-expanded={issuesExpanded}
+                      className="flex w-full items-center gap-1.5 text-xs font-medium text-success transition-colors hover:opacity-80"
+                    >
+                      <CheckCircle2 className="size-3.5" />
+                      体检全绿，可以送去首筛了
+                      {issuesExpanded ? (
+                        <ChevronUp className="ml-auto size-3.5" />
+                      ) : (
+                        <ChevronDown className="ml-auto size-3.5" />
+                      )}
+                    </button>
+                  )}
+                  {issuesExpanded && positiveNotes.length > 0 && (
+                    <div className="animate-enter-fade mt-1 space-y-1">
+                      {positiveNotes.map((n) => (
+                        <p
+                          key={n.id}
+                          className="flex items-start gap-1.5 text-xs text-muted-foreground"
+                        >
+                          <Info className="mt-0.5 size-3.5 shrink-0 text-primary/50" />
+                          <span className="leading-relaxed">{n.message}</span>
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
+
+              {/* AI 首筛卡（高阶诉求）：默认收成一行召唤条，点击展开完整卡。
+                  发光仅当「可首筛且未首筛」时点亮，完成/运行/未就绪即熄灭（动效即状态信号） */}
+              <div
+                className={cn(
+                  "animate-enter-fade-up rounded-xl border border-primary/30 bg-primary/[0.04]",
+                  aiExpanded ? "p-2.5" : "px-2.5 py-1.5",
+                  !doneReport && gate.ready && !running && "animate-card-glow"
+                )}
+                style={{ animationDelay: "120ms" }}
+              >
+                {/* 折叠态：一行召唤条 */}
+                <button
+                  type="button"
+                  onClick={() => setAiExpanded((v) => !v)}
+                  aria-expanded={aiExpanded}
+                  className="flex w-full items-center gap-1.5 text-left"
+                >
+                  <Sparkles
+                    className={cn(
+                      "size-3.5 text-primary",
+                      allGreen && !running && "animate-sparkle-breathe"
+                    )}
+                  />
+                  <span className="text-xs font-medium">5 位大厂 HR 首筛</span>
+                  {!aiExpanded && !doneReport && (
+                    <span className="text-[11px] text-muted-foreground">· 一键初筛</span>
+                  )}
+                  {!aiExpanded && doneReport && (
+                    <span className="text-[11px] font-medium text-success">
+                      {screeningPassCount}/{AGENTS.length} 通过
+                    </span>
+                  )}
+                  <span className="flex-1" />
+                  <AgentAvatarGroup active={busy} size={16} />
+                  {aiExpanded ? (
+                    <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                </button>
+
+                {/* 展开态：CTA + 元信息 */}
+                {aiExpanded && (
+                  <div className="animate-enter-fade mt-2">
+                    {doneReport ? (
+                      <button
+                        type="button"
+                        onClick={() => setScreeningOpen(true)}
+                        title="打开本轮首筛报告"
+                        className="flex w-full items-center justify-center gap-2 rounded-md bg-success/15 px-3 py-2 text-xs font-medium text-success ring-1 ring-success/30 transition-colors hover:bg-success/25"
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                        {screeningPassCount}/{AGENTS.length} 通过 · 查看报告
+                      </button>
+                    ) : (
+                      <Button
+                        size="sm"
+                        className="w-full"
+                        onClick={handleScreen}
+                        disabled={!gate.ready || running}
+                        title={gate.ready ? undefined : gate.reason}
+                      >
+                        <Sparkles className="size-3.5" />
+                        {running ? "5 位 HR 正在看…" : "让 HR 看看你的简历"}
+                      </Button>
+                    )}
+                    {!gate.ready && (
+                      <p className="mt-1 text-[11px] text-warning">{gate.reason}</p>
+                    )}
+                    {/* 配额 / 模式 / 隐私压成一行（·分隔）；剩余 ≤2 次转 warning */}
+                    <p
+                      className={cn(
+                        "mt-1.5 flex items-center gap-1 text-[11px]",
+                        !byokActive && remainingQuota <= 2
+                          ? "font-medium text-warning"
+                          : "text-muted-foreground"
+                      )}
+                      title="数据不出本地，AI 仅按需调用"
+                    >
+                      <Lock className="size-3 shrink-0" />
+                      {byokActive ? "BYOK 不限次" : `今日剩 ${remainingQuota} 次`}
+                      <span aria-hidden>·</span>
+                      {describeScreeningMode()}
+                      <span aria-hidden>·</span>数据不出本地
+                    </p>
+                  </div>
+                )}
+              </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </div>
+      )}
+
+      {/* F1-1 首筛软门槛：建议先修，允许强行继续，不硬拦截 */}
+      <Dialog open={gateOpen} onOpenChange={setGateOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>先修几处，再去挨打？</DialogTitle>
+            <DialogDescription>
+              建议先修复
+              {gateIssues.length > 0 ? ` ${gateIssues.length} 处问题` : "以下问题"}
+              再首筛（省一次配额）
+              {belowGate && report
+                ? `——当前总分 ${report.total}，低于建议线 ${SCREENING_GATE_MIN_TOTAL}`
+                : ""}
+              。配额珍贵，HR 们又不会跑。
+            </DialogDescription>
+          </DialogHeader>
+          {gateIssues.length > 0 && (
+            <div className="max-h-48 space-y-1 overflow-y-auto pr-1">
+              {gateIssues.map((issue) => (
+                <button
+                  key={issue.id}
+                  type="button"
+                  onClick={() => {
+                    setGateOpen(false);
+                    locateIssue(issue);
+                  }}
+                  title="点击定位到对应段落"
+                  className="flex w-full items-start gap-1.5 rounded-md bg-muted/60 px-2 py-1.5 text-left text-xs hover:bg-muted"
+                >
+                  <MapPin className="mt-0.5 size-3.5 shrink-0 text-primary" />
+                  <span className="min-w-0 flex-1 leading-relaxed text-foreground/90">
+                    {issue.message}
+                  </span>
+                  {typeof issue.penalty === "number" && issue.penalty > 0 && (
+                    <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                      -{issue.penalty} 分
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setGateOpen(false);
+                launchScreening();
+              }}
+            >
+              仍要首筛
+            </Button>
+            <Button onClick={() => setGateOpen(false)}>回去修</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ScreeningDialog
         resume={resume}

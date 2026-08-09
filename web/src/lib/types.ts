@@ -161,7 +161,20 @@ export interface Section {
 // 简历主题与模板
 // ---------------------------------------------------------------------------
 
-export type TemplateId = "classic" | "modern" | "minimal" | "elegant";
+export type TemplateId =
+  | "classic"
+  | "modern"
+  | "minimal"
+  | "elegant"
+  // 扩展模板（M1.5 风格族，全部跟随 accentColor，原创实现）
+  | "banner-curve"
+  | "banner-flat"
+  | "header-dark"
+  | "sidebar-left"
+  | "sidebar-right"
+  | "timeline"
+  | "compact"
+  | "card";
 
 export interface ResumeTheme {
   accentColor: string;
@@ -285,6 +298,11 @@ export interface ScreeningReport {
   resumeVersionHash: string;
   results: ScreeningResult[];
   createdAt: string;
+  /**
+   * 是否演示兜底结果（S3 演示态标注）：saveReport 写入、loadHistory 读取，
+   * 旧数据无此字段视为 false。
+   */
+  isDemo?: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -301,6 +319,25 @@ export interface ShareSnapshot {
   total: number;
   createdAt: string;
   expiresAt: string; // 30 天 TTL
+  /** 演示模式标记透传（S3）：分享页据此渲染演示角标 */
+  isDemo?: boolean;
+}
+
+/**
+ * 本地分享记录（S1-4）：发布成功后存一条，用于「我的分享」管理
+ * （复制 / 剩余有效期 / 提前撤回）与同份报告复用已发布 code。
+ * 存 IndexedDB `share:<code>`。
+ */
+export interface LocalShareRecord {
+  /** 6 位短链码（即 /r/[code] 的凭证） */
+  code: string;
+  resumeId: string;
+  /** 报告标识（report.id 或内容哈希），同一份报告复用同一 code 的查询键 */
+  reportKey: string;
+  /** ISO 时间 */
+  createdAt: string;
+  /** ISO 时间，与服务端快照 30 天 TTL 同源 */
+  expiresAt: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -325,6 +362,11 @@ export interface CheckupIssue {
   targetItemId?: string;
   /** 命中的原文片段（用于高亮） */
   highlight?: string;
+  /**
+   * 该问题对总分的扣分归因（I7-2 扣分透明化，UI 显示「-N 分」）。
+   * 维度级封顶场景（如 Math.min(30, …)）填单 hit 的贡献值即可。
+   */
+  penalty?: number;
 }
 
 export interface DimensionScore {
@@ -340,4 +382,23 @@ export interface CheckupReport {
   total: number; // 0-100 加权总分
   dimensions: DimensionScore[];
   computedAt: string;
+}
+
+/**
+ * 体检快照（F3-1）：runCheckup 产出报告后落盘，供 dashboard 卡片回流展示
+ * （分数徽章 / 较上次变化 / 「已过期 · 再测一次」）。
+ * 存 IndexedDB `checkup:<resumeId>`，单条最新快照（覆盖写）。
+ * contentHash 与首筛缓存同源（hashResumeContent），用于过期判断。
+ */
+export interface CheckupSnapshot {
+  /** 0-100 加权总分 */
+  total: number;
+  /** 维度分简表：CheckupDimensionId → 0-100 分项得分 */
+  dims?: Record<string, number>;
+  /** 可优化问题数（severity 为 warn/error；正向 info 不计） */
+  issueCount?: number;
+  /** 计算时刻（epoch ms） */
+  computedAt: number;
+  /** 计算时的简历内容哈希（hashResumeContent） */
+  contentHash: string;
 }

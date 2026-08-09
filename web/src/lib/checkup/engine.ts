@@ -62,6 +62,24 @@ function clampScore(n: number): number {
 // 1. AI味检测
 // ---------------------------------------------------------------------------
 
+// 单 hit 扣分值（维度级聚合时封顶；issue.penalty 归因填单 hit 贡献，I7-2）
+const PENALTY = {
+  buzzPerHit: 6,
+  buzzCap: 30,
+  adjPerHit: 4,
+  adjCap: 20,
+  vaguePerHit: 7,
+  vagueCap: 20,
+  noAnchor: 4,
+  symmetry: 12,
+  weakVerbNoNumber: 8,
+  atsTwoColumn: 30,
+  atsSidebarContact: 8,
+  timelineError: 30,
+  timelineWarn: 18,
+  timelineInfo: 5,
+} as const;
+
 function detectAiTaste(resume: Resume, items: FlatItem[]) {
   const issues: CheckupIssue[] = [];
   let penalty = 0;
@@ -81,10 +99,11 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: hits[0],
+        penalty: hits.length * PENALTY.buzzPerHit,
       });
     }
   }
-  penalty += Math.min(30, buzzTotal * 6);
+  penalty += Math.min(PENALTY.buzzCap, buzzTotal * PENALTY.buzzPerHit);
 
   // 过度形容词
   let adjTotal = 0;
@@ -100,10 +119,11 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: hits[0],
+        penalty: hits.length * PENALTY.adjPerHit,
       });
     }
   }
-  penalty += Math.min(20, adjTotal * 4);
+  penalty += Math.min(PENALTY.adjCap, adjTotal * PENALTY.adjPerHit);
 
   // 无主体成就
   let vagueTotal = 0;
@@ -119,10 +139,11 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: h,
+        penalty: PENALTY.vaguePerHit,
       });
     }
   }
-  penalty += Math.min(20, vagueTotal * 7);
+  penalty += Math.min(PENALTY.vagueCap, vagueTotal * PENALTY.vaguePerHit);
 
   // 数字无锚点
   for (const it of items) {
@@ -136,8 +157,9 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: percents[0],
+        penalty: PENALTY.noAnchor,
       });
-      penalty += 4;
+      penalty += PENALTY.noAnchor;
     }
   }
 
@@ -159,8 +181,9 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
           severity: "warn",
           message: `「${section.title}」连续条目句式长度高度一致，AI 痕迹明显，建议错落一些`,
           targetSectionId: section.id,
+          penalty: PENALTY.symmetry,
         });
-        penalty += 12;
+        penalty += PENALTY.symmetry;
       }
     }
   }
@@ -196,6 +219,8 @@ function detectQuantification(items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: weakHit,
+        // 维度分为比率制，此扣分对应 score - weakWithoutNumber*8 一段（I7-2）
+        penalty: PENALTY.weakVerbNoNumber,
       });
     }
   }
@@ -213,21 +238,25 @@ function detectQuantification(items: FlatItem[]) {
 
 function detectAts(resume: Resume) {
   const issues: CheckupIssue[] = [];
-  const isModern = resume.meta.templateId === "modern";
+  // 多栏（侧栏）模板：左右栏顺序对 ATS 不友好。modern/sidebar-left/sidebar-right 同口径
+  const isTwoColumn = ["modern", "sidebar-left", "sidebar-right"].includes(resume.meta.templateId);
 
-  if (isModern) {
+  if (isTwoColumn) {
     issues.push({
       id: nextIssueId(),
       dimension: "ats",
       severity: "warn",
       message: "双栏排版：部分 ATS 会错乱解析左右栏顺序，投递传统大厂建议用经典单栏",
+      penalty: PENALTY.atsTwoColumn,
     });
     issues.push({
       id: nextIssueId(),
       dimension: "ats",
       severity: "info",
       message: "联系方式位于侧栏，个别 ATS 可能漏读，建议经典模板投递",
+      penalty: PENALTY.atsSidebarContact,
     });
+    // 两条归因合计 38，与 100-62 一致
     return { score: 62, issues };
   }
 
@@ -236,6 +265,7 @@ function detectAts(resume: Resume) {
     dimension: "ats",
     severity: "info",
     message: "经典单栏结构对 ATS 最友好，解析风险低",
+    // 正向提示：无扣分归因（isPositiveNote 依此判据单独展示，I7-3）
   });
   return { score: 95, issues };
 }
@@ -256,6 +286,13 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
   const now = new Date();
   const nowIdx = now.getFullYear() * 12 + now.getMonth();
 
+  const timelinePenalty = (severity: CheckupIssue["severity"]): number =>
+    severity === "error"
+      ? PENALTY.timelineError
+      : severity === "warn"
+        ? PENALTY.timelineWarn
+        : PENALTY.timelineInfo;
+
   // 未来日期
   for (const it of items) {
     const s = monthIndex(it.start);
@@ -268,6 +305,7 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
         message: `${it.heading || "某条目"} 存在未来日期，请检查`,
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
+        penalty: PENALTY.timelineError,
       });
     }
   }
@@ -291,6 +329,7 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
           message: `「${a.heading || "经历"}」与「${b.heading || "经历"}」时间重叠，请确认`,
           targetSectionId: a.sectionId,
           targetItemId: a.itemId,
+          penalty: PENALTY.timelineWarn,
         });
       }
     }
@@ -308,14 +347,12 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
         message: `${dated[i].heading || "经历"} 之后存在约 ${gapMonths} 个月空窗，建议补充说明`,
         targetSectionId: dated[i + 1].sectionId,
         targetItemId: dated[i + 1].itemId,
+        penalty: PENALTY.timelineWarn,
       });
     }
   }
 
-  const penalty = issues.reduce(
-    (acc, i) => acc + (i.severity === "error" ? 30 : i.severity === "warn" ? 18 : 5),
-    0
-  );
+  const penalty = issues.reduce((acc, i) => acc + (i.penalty ?? timelinePenalty(i.severity)), 0);
   return { score: clampScore(100 - penalty), issues };
 }
 
@@ -331,7 +368,8 @@ function detectLength(resume: Resume, items: FlatItem[]) {
     items.reduce((acc, it) => acc + it.text.replace(/\s+/g, "").length, 0);
 
   const pages = totalChars / charsPerPage;
-  if (pages > idealPages + 0.2) {
+  const tooLong = pages > idealPages + 0.2;
+  if (tooLong) {
     issues.push({
       id: nextIssueId(),
       dimension: "length",
@@ -344,6 +382,7 @@ function detectLength(resume: Resume, items: FlatItem[]) {
       dimension: "length",
       severity: "info",
       message: "内容偏少，补充经历后体检更准确",
+      // 中性提示：无扣分归因（isPositiveNote 单独展示，I7-3）
     });
   }
 
@@ -352,6 +391,11 @@ function detectLength(resume: Resume, items: FlatItem[]) {
   else if (pages <= 1.3) score = 80;
   else if (pages <= 1.6) score = 60;
   else score = 40;
+
+  // 阶梯制扣分归因：篇幅维度只有这一条负向 issue，档位降幅全记在它头上（I7-2）
+  if (tooLong && issues.length > 0) {
+    issues[0].penalty = 100 - score;
+  }
   return { score: clampScore(score), issues };
 }
 
@@ -398,3 +442,18 @@ export const DIMENSION_LABELS: Record<CheckupDimensionId, string> = {
   timeline: "时间线",
   length: "篇幅",
 };
+
+/**
+ * 首筛软门槛（F1-1）：总分低于 minTotal 或存在 error 级问题时，
+ * 首筛入口弹软提示建议先修（不硬拦截）。阈值外置 config.json。
+ */
+export const SCREENING_GATE_MIN_TOTAL: number = config.screeningGate.minTotal;
+
+/**
+ * 正向 / 中性提示判据（I7-3）：severity=info 且无扣分归因 ——
+ * 「经典单栏对 ATS 最友好」「内容偏少」一类，单独一行展示，
+ * 不计入「发现 N 处可优化」。
+ */
+export function isPositiveNote(issue: CheckupIssue): boolean {
+  return issue.severity === "info" && !issue.penalty;
+}

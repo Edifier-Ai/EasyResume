@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/providers";
+import { OfflineBanner } from "@/components/shared/OfflineBanner";
 
 const geistSans = Geist({
   variable: "--font-sans",
@@ -51,7 +52,11 @@ export default function RootLayout({
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
-        <Providers>{children}</Providers>
+        <Providers>
+          {/* F8-5：断网全局横幅（online/offline 监听，在线时不渲染） */}
+          <OfflineBanner />
+          {children}
+        </Providers>
       </body>
     </html>
   );

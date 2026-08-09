@@ -8,6 +8,7 @@ import type {
   PhotoConfig,
   Resume,
   ResumeMeta,
+  ResumeTheme,
   Section,
   SectionType,
   TemplateId,
@@ -172,6 +173,33 @@ interface LegacyProfile {
   url?: string;
 }
 
+const TEMPLATE_ID_SET: ReadonlySet<string> = new Set([
+  "classic",
+  "modern",
+  "minimal",
+  "elegant",
+  "banner-curve",
+  "banner-flat",
+  "header-dark",
+  "sidebar-left",
+  "sidebar-right",
+  "timeline",
+  "compact",
+  "card",
+]);
+
+const SECTION_TYPE_SET: ReadonlySet<string> = new Set([
+  "education",
+  "work",
+  "project",
+  "skill",
+  "selfEvaluation",
+  "certificates",
+  "custom",
+]);
+
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
 /**
  * 为旧版本简历补齐默认字段，保证向后兼容：
  * - 无 layout/photo/meta → 补默认
@@ -179,10 +207,23 @@ interface LegacyProfile {
  * - 旧 profiles → customFields
  * - 无 fieldOrder/photoConfig/新基础字段 → 补默认
  * - 分区/条目补 visible
+ *
+ * F8-1 容错兜底：对损坏数据（非对象输入、缺 meta/basics/sections、
+ * 字段类型错乱）不抛错，尽力还原一份可用骨架；id 缺失时重新生成，
+ * 保证「一条坏数据不打崩整列表」。
  */
 export function migrateResume(resume: Resume): Resume {
-  const meta = (resume.meta ?? {}) as Partial<ResumeMeta>;
-  const oldLayout = (meta.layout ?? {}) as Record<string, unknown>;
+  const input: Record<string, unknown> =
+    resume && typeof resume === "object"
+      ? (resume as unknown as Record<string, unknown>)
+      : {};
+  const id = str(input.id) || createId();
+  const meta = (
+    input.meta && typeof input.meta === "object" ? input.meta : {}
+  ) as Partial<ResumeMeta>;
+  const oldLayout = (
+    meta.layout && typeof meta.layout === "object" ? meta.layout : {}
+  ) as Record<string, unknown>;
   const ts = nowIso();
 
   // 旧间距档位换算（沿用旧公式 fontSize × 倍数）
@@ -211,18 +252,30 @@ export function migrateResume(resume: Resume): Resume {
     autoOnePage: bool("autoOnePage", DEFAULT_LAYOUT.autoOnePage),
   };
 
-  // 基础信息迁移
-  const ob = (resume.basics ?? {}) as unknown as Record<string, unknown>;
+  // 基础信息迁移（缺 basics 视为空对象，字符串字段逐个验型）
+  const ob = (
+    input.basics && typeof input.basics === "object" ? input.basics : {}
+  ) as Record<string, unknown>;
   const legacyProfiles = Array.isArray(ob.profiles) ? (ob.profiles as LegacyProfile[]) : [];
   const basics: Basics = {
     ...emptyBasics(),
     ...ob,
-    status: typeof ob.status === "string" ? ob.status : "",
-    birthDate: typeof ob.birthDate === "string" ? ob.birthDate : "",
+    name: str(ob.name),
+    label: str(ob.label),
+    email: str(ob.email),
+    phone: str(ob.phone),
+    url: str(ob.url),
+    summary: str(ob.summary),
+    location: str(ob.location),
+    status: str(ob.status),
+    birthDate: str(ob.birthDate),
+    photo: typeof ob.photo === "string" ? ob.photo : undefined,
     layout: ob.layout === "center" || ob.layout === "right" ? ob.layout : "left",
     photoConfig: {
       ...DEFAULT_PHOTO_CONFIG,
-      ...((ob.photoConfig as Partial<PhotoConfig> | undefined) ?? {}),
+      ...((ob.photoConfig && typeof ob.photoConfig === "object"
+        ? ob.photoConfig
+        : undefined) as Partial<PhotoConfig> | undefined),
     },
     fieldOrder:
       Array.isArray(ob.fieldOrder) && ob.fieldOrder.length > 0
@@ -230,45 +283,78 @@ export function migrateResume(resume: Resume): Resume {
         : defaultFieldOrder(),
     customFields:
       Array.isArray(ob.customFields) && ob.customFields.length > 0
-        ? (ob.customFields as CustomField[]).map((c) => ({
-            ...createCustomField(),
-            ...c,
-            visible: c.visible ?? true,
-          }))
-        : legacyProfiles.map((p) =>
-            createCustomField({
-              id: p.id ?? createId(),
-              label: p.label || p.network || "个人网站",
-              value: p.url ?? "",
-              icon: "Globe",
-            })
-          ),
-    githubKey: typeof ob.githubKey === "string" ? ob.githubKey : "",
-    githubUsername: typeof ob.githubUsername === "string" ? ob.githubUsername : "",
+        ? (ob.customFields as CustomField[])
+            .filter((c) => Boolean(c) && typeof c === "object")
+            .map((c) => ({
+              ...createCustomField(),
+              ...c,
+              visible: c.visible ?? true,
+            }))
+        : legacyProfiles
+            .filter((p) => Boolean(p) && typeof p === "object")
+            .map((p) =>
+              createCustomField({
+                id: p.id ?? createId(),
+                label: p.label || p.network || "个人网站",
+                value: p.url ?? "",
+                icon: "Globe",
+              })
+            ),
+    githubKey: str(ob.githubKey),
+    githubUsername: str(ob.githubUsername),
     githubContributionsVisible: ob.githubContributionsVisible === true,
   };
   delete (basics as unknown as Record<string, unknown>).profiles;
 
-  // 分区/条目迁移
-  const sections: Section[] = (resume.sections ?? []).map((s) => ({
-    ...s,
-    visible: s.visible ?? true,
-    items: (s.items ?? []).map((it) => ({ ...createContentItem(), ...it, visible: it.visible ?? true })),
-  }));
+  // 分区/条目迁移（非对象分区/条目直接隔离丢弃）
+  const sections: Section[] = (
+    Array.isArray(input.sections) ? input.sections : []
+  )
+    .filter((s): s is Section => Boolean(s) && typeof s === "object")
+    .map((s) => {
+      const type: SectionType = SECTION_TYPE_SET.has(s.type) ? s.type : "custom";
+      return {
+        ...s,
+        id: str(s.id) || createId(),
+        type,
+        title: str(s.title) || SECTION_DEFAULT_TITLES[type],
+        visible: s.visible ?? true,
+        items: (Array.isArray(s.items) ? s.items : [])
+          .filter((it): it is ContentItem => Boolean(it) && typeof it === "object")
+          .map((it) => ({
+            ...createContentItem(),
+            ...it,
+            id: str(it.id) || createId(),
+            text: str(it.text),
+            metrics: Array.isArray(it.metrics) ? it.metrics : [],
+            visible: it.visible ?? true,
+          })),
+      };
+    });
+
+  const theme = (
+    meta.theme && typeof meta.theme === "object" ? meta.theme : {}
+  ) as Partial<ResumeTheme>;
 
   return {
     ...resume,
+    id,
     basics,
     sections,
     meta: {
-      templateId: meta.templateId ?? "classic",
-      createdAt: meta.createdAt ?? ts,
-      updatedAt: meta.updatedAt ?? ts,
-      version: meta.version ?? 1,
+      templateId: (
+        TEMPLATE_ID_SET.has(meta.templateId ?? "") ? meta.templateId : "classic"
+      ) as TemplateId,
+      createdAt: str(meta.createdAt) || ts,
+      updatedAt: str(meta.updatedAt) || ts,
+      version:
+        typeof meta.version === "number" && Number.isFinite(meta.version)
+          ? meta.version
+          : 1,
       layout,
       theme: {
-        accentColor: meta.theme?.accentColor ?? "#2563eb",
-        darkMode: meta.theme?.darkMode ?? false,
+        accentColor: theme.accentColor ?? "#2563eb",
+        darkMode: theme.darkMode ?? false,
       },
     },
   };
@@ -283,18 +369,25 @@ export function migrateResume(resume: Resume): Resume {
 function sanitizeFieldOrder(saved: BasicFieldMeta[]): BasicFieldMeta[] {
   const defaults = defaultFieldOrder();
   const known = saved
-    .filter((f) => defaults.some((d) => d.key === f.key))
+    .filter((f) => Boolean(f) && typeof f === "object" && defaults.some((d) => d.key === f.key))
     .map((f) => ({
       key: f.key,
       visible: f.visible ?? true,
       icon: f.icon || defaults.find((d) => d.key === f.key)?.icon || "User",
     }));
   const present = new Set(known.map((f) => f.key));
+  // 固定字段 name/label：已存在的按默认顺序放回最前，缺失的兜底补回。
+  //（注意不能只补"缺失的"——rest 过滤掉了 name/label，若不把已存在的放回去，
+  // 每次迁移都会把姓名/职位行从 fieldOrder 里丢掉。）
+  const fixedPresent = defaults
+    .filter((d) => d.key === "name" || d.key === "label")
+    .map((d) => known.find((f) => f.key === d.key))
+    .filter((f): f is BasicFieldMeta => Boolean(f));
   const missingFixed = defaults.filter(
     (d) => (d.key === "name" || d.key === "label") && !present.has(d.key)
   );
   const rest = known.filter((f) => f.key !== "name" && f.key !== "label");
-  return [...missingFixed, ...rest];
+  return [...fixedPresent, ...missingFixed, ...rest];
 }
 
 /** 带示例内容的简历，用于首次体验 / 演示 / 体检引擎调试 */

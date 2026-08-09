@@ -438,7 +438,7 @@ function ModernDoc({ resume, s, contributions }: { resume: Resume; s: PSty; cont
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: 0 }}>
       <View style={{ flexDirection: "row", minHeight: "100%" }}>
         <View style={{ width: `${s.sidebarPct}%`, backgroundColor: s.accent, color: "#fff", padding: s.margin * 0.7 }}>
-          <BasicsView resume={resume} s={s} light alignOverride="center" contributions={contributions} />
+          <BasicsView resume={resume} s={s} light contributions={contributions} />
           {sidebar.map((sec) => (
             <View key={sec.id} style={{ marginTop: s.sGap }}>
               <SectionView section={sec} s={s} light />
@@ -460,7 +460,7 @@ function MinimalDoc({ resume, s, contributions }: { resume: Resume; s: PSty; con
   return (
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
       <View style={{ alignItems: "center", marginBottom: s.sGap }}>
-        <BasicsView resume={resume} s={s} alignOverride="center" contributions={contributions} />
+        <BasicsView resume={resume} s={s} contributions={contributions} />
       </View>
       {sections.map((sec) => (
         <View key={sec.id} style={{ marginBottom: s.sGap }}>
@@ -513,6 +513,169 @@ function ElegantDoc({ resume, s, contributions }: { resume: Resume; s: PSty; con
   );
 }
 
+// ---------------------------------------------------------------------------
+// 扩展模板（M1.5 风格族）——与 ResumePreview.tsx 视觉一致的 PDF 镜像
+// ---------------------------------------------------------------------------
+
+/** 彩色通栏页眉 + 单栏正文（curve 仅影响 Web 圆角，PDF 用直角近似）。 */
+function BannerDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
+  return (
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: 0 }}>
+      <View style={{ backgroundColor: s.accent, padding: `${s.margin * 0.7} ${s.margin}` }}>
+        <BasicsView resume={resume} s={s} light contributions={contributions} />
+      </View>
+      <View style={{ padding: `${s.margin * 0.6} ${s.margin} ${s.margin}` }}>
+        {sections.map((sec) => (
+          <SectionView key={sec.id} section={sec} s={s} />
+        ))}
+      </View>
+    </Page>
+  );
+}
+
+/** 深色页眉（跟随主题色 accentColor）+ 单栏正文。 */
+function HeaderDarkDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
+  return (
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: 0 }}>
+      <View style={{ backgroundColor: s.accent, padding: `${s.margin * 0.7} ${s.margin}` }}>
+        <BasicsView resume={resume} s={s} light contributions={contributions} />
+      </View>
+      <View style={{ padding: `${s.margin * 0.6} ${s.margin} ${s.margin}` }}>
+        {sections.map((sec) => (
+          <SectionView key={sec.id} section={sec} s={s} />
+        ))}
+      </View>
+    </Page>
+  );
+}
+
+/** 侧边栏骨架：彩色侧栏 + 对侧主栏。side=left 彩栏在左。 */
+function SidebarSplitDoc({ resume, s, contributions, side }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null; side: "left" | "right" }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
+  const sidebar = sections.filter((x) => SIDEBAR_TYPES.has(x.type));
+  const main = sections.filter((x) => !SIDEBAR_TYPES.has(x.type));
+  const bar = (
+    <View style={{ width: `${s.sidebarPct}%`, backgroundColor: s.accent, color: "#fff", padding: s.margin * 0.7 }}>
+      <BasicsView resume={resume} s={s} light contributions={contributions} />
+      {sidebar.map((sec) => (
+        <View key={sec.id} style={{ marginTop: s.sGap }}>
+          <SectionView section={sec} s={s} light />
+        </View>
+      ))}
+    </View>
+  );
+  const body = (
+    <View style={{ flex: 1, padding: `${s.margin * 0.7} ${s.margin * 0.8}` }}>
+      {main.map((sec) => (
+        <SectionView key={sec.id} section={sec} s={s} />
+      ))}
+    </View>
+  );
+  return (
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: 0 }}>
+      <View style={{ flexDirection: "row", minHeight: "100%" }}>
+        {side === "left" ? bar : body}
+        {side === "left" ? body : bar}
+      </View>
+    </Page>
+  );
+}
+
+/** 时间线：单栏，分区条目左侧圆点+竖线。 */
+function TimelineDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
+  return (
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
+      <View style={{ borderBottom: `2 solid ${s.accent}`, paddingBottom: s.iGap, marginBottom: s.sGap }}>
+        <BasicsView resume={resume} s={s} contributions={contributions} />
+      </View>
+      {sections.map((sec) => (
+        <View key={sec.id} style={{ marginBottom: s.sGap }}>
+          <Text
+            style={{
+              fontSize: s.headerSize,
+              fontWeight: "bold",
+              color: s.accent,
+              borderBottom: `1 solid ${s.accent}33`,
+              paddingBottom: 3,
+              marginBottom: s.iGap,
+            }}
+          >
+            {sec.title}
+          </Text>
+          {sec.type === "certificates" ? (
+            <SectionView section={sec} s={s} />
+          ) : (
+            sec.items.filter((i) => i.visible ?? true).map((it) => (
+              <View key={it.id} style={{ flexDirection: "row", marginBottom: s.iGap }}>
+                <View style={{ alignItems: "center", marginRight: 8, paddingTop: 3 }}>
+                  <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: s.accent }} />
+                  <View style={{ width: 1, flex: 1, backgroundColor: `${s.accent}44`, marginTop: 2 }} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <ItemLines item={it} s={s} sectionType={sec.type} />
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      ))}
+    </Page>
+  );
+}
+
+/** 紧凑商务：小页边距 + 紧凑行距单栏。 */
+function CompactDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
+  const cs: PSty = { ...s, sGap: s.sGap * 0.6, iGap: s.iGap * 0.6, margin: s.margin * 0.6 };
+  return (
+    <Page size="A4" style={{ fontFamily: cs.family, color: "#1a1a1a", padding: cs.margin }}>
+      <View style={{ borderBottom: `2 solid ${cs.accent}`, paddingBottom: cs.iGap, marginBottom: cs.sGap }}>
+        <BasicsView resume={resume} s={cs} contributions={contributions} />
+      </View>
+      {sections.map((sec) => (
+        <SectionView key={sec.id} section={sec} s={cs} />
+      ))}
+    </Page>
+  );
+}
+
+/** 卡片分区：每个分区浅底圆角卡片。 */
+function CardDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
+  const sections = resume.sections.filter((x) => x.visible ?? true);
+  return (
+    <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
+      <View
+        style={{
+          marginBottom: s.sGap,
+          backgroundColor: `${s.accent}12`,
+          border: `1 solid ${s.accent}22`,
+          borderRadius: 10,
+          padding: s.margin * 0.5,
+        }}
+      >
+        <BasicsView resume={resume} s={s} contributions={contributions} />
+      </View>
+      {sections.map((sec) => (
+        <View
+          key={sec.id}
+          style={{
+            marginBottom: s.sGap,
+            backgroundColor: "#ffffff",
+            border: "1 solid #e5e5e5",
+            borderRadius: 10,
+            padding: s.margin * 0.5,
+          }}
+        >
+          <SectionView section={sec} s={s} />
+        </View>
+      ))}
+    </Page>
+  );
+}
+
 export function ResumePDFDocument({
   resume,
   scale = 1,
@@ -523,13 +686,28 @@ export function ResumePDFDocument({
   contributions?: ContributionWeeks | null;
 }) {
   const s = sty(resume, scale);
+  const tid = resume.meta.templateId;
   const doc =
-    resume.meta.templateId === "modern" ? (
+    tid === "modern" ? (
       <ModernDoc resume={resume} s={s} contributions={contributions} />
-    ) : resume.meta.templateId === "minimal" ? (
+    ) : tid === "minimal" ? (
       <MinimalDoc resume={resume} s={s} contributions={contributions} />
-    ) : resume.meta.templateId === "elegant" ? (
+    ) : tid === "elegant" ? (
       <ElegantDoc resume={resume} s={s} contributions={contributions} />
+    ) : tid === "banner-curve" || tid === "banner-flat" ? (
+      <BannerDoc resume={resume} s={s} contributions={contributions} />
+    ) : tid === "header-dark" ? (
+      <HeaderDarkDoc resume={resume} s={s} contributions={contributions} />
+    ) : tid === "sidebar-left" ? (
+      <SidebarSplitDoc resume={resume} s={s} contributions={contributions} side="left" />
+    ) : tid === "sidebar-right" ? (
+      <SidebarSplitDoc resume={resume} s={s} contributions={contributions} side="right" />
+    ) : tid === "timeline" ? (
+      <TimelineDoc resume={resume} s={s} contributions={contributions} />
+    ) : tid === "compact" ? (
+      <CompactDoc resume={resume} s={s} contributions={contributions} />
+    ) : tid === "card" ? (
+      <CardDoc resume={resume} s={s} contributions={contributions} />
     ) : (
       <ClassicDoc resume={resume} s={s} contributions={contributions} />
     );

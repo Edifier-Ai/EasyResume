@@ -4,6 +4,7 @@ import * as React from "react";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider as NextThemesProvider } from "next-themes";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { Toaster } from "@/components/ui/sonner";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
@@ -17,6 +18,8 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <MotionConfig reducedMotion="user">
         <TooltipProvider delayDuration={200}>{children}</TooltipProvider>
       </MotionConfig>
+      {/* Q1：全站 toast 挂载点。Toaster 依赖 useTheme，必须在 NextThemesProvider 内层 */}
+      <Toaster richColors position="top-center" />
     </NextThemesProvider>
   );
 }

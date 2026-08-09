@@ -1,4 +1,6 @@
-import { useLayoutEffect, useRef, useState } from "react";
+"use client";
+
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Basics, ContentItem, LayoutSettings, Resume, Section } from "@/lib/types";
 import { itemGap, sectionGap, webFontStack, A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";
 import { FieldIcon } from "@/lib/icons";
@@ -9,6 +11,11 @@ import { GithubContribution } from "@/components/shared/GithubContribution";
  * 4 模板 + 排版细调 + 证件照设置 + 基础字段管理 + 自定义字段 + 图标模式 +
  * 副标题居中 / 长标题模式 + GitHub 贡献图 + 证书作品 + 自动一页纸。
  * 富文本正文来自 Tiptap（用户自有内容，Local First，无跨用户注入风险）。
+ *
+ * I3：interactive 模式下 SectionBlock/ItemBody 透传 data-section-id/data-item-id
+ * 并可点击定位回编辑器；编辑区聚焦时对应区块淡色描边（active*Id 驱动）。
+ * 该联动只用于编辑器内 PreviewPane（未被分享页/PDF 复用）；
+ * 模板缩略图等场景 interactive 保持 false。
  */
 
 export const FIELD_LABELS: Record<string, string> = {
@@ -33,6 +40,26 @@ interface Sty {
   headerSize: number;
   subheaderSize: number;
 }
+
+/** I3：预览 ↔ 编辑联动的上下文（仅编辑器 PreviewPane 传 interactive=true） */
+const PreviewCtx = createContext<{
+  interactive: boolean;
+  activeSectionId?: string;
+  activeItemId?: string;
+  onLocate?: (sectionId?: string, itemId?: string) => void;
+}>({ interactive: false });
+
+/** 编辑区聚焦 / 点击联动时的淡色描边（纸张恒为浅色，直接用 primary 稀释色） */
+const SECTION_ACTIVE_STYLE: React.CSSProperties = {
+  outline: "2px solid rgba(37, 99, 235, 0.45)",
+  outlineOffset: 4,
+  borderRadius: 6,
+};
+const ITEM_ACTIVE_STYLE: React.CSSProperties = {
+  outline: "1.5px solid rgba(37, 99, 235, 0.35)",
+  outlineOffset: 2,
+  borderRadius: 4,
+};
 
 function useSty(resume: Resume): Sty {
   const l = resume.meta.layout;
@@ -80,10 +107,13 @@ function fmtDate(v?: string) {
   return m ? `${y}.${m.padStart(2, "0")}` : y;
 }
 
-function DateRange({ item, sty }: { item: ContentItem; sty: Sty }) {
+function DateRange({ item, sty, light }: { item: ContentItem; sty: Sty; light?: boolean }) {
   if (!item.dates?.start) return null;
   return (
-    <span className="shrink-0 text-muted-foreground tabular-nums" style={{ fontSize: sty.base * 0.85 }}>
+    <span
+      className={`shrink-0 tabular-nums ${light ? "" : "text-muted-foreground"}`}
+      style={{ fontSize: sty.base * 0.85, color: light ? "rgba(255,255,255,0.8)" : undefined }}
+    >
       {fmtDate(item.dates.start)} – {fmtDate(item.dates.end)}
     </span>
   );
@@ -262,14 +292,45 @@ function eduLine(item: ContentItem): string {
     .join(" · ");
 }
 
-function ItemBody({ item, sty, light = false, sectionType }: { item: ContentItem; sty: Sty; light?: boolean; sectionType: Section["type"] }) {
+/**
+ * I3：条目容器透传 data-item-id；interactive 时点击定位回编辑器条目，
+ * 点链接（<a>）保持跳转原语义、不触发定位。
+ */
+function ItemBody({
+  item,
+  sty,
+  light = false,
+  sectionType,
+  sectionId,
+}: {
+  item: ContentItem;
+  sty: Sty;
+  light?: boolean;
+  sectionType: Section["type"];
+  sectionId: string;
+}) {
+  const ctx = useContext(PreviewCtx);
   const muted = light ? "rgba(255,255,255,0.8)" : undefined;
   const sub = sectionType === "education" ? eduLine(item) : item.subheading;
   const headerSize = sty.subheaderSize;
   const inline = sty.l.centerSubtitle;
+  const active = ctx.activeItemId === item.id;
 
   return (
-    <>
+    <div
+      data-item-id={item.id}
+      className={ctx.interactive ? "cursor-pointer" : undefined}
+      style={active ? ITEM_ACTIVE_STYLE : undefined}
+      onClick={
+        ctx.interactive
+          ? (e) => {
+              if (e.target instanceof Element && e.target.closest("a")) return;
+              e.stopPropagation();
+              ctx.onLocate?.(sectionId, item.id);
+            }
+          : undefined
+      }
+    >
       {(item.heading || sub || item.dates?.start) && (
         <div className="flex items-baseline gap-3">
           <div
@@ -289,7 +350,7 @@ function ItemBody({ item, sty, light = false, sectionType }: { item: ContentItem
             )}
           </div>
           <div style={sty.l.flexibleHeaderLayout ? { marginLeft: "auto" } : { flexShrink: 0 }}>
-            <DateRange item={item} sty={sty} />
+            <DateRange item={item} sty={sty} light={light} />
           </div>
         </div>
       )}
@@ -302,7 +363,7 @@ function ItemBody({ item, sty, light = false, sectionType }: { item: ContentItem
         </p>
       )}
       {item.text && <RichBody html={item.text} sty={sty} color={muted} />}
-    </>
+    </div>
   );
 }
 
@@ -323,7 +384,42 @@ function SectionTitle({ title, sty, light = false, center = false }: { title: st
   );
 }
 
-function CertificatesBlock({ section, sty }: { section: Section; sty: Sty }) {
+/**
+ * I3：分区容器统一透传 data-section-id；interactive 时可点击定位回编辑器，
+ * 编辑区聚焦对应区块时淡色描边。四个模板共用，保证联动行为一致。
+ */
+function SectionShell({
+  section,
+  title,
+  children,
+}: {
+  section: Section;
+  title: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  const ctx = useContext(PreviewCtx);
+  const active = ctx.activeSectionId === section.id;
+  return (
+    <section
+      data-section-id={section.id}
+      className={ctx.interactive ? "cursor-pointer" : undefined}
+      style={active ? SECTION_ACTIVE_STYLE : undefined}
+      onClick={
+        ctx.interactive
+          ? (e) => {
+              if (e.target instanceof Element && e.target.closest("a")) return;
+              ctx.onLocate?.(section.id);
+            }
+          : undefined
+      }
+    >
+      {title}
+      {children}
+    </section>
+  );
+}
+
+function CertificatesBlock({ section }: { section: Section }) {
   const imgs = section.items.filter((i) => i.photoUrl && (i.visible ?? true));
   if (imgs.length === 0) return null;
   return (
@@ -343,22 +439,20 @@ function CertificatesBlock({ section, sty }: { section: Section; sty: Sty }) {
 function SectionBlock({ section, sty }: { section: Section; sty: Sty }) {
   if (section.type === "certificates") {
     return (
-      <section>
-        <SectionTitle title={section.title} sty={sty} />
-        <CertificatesBlock section={section} sty={sty} />
-      </section>
+      <SectionShell section={section} title={<SectionTitle title={section.title} sty={sty} />}>
+        <CertificatesBlock section={section} />
+      </SectionShell>
     );
   }
   const items = section.items.filter((i) => i.visible ?? true);
   return (
-    <section>
-      <SectionTitle title={section.title} sty={sty} />
+    <SectionShell section={section} title={<SectionTitle title={section.title} sty={sty} />}>
       <div style={{ display: "grid", gap: sty.iGap * 1.5 }}>
         {items.map((item) => (
-          <ItemBody key={item.id} item={item} sty={sty} sectionType={section.type} />
+          <ItemBody key={item.id} item={item} sty={sty} sectionType={section.type} sectionId={section.id} />
         ))}
       </div>
-    </section>
+    </SectionShell>
   );
 }
 
@@ -400,21 +494,20 @@ function ModernTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
           padding: sty.l.pageMargin * 0.7,
         }}
       >
-        <BasicsBlock resume={resume} sty={sty} light alignOverride="center" />
+        <BasicsBlock resume={resume} sty={sty} light />
         <div style={{ marginTop: sty.sGap, display: "grid", gap: sty.sGap }}>
           {sidebar.map((s) => (
-            <section key={s.id}>
-              <SectionTitle title={s.title} sty={sty} light />
+            <SectionShell key={s.id} section={s} title={<SectionTitle title={s.title} sty={sty} light />}>
               {s.type === "certificates" ? (
-                <CertificatesBlock section={s} sty={sty} />
+                <CertificatesBlock section={s} />
               ) : (
                 <div style={{ display: "grid", gap: sty.iGap }}>
                   {s.items.filter((i) => i.visible ?? true).map((it) => (
-                    <ItemBody key={it.id} item={it} sty={sty} light sectionType={s.type} />
+                    <ItemBody key={it.id} item={it} sty={sty} light sectionType={s.type} sectionId={s.id} />
                   ))}
                 </div>
               )}
-            </section>
+            </SectionShell>
           ))}
         </div>
       </aside>
@@ -437,34 +530,39 @@ function MinimalTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
   return (
     <div style={{ padding: sty.l.pageMargin, fontFamily: sty.font }}>
       <div style={{ marginBottom: sty.sGap }}>
-        <BasicsBlock resume={resume} sty={sty} alignOverride="center" />
+        <BasicsBlock resume={resume} sty={sty} />
       </div>
       <div style={{ display: "grid", gap: sty.sGap }}>
         {sections.map((s) => (
-          <section key={s.id}>
-            <h2
-              style={{
-                fontSize: sty.headerSize,
-                fontWeight: 600,
-                letterSpacing: 3,
-                textTransform: "uppercase",
-                borderBottom: "1px solid var(--border)",
-                paddingBottom: 3,
-                marginBottom: sty.iGap,
-              }}
-            >
-              {s.title}
-            </h2>
+          <SectionShell
+            key={s.id}
+            section={s}
+            title={
+              <h2
+                style={{
+                  fontSize: sty.headerSize,
+                  fontWeight: 600,
+                  letterSpacing: 3,
+                  textTransform: "uppercase",
+                  borderBottom: "1px solid var(--border)",
+                  paddingBottom: 3,
+                  marginBottom: sty.iGap,
+                }}
+              >
+                {s.title}
+              </h2>
+            }
+          >
             {s.type === "certificates" ? (
-              <CertificatesBlock section={s} sty={sty} />
+              <CertificatesBlock section={s} />
             ) : (
               <div style={{ display: "grid", gap: sty.iGap * 1.5 }}>
                 {s.items.filter((i) => i.visible ?? true).map((it) => (
-                  <ItemBody key={it.id} item={it} sty={sty} sectionType={s.type} />
+                  <ItemBody key={it.id} item={it} sty={sty} sectionType={s.type} sectionId={s.id} />
                 ))}
               </div>
             )}
-          </section>
+          </SectionShell>
         ))}
       </div>
     </div>
@@ -496,30 +594,308 @@ function ElegantTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
   );
 }
 
-/** 自动一页纸：内容超高时整体缩放（宽度反向补偿，缩放后仍铺满页宽） */
-function AutoOnePage({ enabled, children }: { enabled: boolean; children: React.ReactNode }) {
+// ---------------------------------------------------------------------------
+// 扩展模板（M1.5 风格族）
+// 灵感取自用户提供的主流简历截图（≈公开产品形态，仅借鉴布局思路），
+// 全部原创实现、跟随 accentColor，不做像素级复刻（PRD §3.2）。
+// ---------------------------------------------------------------------------
+
+/** 顶部分区标题（可选浅色横幅内 / 居中） */
+function BandTitle({
+  title,
+  sty,
+  light = false,
+  center = false,
+}: {
+  title: string;
+  sty: Sty;
+  light?: boolean;
+  center?: boolean;
+}) {
+  return (
+    <h2
+      className={center ? "text-center" : ""}
+      style={{
+        fontSize: sty.headerSize,
+        fontWeight: 700,
+        letterSpacing: 1,
+        color: light ? "#fff" : sty.accent,
+        borderBottom: light ? "1px solid rgba(255,255,255,0.35)" : `1px solid ${sty.accent}33`,
+        paddingBottom: 4,
+        marginBottom: sty.iGap,
+      }}
+    >
+      {title}
+    </h2>
+  );
+}
+
+/** 通用分区体（证书作品走图片网格，其余走条目） */
+function SectionItems({ section, sty, light = false }: { section: Section; sty: Sty; light?: boolean }) {
+  if (section.type === "certificates") return <CertificatesBlock section={section} />;
+  return (
+    <div style={{ display: "grid", gap: sty.iGap * 1.5 }}>
+      {section.items.filter((i) => i.visible ?? true).map((it) => (
+        <ItemBody key={it.id} item={it} sty={sty} light={light} sectionType={section.type} sectionId={section.id} />
+      ))}
+    </div>
+  );
+}
+
+/** 单栏分区流（body 区共用） */
+function SectionFlow({ resume, sty, light = false }: { resume: Resume; sty: Sty; light?: boolean }) {
+  const sections = resume.sections.filter((s) => s.visible ?? true);
+  return (
+    <div style={{ display: "grid", gap: sty.sGap }}>
+      {sections.map((s) => (
+        <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={sty} light={light} />}>
+          <SectionItems section={s} sty={sty} light={light} />
+        </SectionShell>
+      ))}
+    </div>
+  );
+}
+
+/** 彩色通栏页眉 + 下方单栏正文。curve=true 时页眉底边做弧形（椭圆径向渐变）。 */
+function BannerTemplate({ resume, sty, curve }: { resume: Resume; sty: Sty; curve: boolean }) {
+  const m = sty.l.pageMargin;
+  return (
+    <div className="flex h-full flex-col" style={{ fontFamily: sty.font }}>
+      <div style={{ position: "relative" }}>
+        <div
+          style={{
+            backgroundColor: sty.accent,
+            padding: `${m * 0.7}px ${m}px ${curve ? m * 1.1 : m * 0.7}px`,
+            borderRadius: curve ? "0 0 50% 50% / 0 0 26px 26px" : undefined,
+          }}
+        >
+          <BasicsBlock resume={resume} sty={sty} light />
+        </div>
+      </div>
+      <div style={{ padding: `${m * 0.6}px ${m}px ${m}px` }}>
+        <SectionFlow resume={resume} sty={sty} />
+      </div>
+    </div>
+  );
+}
+
+/** 深色页眉（跟随主题色 accentColor，可在「设计·强调色」调整）+ 单栏正文。 */
+function HeaderDarkTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
+  const m = sty.l.pageMargin;
+  return (
+    <div className="flex h-full flex-col" style={{ fontFamily: sty.font }}>
+      <div style={{ backgroundColor: sty.accent, padding: `${m * 0.7}px ${m}px` }}>
+        <BasicsBlock resume={resume} sty={sty} light />
+      </div>
+      <div style={{ padding: `${m * 0.6}px ${m}px ${m}px` }}>
+        <SectionFlow resume={resume} sty={sty} />
+      </div>
+    </div>
+  );
+}
+
+/** 侧边栏骨架：彩色侧栏（技能/教育/自评）+ 对侧主栏。side=left 彩栏在左。 */
+function SidebarSplitTemplate({ resume, sty, side }: { resume: Resume; sty: Sty; side: "left" | "right" }) {
+  const m = sty.l.pageMargin;
+  const sections = resume.sections.filter((s) => s.visible ?? true);
+  const sidebar = sections.filter((s) => SIDEBAR_TYPES.has(s.type));
+  const main = sections.filter((s) => !SIDEBAR_TYPES.has(s.type));
+  const bar = (
+    <aside
+      style={{
+        width: `${sty.l.sidebarWidthPct}%`,
+        backgroundColor: sty.accent,
+        color: "#fff",
+        padding: m * 0.7,
+      }}
+    >
+      <BasicsBlock resume={resume} sty={sty} light />
+      <div style={{ marginTop: sty.sGap, display: "grid", gap: sty.sGap }}>
+        {sidebar.map((s) => (
+          <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={sty} light />}>
+            <SectionItems section={s} sty={sty} light />
+          </SectionShell>
+        ))}
+      </div>
+    </aside>
+  );
+  const body = (
+    <main style={{ flex: 1, padding: `${m * 0.7}px ${m * 0.8}px` }}>
+      <div style={{ display: "grid", gap: sty.sGap }}>
+        {main.map((s) => (
+          <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={sty} />}>
+            <SectionItems section={s} sty={sty} />
+          </SectionShell>
+        ))}
+      </div>
+    </main>
+  );
+  return (
+    <div className="flex h-full" style={{ fontFamily: sty.font }}>
+      {side === "left" ? bar : body}
+      {side === "left" ? body : bar}
+    </div>
+  );
+}
+
+/** 时间线条目：左侧圆点+竖线，右侧条目内容。 */
+function TimelineItem({
+  item,
+  sty,
+  sectionType,
+  sectionId,
+}: {
+  item: ContentItem;
+  sty: Sty;
+  sectionType: Section["type"];
+  sectionId: string;
+}) {
+  return (
+    <div style={{ display: "flex", gap: 10 }}>
+      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 4 }}>
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 9999,
+            backgroundColor: sty.accent,
+            flexShrink: 0,
+          }}
+        />
+        <span style={{ width: 1.5, flex: 1, backgroundColor: `${sty.accent}44`, marginTop: 2 }} />
+      </div>
+      <div style={{ minWidth: 0, flex: 1, paddingBottom: sty.iGap }}>
+        <ItemBody item={item} sty={sty} sectionType={sectionType} sectionId={sectionId} />
+      </div>
+    </div>
+  );
+}
+
+/** 时间线：单栏，分区条目左侧圆点时间线。 */
+function TimelineTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
+  const sections = resume.sections.filter((s) => s.visible ?? true);
+  return (
+    <div style={{ padding: sty.l.pageMargin, fontFamily: sty.font }}>
+      <div style={{ marginBottom: sty.sGap, borderBottom: `2px solid ${sty.accent}`, paddingBottom: sty.iGap }}>
+        <BasicsBlock resume={resume} sty={sty} />
+      </div>
+      <div style={{ display: "grid", gap: sty.sGap }}>
+        {sections.map((s) => (
+          <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={sty} />}>
+            {s.type === "certificates" ? (
+              <CertificatesBlock section={s} />
+            ) : (
+              <div>
+                {s.items.filter((i) => i.visible ?? true).map((it) => (
+                  <TimelineItem key={it.id} item={it} sty={sty} sectionType={s.type} sectionId={s.id} />
+                ))}
+              </div>
+            )}
+          </SectionShell>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 紧凑商务：小页边距 + 紧凑行距单栏。 */
+function CompactTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
+  const compact: Sty = { ...sty, sGap: Math.round(sty.sGap * 0.6), iGap: Math.round(sty.iGap * 0.6) };
+  const m = Math.round(sty.l.pageMargin * 0.6);
+  const sections = resume.sections.filter((s) => s.visible ?? true);
+  return (
+    <div style={{ padding: m, fontFamily: sty.font }}>
+      <div style={{ marginBottom: compact.sGap, borderBottom: `2px solid ${sty.accent}`, paddingBottom: compact.iGap }}>
+        <BasicsBlock resume={resume} sty={compact} />
+      </div>
+      <div style={{ display: "grid", gap: compact.sGap }}>
+        {sections.map((s) => (
+          <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={compact} />}>
+            <SectionItems section={s} sty={compact} />
+          </SectionShell>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 卡片分区：每个分区浅底圆角卡片。 */
+function CardTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
+  const m = sty.l.pageMargin;
+  const sections = resume.sections.filter((s) => s.visible ?? true);
+  return (
+    <div style={{ padding: m, fontFamily: sty.font }}>
+      <div
+        style={{
+          marginBottom: sty.sGap,
+          backgroundColor: `${sty.accent}12`,
+          border: `1px solid ${sty.accent}22`,
+          borderRadius: 12,
+          padding: m * 0.5,
+        }}
+      >
+        <BasicsBlock resume={resume} sty={sty} />
+      </div>
+      <div style={{ display: "grid", gap: sty.sGap }}>
+        {sections.map((s) => (
+          <div
+            key={s.id}
+            style={{
+              backgroundColor: "var(--card)",
+              border: "1px solid var(--border)",
+              borderRadius: 12,
+              padding: m * 0.5,
+            }}
+          >
+            <SectionShell section={s} title={<BandTitle title={s.title} sty={sty} />}>
+              <SectionItems section={s} sty={sty} />
+            </SectionShell>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 自动一页纸：内容超高时整体缩放（宽度反向补偿，缩放后仍铺满页宽）。
+ * I4：无论 enabled 与否都保留可测容器（ResizeObserver 测 scrollHeight），
+ * 通过 onMeasure 上抛原始内容高度与当前缩放 k，供 PreviewPane 做超页提示。
+ */
+function AutoOnePage({
+  enabled,
+  children,
+  onMeasure,
+}: {
+  enabled: boolean;
+  children: React.ReactNode;
+  onMeasure?: (contentHeight: number, scaleK: number) => void;
+}) {
   const innerRef = useRef<HTMLDivElement>(null);
   const [k, setK] = useState(1);
 
   useLayoutEffect(() => {
-    if (!enabled) {
-      setK(1);
-      return;
-    }
     const measure = () => {
       const el = innerRef.current;
       if (!el) return;
       const h = el.scrollHeight;
-      const next = h > A4_HEIGHT_PX ? Math.max(0.6, A4_HEIGHT_PX / h) : 1;
-      setK((prev) => (Math.abs(prev - next) > 0.01 ? next : prev));
+      if (enabled) {
+        const next = h > A4_HEIGHT_PX ? Math.max(0.6, A4_HEIGHT_PX / h) : 1;
+        setK((prev) => (Math.abs(prev - next) > 0.01 ? next : prev));
+        onMeasure?.(h, next);
+      } else {
+        onMeasure?.(h, 1);
+      }
     };
     measure();
     const ro = new ResizeObserver(measure);
     if (innerRef.current) ro.observe(innerRef.current);
     return () => ro.disconnect();
-  }, [enabled, children]);
+  }, [enabled, children, onMeasure]);
 
-  if (!enabled) return <>{children}</>;
+  // 无测量需求且未开启时保持旧行为（不额外包层）
+  if (!enabled && !onMeasure) return <>{children}</>;
+  if (!enabled) return <div ref={innerRef}>{children}</div>;
   return (
     <div style={{ width: A4_WIDTH_PX, height: A4_HEIGHT_PX, overflow: "hidden" }}>
       <div style={{ transform: `scale(${k})`, transformOrigin: "top left", width: A4_WIDTH_PX / k }}>
@@ -529,7 +905,26 @@ function AutoOnePage({ enabled, children }: { enabled: boolean; children: React.
   );
 }
 
-export function ResumePreview({ resume }: { resume: Resume }) {
+export function ResumePreview({
+  resume,
+  interactive = false,
+  activeSectionId,
+  activeItemId,
+  onLocate,
+  onMeasure,
+}: {
+  resume: Resume;
+  /** I3：仅编辑器 PreviewPane 传 true，启用点击定位与聚焦描边 */
+  interactive?: boolean;
+  /** 编辑区当前聚焦/联动的分区 id（淡色描边） */
+  activeSectionId?: string;
+  /** 编辑区当前聚焦/联动的条目 id（淡色描边） */
+  activeItemId?: string;
+  /** interactive 下点击预览区块的回调：(sectionId, itemId?) */
+  onLocate?: (sectionId?: string, itemId?: string) => void;
+  /** I4：内容高度测量回调（原始内容高度 px 与自动一页纸缩放 k） */
+  onMeasure?: (contentHeight: number, scaleK: number) => void;
+}) {
   const sty = useSty(resume);
   let body: React.ReactNode;
   switch (resume.meta.templateId) {
@@ -542,8 +937,38 @@ export function ResumePreview({ resume }: { resume: Resume }) {
     case "elegant":
       body = <ElegantTemplate resume={resume} sty={sty} />;
       break;
+    case "banner-curve":
+      body = <BannerTemplate resume={resume} sty={sty} curve />;
+      break;
+    case "banner-flat":
+      body = <BannerTemplate resume={resume} sty={sty} curve={false} />;
+      break;
+    case "header-dark":
+      body = <HeaderDarkTemplate resume={resume} sty={sty} />;
+      break;
+    case "sidebar-left":
+      body = <SidebarSplitTemplate resume={resume} sty={sty} side="left" />;
+      break;
+    case "sidebar-right":
+      body = <SidebarSplitTemplate resume={resume} sty={sty} side="right" />;
+      break;
+    case "timeline":
+      body = <TimelineTemplate resume={resume} sty={sty} />;
+      break;
+    case "compact":
+      body = <CompactTemplate resume={resume} sty={sty} />;
+      break;
+    case "card":
+      body = <CardTemplate resume={resume} sty={sty} />;
+      break;
     default:
       body = <ClassicTemplate resume={resume} sty={sty} />;
   }
-  return <AutoOnePage enabled={resume.meta.layout.autoOnePage}>{body}</AutoOnePage>;
+  return (
+    <PreviewCtx.Provider value={{ interactive, activeSectionId, activeItemId, onLocate }}>
+      <AutoOnePage enabled={resume.meta.layout.autoOnePage} onMeasure={onMeasure}>
+        {body}
+      </AutoOnePage>
+    </PreviewCtx.Provider>
+  );
 }

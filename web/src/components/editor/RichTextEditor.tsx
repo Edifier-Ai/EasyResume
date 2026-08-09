@@ -29,6 +29,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import { registerTiptapEditor } from "./tiptapRegistry";
 import { cn } from "@/lib/utils";
 
 interface RichTextEditorProps {
@@ -303,7 +304,9 @@ export function RichTextEditor({
 }: RichTextEditorProps) {
   // Keep the latest onChange without re-creating the editor.
   const onChangeRef = useRef(onChange);
-  onChangeRef.current = onChange;
+  useEffect(() => {
+    onChangeRef.current = onChange; // refs 只在渲染外写入（react-hooks/refs）
+  });
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -337,6 +340,13 @@ export function RichTextEditor({
       editor.commands.setContent(content || "", { emitUpdate: false });
     }
   }, [content, editor]);
+
+  // Q3：注册实例，供全局撤销快捷键判断「焦点在此富文本且实例有历史时让行，
+  // 实例无历史时回落 store.undo/redo」（见 EditorShell + tiptapRegistry）
+  useEffect(() => {
+    if (!editor) return;
+    return registerTiptapEditor(editor);
+  }, [editor]);
 
   if (!editor) return null;
 
