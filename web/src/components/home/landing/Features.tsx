@@ -58,7 +58,7 @@ function CheckupGraphic() {
       <div className="mt-4 flex items-center gap-5">
         <ScoreRing score={DEMO_TOTAL} />
         <p className="text-xs leading-relaxed text-muted-foreground">
-          停笔 800ms 即出分，
+          停笔即出分，
           <br />
           问题可一键定位到段落。
         </p>
@@ -184,7 +184,7 @@ export function Features() {
           </h2>
           <p className="mt-3 text-muted-foreground">
             我们不做「AI 帮你美化简历」，我们做「AI
-            帮你挨打」——在投递之前，让你看清简历在真实筛选里的样子。
+            帮你挑刺」——在投递之前，让你看清简历在真实筛选里的样子。
           </p>
         </FadeIn>
 
@@ -246,12 +246,12 @@ export function Features() {
             {[
               {
                 icon: <Lock className="size-4" />,
-                title: "数据不出浏览器",
+                title: "只存在你的设备里",
                 desc: "简历存在你设备的 IndexedDB 里，除非你主动导出或分享，永不离开。",
               },
               {
                 icon: <ServerOff className="size-4" />,
-                title: "AI 是临时工",
+                title: "AI 用完即走",
                 desc: "每次 AI 评估只发送必要片段，无状态调用，服务器不保存任何内容。",
               },
               {
@@ -271,7 +271,7 @@ export function Features() {
           </div>
           <FadeIn delay={0.1} className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <HardDrive className="size-3.5" /> 服务端不留简历（分享快照 30 天过期）
+              <HardDrive className="size-3.5" /> 服务端不留简历（分享快照 30 天删除）
             </span>
             <span className="inline-flex items-center gap-1.5">
               <FileDown className="size-3.5" /> PDF / JSON / Markdown 导出

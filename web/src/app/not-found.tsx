@@ -15,8 +15,7 @@ export default function NotFound() {
       </p>
       <h1 className="mt-3 text-xl font-bold">这一页没通过首筛</h1>
       <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-        你要找的页面不存在，或者链接敲错了门。来都来了——不如花 6
-        秒，现场给你的简历做个体检？
+        你要找的页面不存在，或者链接敲错了门。来都来了——不如现场给你的简历做个体检？
       </p>
       <div className="mt-6 flex items-center gap-2">
         <Button asChild>

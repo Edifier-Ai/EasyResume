@@ -189,7 +189,7 @@ export function Hero({ children }: { children?: React.ReactNode }) {
             <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <FileText className="size-4" />
             </span>
-            <span className="font-semibold">Easy Resume · 简单简历</span>
+            <span className="font-semibold">Easy Resume · 简历陪练</span>
           </Link>
           <nav className="flex items-center gap-1">
             <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
@@ -205,7 +205,7 @@ export function Hero({ children }: { children?: React.ReactNode }) {
             </Button>
             <ThemeToggle />
             <Button size="sm" asChild className="ml-1">
-              <Link href="/dashboard">开始使用</Link>
+              <Link href="/dashboard">免费开始使用</Link>
             </Button>
           </nav>
         </div>
@@ -227,7 +227,7 @@ export function Hero({ children }: { children?: React.ReactNode }) {
             </h1>
             <p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground sm:text-lg">
               但过筛，需要真话。先给简历做个体检，再让 5 位「大厂
-              HR」六秒首筛，帮你在投递前挨一顿打。
+              HR」六秒首筛，帮你在投递前先挨顿批。
             </p>
           </FadeIn>
           <FadeIn delay={0.12}>
@@ -242,7 +242,7 @@ export function Hero({ children }: { children?: React.ReactNode }) {
               </Button>
             </div>
             <p className="mt-4 text-xs text-muted-foreground">
-              无需注册 · 简历数据只存浏览器本地，分享快照（脱敏）30 天自动过期
+              无需注册 · 简历数据只存浏览器本地，分享快照（脱敏）30 天自动删除
             </p>
           </FadeIn>
         </div>

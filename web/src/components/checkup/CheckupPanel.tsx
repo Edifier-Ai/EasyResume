@@ -549,7 +549,7 @@ export function CheckupPanel() {
       <Dialog open={gateOpen} onOpenChange={setGateOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>先修几处，再去挨打？</DialogTitle>
+            <DialogTitle>先修几处，再去首筛？</DialogTitle>
             <DialogDescription>
               建议先修复
               {gateIssues.length > 0 ? ` ${gateIssues.length} 处问题` : "以下问题"}

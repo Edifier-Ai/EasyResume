@@ -65,7 +65,7 @@ function ExpiredShare() {
           ))}
         </div>
         <p className="mt-4 text-sm text-slate-300">
-          5 位大厂 HR 已就位，就等一份新简历来挨打了。
+          5 位大厂 HR 已就位，就等你的简历来试试。
         </p>
 
         <Link

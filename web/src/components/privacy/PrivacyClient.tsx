@@ -49,7 +49,7 @@ const PROMISES = [
   },
   {
     icon: Bot,
-    title: "AI 是无状态临时工",
+    title: "AI 用完即走，不留痕",
     body: "每次 AI 评估只发送必要片段，Easy Resume 的服务器不保存任何内容。首筛需要简历全文，属例外，如下如实说明。",
   },
   {

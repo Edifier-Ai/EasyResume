@@ -431,7 +431,7 @@ export function HomeClient() {
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <FileText className="size-4" />
             </div>
-            <span className="font-semibold">Easy Resume · 简单简历</span>
+            <span className="font-semibold">Easy Resume · 简历陪练</span>
           </div>
           <nav className="flex items-center gap-1">
             <Button variant="ghost" size="sm" asChild>
@@ -454,7 +454,7 @@ export function HomeClient() {
         <FadeIn className="mb-10 text-center">
           <h1 className="text-3xl font-bold tracking-tight">写简历，本该这么简单</h1>
           <p className="mt-2 text-muted-foreground">
-            但过筛，需要真话。先体检，再让 5 位「大厂 HR」帮你挨打。
+            但过筛，需要真话。先体检，再让 5 位「大厂 HR」帮你挑刺。
           </p>
           <div className="mt-6 flex items-center justify-center gap-3">
             <Button size="lg" onClick={() => setCreateOpen(true)}>

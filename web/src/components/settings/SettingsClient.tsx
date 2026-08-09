@@ -523,7 +523,7 @@ export function SettingsClient() {
             <CardTitle className="flex items-center gap-2 text-base">
               <Gauge className="size-4 text-warning" /> 点评犀利度
             </CardTitle>
-            <CardDescription>毒舌有边界：攻击简历，不攻击你。</CardDescription>
+            <CardDescription>毒舌有边界：点评只针对简历，不针对你。</CardDescription>
           </CardHeader>
           <CardContent>
             <Select
