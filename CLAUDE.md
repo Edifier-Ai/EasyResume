@@ -16,7 +16,7 @@ Next.js 16（App Router / Turbopack）· Tiptap v3 · Zustand + idb-keyval（Ind
 
 ## 目录与约定
 
-- `web/src/app`：路由（`/` 首页、`/editor/[id]`、`/r/[code]` 分享页、`/privacy`、`/settings`、`/api/*`）。
+- `web/src/app`：路由（`/` 首页、`/dashboard` 简历列表、`/editor/[id]`、`/r/[code]` 分享页、`/privacy`、`/settings`、`/api/*`）。
 - `web/src/components`：`editor/`、`preview/`、`checkup/`、`screening/`、`home/`、`settings/`、`privacy/`、`ui/`(shadcn)。
 - `web/src/lib`：`types/schema/store/db`（数据与持久层）、`checkup/`（本地规则引擎，权重外置 `config.json`）、`llm/`（代理+BYOK+演示兜底）、`agents/`（5 人格 JSON）、`share.ts`、`privacy.ts`。
 - **数据只存浏览器 IndexedDB**；服务端零持久化（分享快照除外，30 天 TTL）。
