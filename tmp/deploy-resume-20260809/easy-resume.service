@@ -1,0 +1,25 @@
+[Unit]
+Description=Easy Resume Next.js application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=easy-resume
+Group=easy-resume
+WorkingDirectory=/opt/easy-resume/current
+Environment=NODE_ENV=production
+Environment=PORT=3010
+Environment=HOSTNAME=127.0.0.1
+ExecStart=/opt/easy-resume/runtime/bin/node /opt/easy-resume/current/server.js
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/easy-resume
+
+[Install]
+WantedBy=multi-user.target
