@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, CheckCircle2, FileText, ShieldCheck, Timer } from "lucide-react";
+import { ArrowRight, CheckCircle2, ShieldCheck, Timer } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Brand } from "@/components/shared/Brand";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { AgentAvatarGroup, FadeIn } from "@/components/shared/Animated";
+import { FlipWord } from "./FlipWord";
 
 /**
  * Hero 产品截图：手绘的「现代双栏」简历 mock（原创 JSX，无外部图片）。
@@ -185,12 +187,7 @@ export function Hero({ children }: { children?: React.ReactNode }) {
       {/* 顶栏 */}
       <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
-          <Link href="/" className="flex items-center gap-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <FileText className="size-4" />
-            </span>
-            <span className="font-semibold">Easy Resume · 简历陪练</span>
-          </Link>
+          <Brand />
           <nav className="flex items-center gap-1">
             <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
               <Link href="#features">产品特性</Link>
@@ -205,7 +202,7 @@ export function Hero({ children }: { children?: React.ReactNode }) {
             </Button>
             <ThemeToggle />
             <Button size="sm" asChild className="ml-1">
-              <Link href="/dashboard">免费开始使用</Link>
+              <Link href="/dashboard">免费制作简历</Link>
             </Button>
           </nav>
         </div>
@@ -223,26 +220,26 @@ export function Hero({ children }: { children?: React.ReactNode }) {
           </FadeIn>
           <FadeIn delay={0.06}>
             <h1 className="mx-auto mt-5 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
-              写简历，本该这么简单
+              写简历，本该
+              <FlipWord words={["简单", "免费", "高效", "轻松"]} />
             </h1>
             <p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground sm:text-lg">
-              但过筛，需要真话。先给简历做个体检，再让 5 位「大厂
-              HR」六秒首筛，帮你在投递前先挨顿批。
+              简历导入 · 模板应用 · AI 体检 · 大厂 HR 初筛，一网打尽
             </p>
           </FadeIn>
           <FadeIn delay={0.12}>
             <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
               <Button size="lg" asChild className="h-11 px-6 text-base">
                 <Link href="/dashboard">
-                  免费开始使用 <ArrowRight className="size-4" />
+                  免费制作简历 <ArrowRight className="size-4" />
                 </Link>
               </Button>
               <Button size="lg" variant="outline" asChild className="h-11 px-6 text-base">
-                <Link href="#features">看看它怎么帮你</Link>
+                <Link href="#features">查看介绍</Link>
               </Button>
             </div>
             <p className="mt-4 text-xs text-muted-foreground">
-              无需注册 · 简历数据只存浏览器本地，分享快照（脱敏）30 天自动删除
+              无需注册，免费制作，免费导出，数十种精美大气模板
             </p>
           </FadeIn>
         </div>

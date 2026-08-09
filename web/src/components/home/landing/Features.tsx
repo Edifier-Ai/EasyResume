@@ -183,8 +183,8 @@ export function Features() {
             为什么用 Easy Resume 写简历？
           </h2>
           <p className="mt-3 text-muted-foreground">
-            我们不做「AI 帮你美化简历」，我们做「AI
-            帮你挑刺」——在投递之前，让你看清简历在真实筛选里的样子。
+            不只免费：语法检查、AI 润色一应俱全。我们更与大厂 HR /
+            猎头共创筛选 Agent，助你在投递前看清简历的真实表现，赢在起跑线。
           </p>
         </FadeIn>
 

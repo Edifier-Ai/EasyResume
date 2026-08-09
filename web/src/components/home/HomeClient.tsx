@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
+import { Brand } from "@/components/shared/Brand";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import {
   DropdownMenu,
@@ -427,12 +428,7 @@ export function HomeClient() {
       {/* 顶栏 */}
       <header className="border-b border-border">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <FileText className="size-4" />
-            </div>
-            <span className="font-semibold">Easy Resume · 简历陪练</span>
-          </div>
+          <Brand />
           <nav className="flex items-center gap-1">
             <Button variant="ghost" size="sm" asChild>
               <Link href="/privacy">

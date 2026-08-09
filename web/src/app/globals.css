@@ -284,3 +284,29 @@
     animation: none;
   }
 }
+
+/* ---- Hero 翻页词（compositor 驱动） ----
+   「写简历，本该简单」中"简单"二字悬浮时循环翻页换词（免费/高效/轻松）。
+   rotateX 翻页 + opacity，仅 transform/opacity，compositor 线程合成。 */
+@keyframes flip-word-in {
+  from { opacity: 0; transform: rotateX(90deg); }
+  to   { opacity: 1; transform: rotateX(0deg); }
+}
+@keyframes flip-word-out {
+  from { opacity: 1; transform: rotateX(0deg); }
+  to   { opacity: 0; transform: rotateX(-90deg); }
+}
+.animate-flip-word-in {
+  animation: flip-word-in 0.38s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+.animate-flip-word-out {
+  animation: flip-word-out 0.3s ease-in both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-flip-word-in,
+  .animate-flip-word-out {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+  }
+}

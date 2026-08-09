@@ -38,7 +38,7 @@ export function SiteFooter() {
   return (
     <footer className="border-t border-border">
       <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 px-4 py-8 text-center">
-        <p className="text-sm font-semibold">Easy Resume · 简历陪练</p>
+        <p className="text-sm font-semibold">Easy Resume · AI简历大师</p>
         <nav className="flex items-center gap-4 text-xs text-muted-foreground">
           <Link href="/dashboard" className="hover:text-foreground">我的简历</Link>
           <Link href="/privacy" className="hover:text-foreground">隐私说明</Link>

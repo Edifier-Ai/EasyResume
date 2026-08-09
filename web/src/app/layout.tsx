@@ -16,14 +16,14 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: {
-    default: "Easy Resume · 简历陪练",
+    default: "Easy Resume · AI简历大师",
     template: "%s · Easy Resume",
   },
   description:
     "隐私优先（Local First）的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挑刺。写简历，本该这么简单——但过筛，需要真话。",
   keywords: ["简历", "简历编辑器", "AI 简历", "简历体检", "HR 首筛", "Easy Resume"],
   openGraph: {
-    title: "Easy Resume · 简历陪练",
+    title: "Easy Resume · AI简历大师",
     description:
       "隐私优先的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挑刺。",
     type: "website",
