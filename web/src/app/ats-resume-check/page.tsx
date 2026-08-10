@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { ScanLine, XCircle, CheckCircle2, FileText } from "lucide-react";
 import { seoPage } from "@/lib/seo";
 import {
@@ -6,6 +7,7 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -60,7 +62,14 @@ export default function AtsResumeCheckPage() {
         <Byline
           updated="2026-08-09"
           method="失败案例来自 12 套模板的文本提取实测，方法见 /methodology/resume-checkup"
+          article={{ title: "ATS 简历检查：让机器先读懂，才轮到人", path: "/ats-resume-check" }}
         />
+
+        <Tldr>
+          ATS 会先剥掉排版只提纯文本，再按模块名归位——所以「单栏线性结构 + 标准模块名 +
+          文字层可选中 + 关键信息不放图片/页眉」是简历被机器读懂的底线。网申用单栏，
+          双栏只用于人对人发送。
+        </Tldr>
 
         <section className="space-y-4">
           <SectionTitle>ATS 是怎么「读」简历的</SectionTitle>
@@ -138,7 +147,7 @@ export default function AtsResumeCheckPage() {
             网申走 ATS：优先「经典单栏 / 极简 / 紧凑商务」这类单栏模板（低风险）。
             人对人传递（发 HR 微信、现场面试）：可以用双栏/侧边栏换设计感。
             每套模板的实测 ATS 风险，见
-            <a href="/resume-templates" className="text-primary hover:underline"> 模板总览</a>。
+            <Link href="/resume-templates" className="text-primary hover:underline"> 模板总览</Link>。
           </p>
         </section>
 

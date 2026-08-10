@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { PencilLine, ShieldCheck, Eye } from "lucide-react";
 import { TopBar } from "./TopBar";
+import { EditorOnboarding } from "./EditorOnboarding";
 import { EditorSidePanel } from "./EditorSidePanel";
 import { SelectedModulePane } from "./SelectedModulePane";
 import { SectionList } from "./SectionList";
@@ -90,8 +91,11 @@ export function EditorShell() {
   if (!resume) return null;
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className="relative flex h-screen flex-col overflow-hidden">
       <TopBar />
+
+      {/* 新建空白简历的冷启动三选一（示例/空白/导入），非空白简历不渲染 */}
+      <EditorOnboarding />
 
       {/* 移动端页签（I6-③：补 tablist/tab ARIA） */}
       <div role="tablist" aria-label="编辑器视图切换" className="flex border-b border-border md:hidden">
@@ -186,7 +190,7 @@ export function EditorShell() {
         {/* 右栏：体检折叠条 + 整列预览（弹性占满剩余宽度） */}
         <div
           className={cn(
-            "min-w-0 flex-1 flex-col overflow-y-auto border-l border-border bg-muted/10 p-4",
+            "preview-stage min-w-0 flex-1 flex-col overflow-y-auto border-l border-border p-4",
             mobileView === "edit" ? "hidden md:flex" : "flex md:flex"
           )}
         >

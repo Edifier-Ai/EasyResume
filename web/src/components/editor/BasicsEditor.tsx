@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- Local data-URL photos need exact print dimensions. */
+
 import { useRef, useState } from "react";
 import {
   DndContext,
@@ -26,6 +28,8 @@ import {
   Plus,
   Settings2,
   Trash2,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -35,6 +39,8 @@ import { Switch } from "@/components/ui/switch";
 import { useEditor } from "@/lib/store";
 import { fileToPhotoDataUrl } from "@/lib/photo";
 import { webFontStack } from "@/lib/layout";
+import { validateEmail, validatePhone } from "@/lib/validate";
+import { useCoarsePointer } from "@/lib/use-media";
 import { IconSelector } from "./IconSelector";
 import { PhotoConfigDialog } from "./PhotoConfigDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -108,7 +114,26 @@ function LayoutPicker({ value, onChange }: { value: Basics["layout"]; onChange: 
   );
 }
 
-function BasicFieldRow({ field, basics }: { field: { key: BasicFieldKey; visible: boolean; icon: string }; basics: Basics }) {
+/** email/phone 字段 onBlur 即时校验，返回错误文案或 null */
+function basicFieldError(key: BasicFieldKey, value: string): string | null {
+  if (key === "email") return validateEmail(value);
+  if (key === "phone") return validatePhone(value);
+  return null;
+}
+
+function BasicFieldRow({
+  field,
+  basics,
+  index,
+  count,
+  onMove,
+}: {
+  field: { key: BasicFieldKey; visible: boolean; icon: string };
+  basics: Basics;
+  index: number;
+  count: number;
+  onMove: (from: number, to: number) => void;
+}) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({
     id: `field:${field.key}`,
     disabled: FIXED_KEYS.has(field.key),
@@ -116,8 +141,11 @@ function BasicFieldRow({ field, basics }: { field: { key: BasicFieldKey; visible
   const updateBasics = useEditor((s) => s.updateBasics);
   const updateFieldMeta = useEditor((s) => s.updateFieldMeta);
   const removeBasicField = useEditor((s) => s.removeBasicField);
+  const coarse = useCoarsePointer();
   const fixed = FIXED_KEYS.has(field.key);
   const value = basics[field.key] ?? "";
+  const [error, setError] = useState<string | null>(null);
+  const showError = error && (field.key === "email" || field.key === "phone");
 
   return (
     <div
@@ -125,16 +153,42 @@ function BasicFieldRow({ field, basics }: { field: { key: BasicFieldKey; visible
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn("flex items-start gap-1", !field.visible && "opacity-50")}
     >
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        disabled={fixed}
-        className="mt-2 cursor-grab rounded p-0.5 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing disabled:invisible"
-        aria-label="拖动排序"
-      >
-        <GripVertical className="size-3.5" />
-      </button>
+      {coarse && !fixed ? (
+        /* 移动/触屏：拖拽降级为上移/下移按钮 */
+        <div className="mt-1 flex flex-col">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="上移字段"
+            title="上移"
+            disabled={index === 0}
+            onClick={() => onMove(index, index - 1)}
+          >
+            <ArrowUp className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="下移字段"
+            title="下移"
+            disabled={index === count - 1}
+            onClick={() => onMove(index, index + 1)}
+          >
+            <ArrowDown className="size-3.5" />
+          </Button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          disabled={fixed}
+          className="mt-2 cursor-grab rounded p-0.5 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing disabled:invisible"
+          aria-label="拖动排序"
+        >
+          <GripVertical className="size-3.5" />
+        </button>
+      )}
       {!fixed && (
         <div className="mt-1">
           <IconSelector value={field.icon} onChange={(icon) => updateFieldMeta(field.key, { icon })} />
@@ -151,15 +205,27 @@ function BasicFieldRow({ field, basics }: { field: { key: BasicFieldKey; visible
             className="resize-none text-sm"
           />
         ) : (
-          <Input
-            type={field.key === "birthDate" ? "month" : "text"}
-            value={value}
-            onChange={(e) => updateBasics({ [field.key]: e.target.value } as Partial<Basics>)}
-            placeholder={
-              field.key === "birthDate" ? "yyyy-mm" : field.key === "status" ? "例：在职 · 看机会" : `请输入${FIELD_LABELS[field.key]}`
-            }
-            className="h-8 text-sm"
-          />
+          <>
+            <Input
+              type={field.key === "birthDate" ? "month" : "text"}
+              value={value}
+              onChange={(e) => {
+                updateBasics({ [field.key]: e.target.value } as Partial<Basics>);
+                if (error) setError(null);
+              }}
+              onBlur={() => setError(basicFieldError(field.key, value))}
+              aria-invalid={!!showError}
+              placeholder={
+                field.key === "birthDate" ? "yyyy-mm" : field.key === "status" ? "例：在职 · 看机会" : `请输入${FIELD_LABELS[field.key]}`
+              }
+              className={cn("h-8 text-sm", showError && "border-destructive focus-visible:ring-destructive/40")}
+            />
+            {showError && (
+              <p role="alert" className="text-xs text-destructive">
+                {error}
+              </p>
+            )}
+          </>
         )}
       </div>
       <Button
@@ -187,11 +253,22 @@ function BasicFieldRow({ field, basics }: { field: { key: BasicFieldKey; visible
   );
 }
 
-function CustomFieldRow({ id }: { id: string }) {
+function CustomFieldRow({
+  id,
+  index,
+  count,
+  onMove,
+}: {
+  id: string;
+  index: number;
+  count: number;
+  onMove: (from: number, to: number) => void;
+}) {
   const field = useEditor((s) => s.resume?.basics.customFields.find((c) => c.id === id));
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id: `custom:${id}` });
   const updateCustomField = useEditor((s) => s.updateCustomField);
   const removeCustomField = useEditor((s) => s.removeCustomField);
+  const coarse = useCoarsePointer();
   if (!field) return null;
 
   return (
@@ -200,15 +277,41 @@ function CustomFieldRow({ id }: { id: string }) {
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn("flex items-center gap-1", !field.visible && "opacity-50")}
     >
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        className="cursor-grab rounded p-0.5 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
-        aria-label="拖动排序"
-      >
-        <GripVertical className="size-3.5" />
-      </button>
+      {coarse ? (
+        /* 移动/触屏：拖拽降级为上移/下移按钮 */
+        <div className="flex flex-col">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="上移字段"
+            title="上移"
+            disabled={index === 0}
+            onClick={() => onMove(index, index - 1)}
+          >
+            <ArrowUp className="size-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label="下移字段"
+            title="下移"
+            disabled={index === count - 1}
+            onClick={() => onMove(index, index + 1)}
+          >
+            <ArrowDown className="size-3.5" />
+          </Button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          className="cursor-grab rounded p-0.5 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
+          aria-label="拖动排序"
+        >
+          <GripVertical className="size-3.5" />
+        </button>
+      )}
       <IconSelector value={field.icon} onChange={(icon) => updateCustomField(id, { icon })} />
       <Input
         value={field.label}
@@ -282,15 +385,21 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
       const from = basics.fieldOrder.findIndex((f) => `field:${f.key}` === activeId);
       const to = basics.fieldOrder.findIndex((f) => `field:${f.key}` === overId);
       if (from < 0 || to < 0) return;
-      const next = basics.fieldOrder.slice();
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
-      setFieldOrder(next);
+      moveBasicField(from, to);
     } else if (activeId.startsWith("custom:") && overId.startsWith("custom:")) {
       const from = basics.customFields.findIndex((c) => `custom:${c.id}` === activeId);
       const to = basics.customFields.findIndex((c) => `custom:${c.id}` === overId);
       if (from >= 0 && to >= 0) reorderCustomFields(from, to);
     }
+  };
+
+  /** 基础字段移动（拖拽 onDragEnd 与移动端上移/下移共用） */
+  const moveBasicField = (from: number, to: number) => {
+    if (to < 0 || to >= basics.fieldOrder.length || from === to) return;
+    const next = basics.fieldOrder.slice();
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    setFieldOrder(next);
   };
 
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -364,8 +473,15 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
             strategy={verticalListSortingStrategy}
           >
             <div className="space-y-2">
-              {basics.fieldOrder.map((f) => (
-                <BasicFieldRow key={f.key} field={f} basics={basics} />
+              {basics.fieldOrder.map((f, idx) => (
+                <BasicFieldRow
+                  key={f.key}
+                  field={f}
+                  basics={basics}
+                  index={idx}
+                  count={basics.fieldOrder.length}
+                  onMove={moveBasicField}
+                />
               ))}
             </div>
           </SortableContext>
@@ -379,8 +495,14 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
             strategy={verticalListSortingStrategy}
           >
             <div className="space-y-2">
-              {basics.customFields.map((c) => (
-                <CustomFieldRow key={c.id} id={c.id} />
+              {basics.customFields.map((c, idx) => (
+                <CustomFieldRow
+                  key={c.id}
+                  id={c.id}
+                  index={idx}
+                  count={basics.customFields.length}
+                  onMove={reorderCustomFields}
+                />
               ))}
             </div>
           </SortableContext>

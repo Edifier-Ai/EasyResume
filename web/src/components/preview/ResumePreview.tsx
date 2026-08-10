@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- Resume assets are local data URLs rendered at print-accurate dimensions. */
+
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { Basics, ContentItem, LayoutSettings, Resume, Section } from "@/lib/types";
 import { itemGap, sectionGap, webFontStack, A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";

@@ -351,6 +351,9 @@ export type CheckupDimensionId =
   | "timeline"
   | "length";
 
+/** 可 AI 改写的文本问题类型（引擎命中时标记，UI 据此挂「AI 改写」按钮） */
+export type RewriteKind = "buzz" | "vague" | "weakVerb" | "adjective";
+
 export interface CheckupIssue {
   id: string;
   dimension: CheckupDimensionId;
@@ -362,6 +365,8 @@ export interface CheckupIssue {
   targetItemId?: string;
   /** 命中的原文片段（用于高亮） */
   highlight?: string;
+  /** 可 AI 改写标记：仅正文文本类问题（黑话/空泛成就/弱动词/形容词） */
+  rewriteKind?: RewriteKind;
   /**
    * 该问题对总分的扣分归因（I7-2 扣分透明化，UI 显示「-N 分」）。
    * 维度级封顶场景（如 Math.min(30, …)）填单 hit 的贡献值即可。

@@ -9,6 +9,12 @@ import { useEffect, useState } from "react";
 
 export type ContributionWeeks = number[][]; // weeks × days(0-6) 的贡献数
 
+interface ContributionResult {
+  key: string;
+  weeks: ContributionWeeks | null;
+  failed: boolean;
+}
+
 const QUERY = `query($username: String!, $from: DateTime!) {
   user(login: $username) {
     contributionsCollection(from: $from) {
@@ -61,33 +67,38 @@ export function GithubContribution({
   username: string;
   accent?: string;
 }) {
-  const [weeks, setWeeks] = useState<ContributionWeeks | null>(null);
-  const [failed, setFailed] = useState(false);
+  const requestKey = `${token}\u0000${username}`;
+  const [result, setResult] = useState<ContributionResult>({
+    key: requestKey,
+    weeks: null,
+    failed: false,
+  });
 
   useEffect(() => {
     let alive = true;
-    setWeeks(null);
-    setFailed(false);
     fetchGithubContributions(token, username)
       .then((w) => {
         if (!alive) return;
-        if (w) setWeeks(w);
-        else setFailed(true);
+        setResult({ key: requestKey, weeks: w, failed: !w });
       })
-      .catch(() => alive && setFailed(true));
+      .catch(() => {
+        if (alive) setResult({ key: requestKey, weeks: null, failed: true });
+      });
     return () => {
       alive = false;
     };
-  }, [token, username]);
+  }, [requestKey, token, username]);
+
+  const current = result.key === requestKey ? result : null;
 
   if (!username.trim()) return null;
-  if (failed)
+  if (current?.failed)
     return (
       <p className="text-xs opacity-70">
         GitHub 贡献图加载失败，请检查 token 与用户名
       </p>
     );
-  if (!weeks)
+  if (!current?.weeks)
     return <p className="text-xs opacity-70">GitHub 贡献图加载中…</p>;
 
   return (
@@ -96,7 +107,7 @@ export function GithubContribution({
       title="近一年 GitHub 贡献"
       style={{ maxWidth: "100%", overflow: "hidden" }}
     >
-      {weeks.map((week, wi) => (
+      {current.weeks.map((week, wi) => (
         <div key={wi} className="flex flex-col gap-[3px]">
           {week.map((count, di) => (
             <span

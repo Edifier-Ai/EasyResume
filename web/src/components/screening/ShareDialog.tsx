@@ -35,6 +35,7 @@ import {
   generateShareImage,
 } from "@/lib/share";
 import { AGENTS } from "@/lib/agents";
+import { HrAvatar } from "./HrAvatar";
 import {
   saveLocalShare,
   getLocalShares,
@@ -84,6 +85,7 @@ export function ShareDialog({
   const [publishError, setPublishError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [generatingImg, setGeneratingImg] = useState(false);
+  const [generatingCard, setGeneratingCard] = useState(false);
   // S3-4：演示态发布前确认门——勾选知悉后才允许发布，避免演示结果以真实面貌外传
   const [demoAcked, setDemoAcked] = useState(false);
 
@@ -268,6 +270,27 @@ export function ShareDialog({
     }
   };
 
+  /** 竖版战报卡：复用已发布快照 + 真实 url（二维码指向分享页） */
+  const handleDownloadCard = async () => {
+    if (!publishedSnapshot || !url || generatingCard) return;
+    try {
+      setGeneratingCard(true);
+      const { generateScreeningCard } = await import("@/lib/screening-card");
+      const blob = await generateScreeningCard(publishedSnapshot, { url });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "easy-resume-首筛战报卡.png";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast.success(SHARE_TOASTS.imageOk);
+    } catch (err) {
+      console.error(err);
+      toast.error("生成战报卡失败，请稍后再试");
+    } finally {
+      setGeneratingCard(false);
+    }
+  };
+
   const handleRevoke = async (rec: LocalShareRecord) => {
     if (revokingCode) return;
     // 轻量两步确认（弹窗内不嵌套第三层 Dialog）
@@ -360,12 +383,7 @@ export function ShareDialog({
                   )}
                 >
                   <div className="flex items-center gap-2">
-                    <span
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full text-base"
-                      style={{ backgroundColor: `${agent.accentColor}22` }}
-                    >
-                      {agent.avatar}
-                    </span>
+                    <HrAvatar agentId={agent.id} size={32} className="shrink-0" />
                     <p className="min-w-0 flex-1 truncate text-sm font-medium">
                       {agent.displayName}
                     </p>
@@ -507,6 +525,19 @@ export function ShareDialog({
                 <ImageIcon className="size-4" />
               )}
               生成分享图（带二维码，发朋友圈 / 社群）
+            </Button>
+            <Button
+              onClick={handleDownloadCard}
+              variant="outline"
+              className="w-full"
+              disabled={generatingCard}
+            >
+              {generatingCard ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <ImageIcon className="size-4" />
+              )}
+              生成竖版战报卡（徽章横排 + 最毒点评）
             </Button>
             <Button
               variant="ghost"

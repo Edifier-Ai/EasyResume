@@ -16,6 +16,11 @@ import {
   FileDown,
   PencilLine,
   KeyRound,
+  TrendingUp,
+  TrendingDown,
+  Minus,
+  RotateCcw,
+  Image as ImageIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -28,7 +33,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
-import { useScreening, isReportStale, type AgentSlot } from "@/lib/screening";
+import { HrAvatar } from "./HrAvatar";
+import {
+  useScreening,
+  isReportStale,
+  computeTrend,
+  type AgentSlot,
+  type ScreeningTrend,
+} from "@/lib/screening";
 import { useSettings } from "@/lib/settings";
 import { useEditor } from "@/lib/store";
 import { listReportsForResume, deleteReport } from "@/lib/db";
@@ -37,16 +49,58 @@ import type { AgentPersona, Resume, ScreeningReport } from "@/lib/types";
 import { ShareDialog } from "./ShareDialog";
 
 /**
- * S4-1：等待文案由各人格 toneGuide 提炼——把加载等待变成人格表演。
- * （阿May 数'我'/'我们'、赵科逐月核时间线…均出自各自 toneGuide）
+ * S4-1 / S4-2：等待文案由各人格 toneGuide 提炼——把加载等待变成人格表演。
+ * 每位 2-3 句轮换（等待久了换一句，避免一句话看到腻）；取材自各自 toneGuide：
+ * 老王数数字/追体量、阿May 数'我'/'我们'、彭哥找方法论/ownership、
+ * Vivian 串职业主线、赵科逐月核时间线。
  */
-const WAITING_LINES: Record<string, string> = {
-  "universe-factory": "老王正在数你简历里有几个数字…",
-  "penguin-factory": "阿May 正在数你简历里'我'和'我们'的比例…",
-  "orange-factory": "彭哥正在找你的方法论和 ownership…",
-  "foreign-capital": "Vivian 正在看你的职业主线是否连贯…",
-  "system-factory": "赵科正在逐月核对你的时间线…",
+const WAITING_LINES: Record<string, string[]> = {
+  "universe-factory": [
+    "老王正在数你简历里有几个数字…",
+    "老王皱起了眉：体量呢？涨了多少？",
+    "老王在掂量你的成长曲线陡不陡…",
+  ],
+  "penguin-factory": [
+    "阿May 正在数你简历里'我'和'我们'的比例…",
+    "阿May 小声嘀咕：你的队友呢？",
+    "阿May 在找协作信号和产品 sense…",
+  ],
+  "orange-factory": [
+    "彭哥正在找你的方法论和 ownership…",
+    "彭哥摇摇头：'完成任务'可不是卖点…",
+    "彭哥在掂量你有没有把事当自己生意做…",
+  ],
+  "foreign-capital": [
+    "Vivian 正在看你的职业主线是否连贯…",
+    "Vivian murmurs: a list of duties, or an engineer?",
+    "Vivian 在串你的职业叙事线…",
+  ],
+  "system-factory": [
+    "赵科正在逐月核对你的时间线…",
+    "赵科推了推眼镜：这段空窗怎么解释？",
+    "赵科在检查学历和经历的完整度…",
+  ],
 };
+
+/** 等待文案轮换间隔（ms） */
+const LINE_ROTATE_MS = 2400;
+
+/** S4-2：pending 期间轮换人格文案（每 LINE_ROTATE_MS 换一句） */
+function useRotatingLine(agentId: string): string {
+  const lines = WAITING_LINES[agentId] ?? ["正在认真看你的简历…"];
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    if (lines.length <= 1) return;
+    const t = window.setInterval(
+      () => setI((v) => (v + 1) % lines.length),
+      LINE_ROTATE_MS
+    );
+    return () => window.clearInterval(t);
+    // lines 由 agentId 决定，组件生命周期内不变
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentId]);
+  return lines[i % lines.length];
+}
 
 function fmtDateTime(iso: string): string {
   const d = new Date(iso);
@@ -67,21 +121,15 @@ function AgentCard({
   /** I2-2：建议行定位前先关弹窗（由父级统一处理关闭 + 切编辑页签 + 定位） */
   onLocateSuggestion: (targetSectionId: string | undefined) => void;
 }) {
+  const rotatingLine = useRotatingLine(agent.id);
   if (slot.state === "pending") {
     return (
       <div className="rounded-xl border border-border bg-card p-4">
         <div className="flex items-center gap-3">
-          <div
-            className="flex size-10 items-center justify-center rounded-full text-xl"
-            style={{ backgroundColor: `${agent.accentColor}22` }}
-          >
-            {agent.avatar}
-          </div>
+          <HrAvatar agentId={agent.id} size={40} className="shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">{agent.displayName}</p>
-            <p className="truncate text-xs text-muted-foreground">
-              {WAITING_LINES[agent.id] ?? "正在认真看你的简历…"}
-            </p>
+            <p className="truncate text-xs text-muted-foreground">{rotatingLine}</p>
           </div>
           <Loader2 className="size-4 animate-spin text-muted-foreground" />
         </div>
@@ -101,12 +149,7 @@ function AgentCard({
     return (
       <div className="rounded-xl border border-destructive/30 bg-card p-4">
         <div className="flex items-center gap-3">
-          <div
-            className="flex size-10 items-center justify-center rounded-full text-xl"
-            style={{ backgroundColor: `${agent.accentColor}22` }}
-          >
-            {agent.avatar}
-          </div>
+          <HrAvatar agentId={agent.id} size={40} className="shrink-0" />
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold">{agent.displayName}</p>
             <p className="text-xs text-destructive">{slot.message}</p>
@@ -132,14 +175,15 @@ function AgentCard({
 
   const r = slot.result;
   return (
-    <div className="rounded-xl border border-border bg-card p-4">
+    // S4-2：结果 ready 时弹簧登场（scale+opacity），强化「逐个出场」仪式感
+    <motion.div
+      initial={{ opacity: 0, scale: 0.96, y: 10 }}
+      animate={{ opacity: 1, scale: 1, y: 0 }}
+      transition={{ type: "spring", stiffness: 320, damping: 26 }}
+      className="rounded-xl border border-border bg-card p-4"
+    >
       <div className="flex items-center gap-3">
-        <div
-          className="flex size-10 shrink-0 items-center justify-center rounded-full text-xl"
-          style={{ backgroundColor: `${agent.accentColor}22` }}
-        >
-          {agent.avatar}
-        </div>
+        <HrAvatar agentId={agent.id} size={40} className="shrink-0" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{agent.displayName}</p>
           <p className="text-[11px] text-muted-foreground">
@@ -147,9 +191,15 @@ function AgentCard({
           </p>
         </div>
         <div className="text-right">
-          <p className="text-xl font-bold tabular-nums" style={{ color: agent.accentColor }}>
+          <motion.p
+            initial={{ scale: 0.6, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ type: "spring", stiffness: 380, damping: 18, delay: 0.12 }}
+            className="text-xl font-bold tabular-nums"
+            style={{ color: agent.accentColor }}
+          >
             {r.firstImpressionScore}
-          </p>
+          </motion.p>
           {r.passed ? (
             // I6-④：手写 emerald → success 语义 token（对比度达标）
             <Badge className="bg-success text-success-foreground hover:bg-success/90">
@@ -190,7 +240,7 @@ function AgentCard({
         <MapPin className="mt-0.5 size-3.5 shrink-0 text-primary" />
         <span className="leading-relaxed text-foreground/90">{r.suggestion.text}</span>
       </button>
-    </div>
+    </motion.div>
   );
 }
 
@@ -326,6 +376,55 @@ function HistoryPanel({
   );
 }
 
+/**
+ * S4-2：结果页趋势条——本次 vs 上一次（同简历上一份报告）。
+ * 通过数 / 均分两个维度各一句，陪练心智「改完分数有没有涨」。
+ */
+function TrendLine({ trend }: { trend: ScreeningTrend }) {
+  const passIcon =
+    trend.passDelta > 0 ? (
+      <TrendingUp className="size-3.5 text-success" />
+    ) : trend.passDelta < 0 ? (
+      <TrendingDown className="size-3.5 text-destructive" />
+    ) : (
+      <Minus className="size-3.5 text-muted-foreground" />
+    );
+  const passText =
+    trend.passDelta > 0
+      ? `较上次 +${trend.passDelta} 通过`
+      : trend.passDelta < 0
+        ? `较上次 ${trend.passDelta} 通过`
+        : "通过数与上次持平";
+  const scoreText =
+    trend.avgDelta > 0
+      ? `均分 +${trend.avgDelta}`
+      : trend.avgDelta < 0
+        ? `均分 ${trend.avgDelta}`
+        : "均分持平";
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs">
+      <span className="inline-flex items-center gap-1 font-medium">
+        {passIcon}
+        <span
+          className={
+            trend.passDelta > 0
+              ? "text-success"
+              : trend.passDelta < 0
+                ? "text-destructive"
+                : "text-muted-foreground"
+          }
+        >
+          {passText}
+        </span>
+      </span>
+      <span className="text-muted-foreground">
+        {scoreText} · 上次 {trend.prevPassCount}/{AGENTS.length} 通过 · 均分 {trend.prevAvg}
+        （{fmtDateTime(trend.prevCreatedAt)}）
+      </span>
+    </div>
+  );
+}
+
 export function ScreeningDialog({
   resume,
   open,
@@ -345,11 +444,13 @@ export function ScreeningDialog({
   const cachedAt = useScreening((s) => s.cachedAt);
   const startScreening = useScreening((s) => s.startScreening);
   const retryAgent = useScreening((s) => s.retryAgent);
+  const previousReport = useScreening((s) => s.previousReport);
   const byokActive = useSettings((s) => s.byokEnabled && s.apiKey.trim().length > 0);
 
   const [shareOpen, setShareOpen] = useState(false);
   const [view, setView] = useState<"screen" | "history">("screen");
   const [exporting, setExporting] = useState(false);
+  const [generatingCard, setGeneratingCard] = useState(false);
 
   // 关闭时复位视图：下次打开默认回到本轮首筛（初始值即 "screen"）
   const handleOpenChange = (v: boolean) => {
@@ -363,6 +464,14 @@ export function ScreeningDialog({
   const missing = report ? AGENTS.length - report.results.length : 0;
   const hasSlots = Object.keys(slots).length > 0;
   const stale = report ? isReportStale(report, resume) : false;
+  // S4-2：本次 vs 上次的趋势（无历史 → null，不渲染）
+  const trend = report ? computeTrend(report, previousReport) : null;
+
+  /** S4-2 闭环：按建议修改后，再筛一轮——关弹窗回编辑器（移动端切回编辑页签） */
+  const handleBackToEdit = () => {
+    onOpenChange(false);
+    useEditor.getState().setMobileView("edit");
+  };
 
   const handleExportPDF = async () => {
     try {
@@ -375,6 +484,33 @@ export function ScreeningDialog({
       toast.error("PDF 导出失败，请重试");
     } finally {
       setExporting(false);
+    }
+  };
+
+  /**
+   * 竖版战报卡：直接用当前报告内存快照生成（不走发布、不产生短链），
+   * 卡片底部二维码指向首页入口而非 /r/[code]——避免指向 404，也无 PII。
+   */
+  const handleDownloadCard = async () => {
+    if (!report || generatingCard) return;
+    try {
+      setGeneratingCard(true);
+      const { generateScreeningCard } = await import("@/lib/screening-card");
+      const { buildShareSnapshot } = await import("@/lib/share");
+      // code 不会被使用（不发布）；isDemo 透传打标
+      const snapshot = buildShareSnapshot(report, resume, { isDemo });
+      const blob = await generateScreeningCard(snapshot);
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "easy-resume-首筛战报卡.png";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      toast.success("战报卡已出炉，去晒一下");
+    } catch (err) {
+      console.error(err);
+      toast.error("生成战报卡失败，请稍后再试");
+    } finally {
+      setGeneratingCard(false);
     }
   };
 
@@ -518,7 +654,7 @@ export function ScreeningDialog({
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
                     {/* F1-3：主 CTA 保持分享；次级「回去改，再来复检」；≥4/5 加导出 PDF 开投 */}
-                    <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
+                    <Button variant="ghost" size="sm" onClick={handleBackToEdit}>
                       <PencilLine className="size-4" /> 回去改，再来复检
                     </Button>
                     {passCount >= 4 && (
@@ -539,8 +675,33 @@ export function ScreeningDialog({
                     <Button onClick={() => setShareOpen(true)}>
                       <Share2 className="size-4" /> 分享报告
                     </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleDownloadCard}
+                      disabled={generatingCard}
+                      title="竖版战报卡：只画结果与 HR 徽章，不含简历正文"
+                    >
+                      {generatingCard ? (
+                        <Loader2 className="size-4 animate-spin" />
+                      ) : (
+                        <ImageIcon className="size-4" />
+                      )}
+                      战报卡
+                    </Button>
                   </div>
                 </div>
+                {/* S4-2：本次 vs 上次趋势（有历史才显示），陪练心智「改完分数有没有涨」 */}
+                {trend && <TrendLine trend={trend} />}
+                {/* S4-2 闭环：按建议修改后，再筛一轮看分数变化 */}
+                <Button
+                  variant="secondary"
+                  className="mt-2.5 w-full"
+                  onClick={handleBackToEdit}
+                >
+                  <RotateCcw className="size-4" />
+                  按建议修改后，再筛一轮看分数变化 →
+                </Button>
                 {stale && (
                   <p className="mt-1.5 text-center text-xs text-warning">
                     简历内容已变化，这份结果已过期——改完再战

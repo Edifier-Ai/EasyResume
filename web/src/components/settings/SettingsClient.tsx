@@ -254,7 +254,7 @@ export function SettingsClient() {
       const reports = reportsRaw.filter((r): r is ScreeningReport => Boolean(r));
       const shares = await getLocalShares().catch(() => []);
       const payload = {
-        $schema: "https://resume.easylab.com/schema/backup-v1.json",
+        $schema: "https://resume.esaylab.com/schema/backup-v1.json",
         app: "easy-resume",
         version: 1,
         exportedAt: new Date().toISOString(),

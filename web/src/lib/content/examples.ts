@@ -36,6 +36,8 @@ export interface ResumeExample {
   projects: ExampleProject[];
   /** 技能关键词 */
   skills: string[];
+  /** GEO 直接答案（详情页速览块）：这份示例最该学的一点 */
+  tldr: string;
 }
 
 export const RESUME_EXAMPLES: ResumeExample[] = [
@@ -83,6 +85,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
       },
     ],
     skills: ["TypeScript", "React", "Node.js", "性能优化", "工程化"],
+    tldr: "前端简历的核心是「用数据证明优化有效」：每条经历以动作 + 量化结果开头，性能优化给前后对比（3.2s→1.1s），项目补上 GitHub stars 等可验证影响力。",
   },
   {
     slug: "product-manager",
@@ -128,6 +131,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
       },
     ],
     skills: ["需求分析", "数据分析", "AB 实验", "B 端产品", "跨团队协作"],
+    tldr: "产品经理简历要写「业务结果」而非「功能清单」：用转化率、续约率等数据定义成功，体现需求分层、北极星指标、AB 实验等方法论，项目补一个从 0 到 1 的完整闭环。",
   },
   {
     slug: "operations",
@@ -164,6 +168,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
       },
     ],
     skills: ["用户增长", "活动策划", "数据分析", "内容运营", "私域运营"],
+    tldr: "运营简历最要量化：拉新数、留存率、转化率、ROI 一个不能少；重点突出「可复用的 SOP」而非一次性活动，并呈现从策划到复盘的完整闭环。",
   },
   {
     slug: "fresh-graduate",
@@ -199,6 +204,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
       },
     ],
     skills: ["JavaScript", "React", "Python", "MySQL", "英语六级 580"],
+    tldr: "应届生没全职经验，就把课程/GPA/排名放显眼处，实习和项目全部量化（不说「学习了 XX」），项目写清「你独立完成了什么」而非团队成果。",
   },
   {
     slug: "career-switch",
@@ -234,6 +240,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
       },
     ],
     skills: ["Java", "Spring Boot", "Python", "Redis", "自动化测试"],
+    tldr: "转行简历的关键是「把旧经验翻译成新岗位语言」：测试经历转成工程质量与代码能力，再用自学项目 + 量化结果证明新技能，自我评价直接点明转型逻辑消除疑虑。",
   },
 ];
 

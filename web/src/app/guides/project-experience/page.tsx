@@ -6,6 +6,7 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -30,7 +31,12 @@ export default function ProjectExperienceGuidePage() {
         back={{ href: "/resume-examples", label: "返回示例库" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-09" method="写法与体检引擎的量化密度规则一致" />
+        <Byline updated="2026-08-09" method="写法与体检引擎的量化密度规则一致" article={{ title: "项目经历怎么写：写出「你」的那部分", path: "/guides/project-experience" }} />
+
+        <Tldr>
+          项目条目 = 项目是什么 + 你做了什么 + 可验证的结果。关键是写清「你独立完成了什么」，
+          别把团队成果当成你的；开源/个人项目用 stars、下载量、用户数证明影响力。
+        </Tldr>
 
         <section className="space-y-4">
           <SectionTitle>项目 vs 工作：什么时候写项目</SectionTitle>

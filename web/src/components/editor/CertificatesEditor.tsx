@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- Local certificate images need exact editor dimensions. */
+
 import { useRef } from "react";
 import {
   SortableContext,

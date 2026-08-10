@@ -1,4 +1,5 @@
 import { FaqList } from "./FaqList";
+import { JsonLd, faqPageJsonLd } from "@/lib/jsonld";
 
 /**
  * 常见问题（P0 §性能基线）。
@@ -32,6 +33,8 @@ export const FAQS: { q: string; a: string }[] = [
 export function Faq() {
   return (
     <section id="faq" className="mx-auto max-w-3xl px-4 py-16 sm:py-20">
+      {/* FAQPage JSON-LD：富摘要（与 SSR 文本一致，mainEntity 由 FAQS 生成） */}
+      <JsonLd data={faqPageJsonLd(FAQS)} />
       <div className="animate-enter-fade-up text-center">
         <h2 className="text-3xl font-bold tracking-tight">常见问题</h2>
         <p className="mt-3 text-muted-foreground">关于免费、隐私和模板，你可能想问的。</p>

@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+/* eslint-disable @next/next/no-img-element -- Local data-URL previews must mirror print cropping exactly. */
+
+import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +34,7 @@ const RADII: { id: PhotoBorderRadius; label: string }[] = [
 
 const clampDim = (v: number) => Math.min(200, Math.max(24, Math.round(v)));
 
-/** 数字输入：本地草稿态，失焦/回车提交，避免输入过程中被钳制 */
+/** 数字输入：使用原生草稿态，失焦/回车提交，避免输入过程中被钳制。 */
 function DimInput({
   label,
   value,
@@ -42,8 +44,6 @@ function DimInput({
   value: number;
   onCommit: (v: number) => void;
 }) {
-  const [raw, setRaw] = useState(String(value));
-  useEffect(() => setRaw(String(value)), [value]);
   return (
     <div className="space-y-1">
       <Label className="text-xs text-muted-foreground">{label}</Label>
@@ -51,12 +51,13 @@ function DimInput({
         type="number"
         min={24}
         max={200}
-        value={raw}
-        onChange={(e) => setRaw(e.target.value)}
-        onBlur={() => {
+        key={`${label}-${value}`}
+        defaultValue={value}
+        onBlur={(event) => {
+          const raw = event.currentTarget.value;
           const n = Number(raw);
           if (raw.trim() !== "" && !Number.isNaN(n)) onCommit(n);
-          else setRaw(String(value));
+          else event.currentTarget.value = String(value);
         }}
         onKeyDown={(e) => {
           if (e.key === "Enter") (e.target as HTMLInputElement).blur();

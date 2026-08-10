@@ -6,6 +6,7 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -45,7 +46,14 @@ export default function AiResumeReviewPage() {
         <Byline
           updated="2026-08-09"
           method="权重与阈值来自产品外置配置 config.json，规则见 /methodology/resume-checkup"
+          article={{ title: "AI 简历体检：停笔即出分，问题指到段落", path: "/ai-resume-review" }}
         />
+
+        <Tldr>
+          AI 简历体检是跑在你浏览器里的本地规则引擎：从 AI味、量化密度、ATS兼容、
+          时间线、篇幅五个维度打 0–100 分，每条问题标权重、扣分并可一键跳到要改的段落。
+          它评的是写法与结构，不是你的能力——当校准器，不当裁判。
+        </Tldr>
 
         <section className="space-y-4">
           <SectionTitle>五个维度，权重公开</SectionTitle>

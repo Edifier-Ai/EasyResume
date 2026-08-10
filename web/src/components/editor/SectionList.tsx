@@ -31,6 +31,8 @@ import {
   EyeOff,
   GripVertical,
   Trash2,
+  ArrowUp,
+  ArrowDown,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -44,6 +46,7 @@ import { SectionCard, TitleField, itemSubheading } from "./SectionCard";
 import { BasicsEditor } from "./BasicsEditor";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useEditor } from "@/lib/store";
+import { useCoarsePointer } from "@/lib/use-media";
 import type { Section, SectionType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -126,7 +129,6 @@ const BLOCK_SHELL =
   "group relative flex items-stretch gap-1 rounded-lg border border-border bg-card px-1 py-1.5 transition-colors hover:border-primary/50";
 
 function BasicsModuleBlock({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
-  const setEditLocked = useEditor((s) => s.setEditLocked);
   const basics = useEditor((s) => s.resume?.basics);
   if (!basics) return null;
   const summary =
@@ -197,17 +199,23 @@ function SortableSectionModuleBlock({
   section,
   selected,
   onSelect,
+  index,
+  count,
 }: {
   section: Section;
   selected: boolean;
   onSelect: () => void;
+  index: number;
+  count: number;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: section.id,
   });
   const removeSection = useEditor((s) => s.removeSection);
   const toggleSectionVisible = useEditor((s) => s.toggleSectionVisible);
+  const reorderSections = useEditor((s) => s.reorderSections);
   const setSelectedModule = useEditor((s) => s.setSelectedModule);
+  const coarse = useCoarsePointer();
   const visible = section.visible ?? true;
   const { summary, hidden } = sectionSummary(section);
 
@@ -251,16 +259,48 @@ function SortableSectionModuleBlock({
         )}
       </div>
       <div className="flex shrink-0 flex-col items-center justify-between gap-0.5">
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          className="cursor-grab rounded p-1 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
-          aria-label="拖动排序"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <GripVertical className="size-3.5" />
-        </button>
+        {coarse ? (
+          /* 移动/触屏：拖拽降级为上移/下移按钮 */
+          <div className="flex flex-col">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="上移模块"
+              title="上移"
+              disabled={index === 0}
+              onClick={(e) => {
+                e.stopPropagation();
+                reorderSections(index, index - 1);
+              }}
+            >
+              <ArrowUp className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="下移模块"
+              title="下移"
+              disabled={index === count - 1}
+              onClick={(e) => {
+                e.stopPropagation();
+                reorderSections(index, index + 1);
+              }}
+            >
+              <ArrowDown className="size-3.5" />
+            </Button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            className="cursor-grab rounded p-1 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
+            aria-label="拖动排序"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <GripVertical className="size-3.5" />
+          </button>
+        )}
         <Button
           variant="ghost"
           size="icon-xs"
@@ -380,12 +420,14 @@ export function SectionList({ showSelectedCard = true }: { showSelectedCard?: bo
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={sections.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             <div className="space-y-1.5">
-              {sections.map((section) => (
+              {sections.map((section, idx) => (
                 <SortableSectionModuleBlock
                   key={section.id}
                   section={section}
                   selected={selectedId === section.id}
                   onSelect={() => pick(section.id)}
+                  index={idx}
+                  count={sections.length}
                 />
               ))}
             </div>

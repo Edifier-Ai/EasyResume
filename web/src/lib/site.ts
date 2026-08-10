@@ -4,7 +4,7 @@
  * 单一事实来源（SSOT）——所有 metadata / robots / sitemap / canonical / OG 图
  * 都从这里取，避免散落各处口径不一。
  *
- * 域名策略（PRD SEO §）：正式域名为 https://resume.easylab.com（VPS 部署），
+ * 域名策略（PRD SEO §）：正式域名为 https://resume.esaylab.com（VPS 部署），
  * 也可通过环境变量 NEXT_PUBLIC_SITE_URL 覆盖；未配置时回落到正式域名。
  * 统一「HTTPS + 无尾斜杠」为规范形式（子域 resume，本身无 www），重复 URL
  * 由 canonical 归一（详见各页 alternates.canonical）。
@@ -15,7 +15,7 @@
 const ENV_URL = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 
 /** 规范站点源（origin），无尾斜杠。 */
-export const SITE_URL: string = (ENV_URL && ENV_URL.replace(/\/+$/, "")) || "https://resume.easylab.com";
+export const SITE_URL: string = (ENV_URL && ENV_URL.replace(/\/+$/, "")) || "https://resume.esaylab.com";
 
 /** 品牌与品类口径（实体识别统一，避免「大师/陪练」混用） */
 export const SITE_NAME = "Easy Resume";
@@ -29,7 +29,7 @@ export const SITE_DESCRIPTION =
   "隐私优先（Local First）的 AI 简历陪练：免费在线简历制作、AI 简历体检、ATS 兼容性检查，再用 5种招聘视角的 AI 模拟首筛帮你挑刺。简历数据只存浏览器本地，无需注册。";
 
 /** 默认 OG / Twitter 图（绝对 URL，1200×630） */
-export const SITE_OG_IMAGE = `${SITE_URL}/opengraph-image`;
+export const SITE_OG_IMAGE = `${SITE_URL}/opengraph-image.png`;
 
 /** 默认关键词（首页为主，内容页各自再补） */
 export const SITE_KEYWORDS: string[] = [

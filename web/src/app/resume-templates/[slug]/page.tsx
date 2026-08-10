@@ -8,6 +8,7 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -93,7 +94,9 @@ export default async function TemplateDetailPage({
       </div>
 
       <div className="mx-auto max-w-3xl space-y-10 px-4 py-12">
-        <Byline updated="2026-08-09" method="ATS 风险为文本提取实测，方法见 /methodology/resume-checkup" />
+        <Byline updated="2026-08-09" method="ATS 风险为文本提取实测，方法见 /methodology/resume-checkup" article={{ title: `${t.label}简历模板`, path: `/resume-templates/${t.id}` }} />
+
+        <Tldr>{t.tldr}</Tldr>
 
         {/* ATS 实测 */}
         <section className="space-y-4">

@@ -6,6 +6,7 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -37,7 +38,13 @@ export default function CheckupMethodologyPage() {
         <Byline
           updated="2026-08-09"
           method="权重与阈值直接取自产品外置配置 config.json"
+          article={{ title: "简历体检方法论：每一分都查得到来源", path: "/methodology/resume-checkup" }}
         />
+
+        <Tldr>
+          体检总分 = AI 味、量化密度、ATS 兼容、时间线、篇幅五维各 0–100 分后的加权和，
+          权重 25/25/20/15/15 全公开、外置在配置文件。它评的是「写法与结构」而非你的能力，当校准器用。
+        </Tldr>
 
         {/* 总分与权重 */}
         <section className="space-y-4">

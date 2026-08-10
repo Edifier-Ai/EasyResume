@@ -61,6 +61,7 @@ import {
   hashResumeContent,
 } from "@/lib/schema";
 import { exportResumeJSON, importResumeJSON } from "@/lib/export";
+import { ImportResumeDialog } from "@/components/editor/ImportResumeDialog";
 import type {
   CheckupSnapshot,
   Resume,
@@ -183,6 +184,7 @@ export function HomeClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [lastTemplate, setLastTemplate] = useState<TemplateId>(() => readLastTemplate());
   const [renameTarget, setRenameTarget] = useState<ResumeSummary | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -452,14 +454,19 @@ export function HomeClient() {
           <p className="mt-2 text-muted-foreground">
             但过筛，需要真话。先体检，再让 5 位「大厂 HR」帮你挑刺。
           </p>
-          <div className="mt-6 flex items-center justify-center gap-3">
-            <Button size="lg" onClick={() => setCreateOpen(true)}>
-              <Plus className="size-4" /> 新建简历
-            </Button>
-            <Button size="lg" variant="outline" onClick={handleSample}>
-              <Sparkles className="size-4" /> 用示例体验
-            </Button>
-          </div>
+          {summaries.length > 0 && (
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <Button size="lg" onClick={() => setCreateOpen(true)}>
+                <Plus className="size-4" /> 新建简历
+              </Button>
+              <Button size="lg" variant="outline" onClick={() => setImportOpen(true)}>
+                <Download className="size-4" /> 导入旧简历
+              </Button>
+              <Button size="lg" variant="outline" onClick={handleSample}>
+                <Sparkles className="size-4" /> 用示例体验
+              </Button>
+            </div>
+          )}
           <p className="mt-3 text-xs text-muted-foreground">
             数据全部存在你的浏览器本地，服务端零持久化
           </p>
@@ -485,6 +492,9 @@ export function HomeClient() {
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="size-4" /> 新建简历
+              </Button>
+              <Button variant="outline" onClick={() => setImportOpen(true)}>
+                <Download className="size-4" /> 导入旧简历
               </Button>
               <Button variant="outline" onClick={handleSample}>
                 <Sparkles className="size-4" /> 用示例体验
@@ -646,6 +656,9 @@ export function HomeClient() {
           />
         </DialogContent>
       </Dialog>
+
+      {/* 导入旧简历（粘贴文本 / 上传 PDF → 结构化识别 → 新建简历跳编辑器） */}
+      <ImportResumeDialog open={importOpen} onOpenChange={setImportOpen} />
 
       {/* F6：删除确认（受控 Dialog；ConfirmDialog 为 trigger-based 不适配菜单项，此处受控自建） */}
       <Dialog open={Boolean(deleteTarget)} onOpenChange={(v) => !v && setDeleteTarget(null)}>

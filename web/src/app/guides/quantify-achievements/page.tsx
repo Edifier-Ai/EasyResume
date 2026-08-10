@@ -6,6 +6,7 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -46,7 +47,12 @@ export default function QuantifyGuidePage() {
         back={{ href: "/resume-examples", label: "返回示例库" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-09" method="量化角度与体检引擎的量化密度/弱动词规则对应" />
+        <Byline updated="2026-08-09" method="量化角度与体检引擎的量化密度/弱动词规则对应" article={{ title: "如何量化工作成果：让每条经历都有数字", path: "/guides/quantify-achievements" }} />
+
+        <Tldr>
+          量化不只是「提升 XX%」：增长、规模、前后对比、频次、排名、从 0 到 1 六类角度都能用。
+          没数据权限就量化你直接负责的部分——代码量、模块数、复盘篇数，诚实是底线。
+        </Tldr>
 
         <section className="space-y-4">
           <SectionTitle>为什么一定要量化</SectionTitle>

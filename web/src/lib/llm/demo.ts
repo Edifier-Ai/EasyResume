@@ -12,11 +12,15 @@ import type { RoastLevel } from "./client";
  * sharp 保留毒舌本色；mild 去攻击性措辞，先肯定后建议（与 client.ts 的语气指令同义）。
  */
 
+/**
+ * 演示关键词只取技能项：技能是「HR 真正记住的东西」，且无个人识别性。
+ * 绝不用 basics.name / basics.label / 条目标题（公司名/岗位名）——
+ * 那些会随 rememberedKeywords 进分享快照，泄漏姓名/公司/岗位（P0 隐私）。
+ */
 const KEYWORD_SOURCES = [
-  (r: Resume) => r.basics.label,
-  (r: Resume) => r.sections[0]?.items[0]?.heading,
-  (r: Resume) => r.basics.name,
   (r: Resume) => r.sections.find((s) => s.type === "skill")?.items[0]?.text,
+  (r: Resume) => r.sections.find((s) => s.type === "skill")?.items[1]?.text,
+  (r: Resume) => r.sections.find((s) => s.type === "skill")?.items[2]?.text,
 ];
 
 function pickKeywords(resume: Resume, agent: AgentPersona): string[] {

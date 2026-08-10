@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -15,6 +15,8 @@ import {
   Check,
   CircleAlert,
   RefreshCw,
+  HardDrive,
+  X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +25,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { DesignPanel } from "./DesignPanel";
 import { useEditor } from "@/lib/store";
@@ -38,9 +41,29 @@ const TOAST_COPY = {
   saveErrorHint: "保存失败，点「重试」再来一次；怕丢可先导出 JSON 备份",
 };
 
+/** 相对时间：<10s 显示「刚刚」，<60s 显示「X 秒前」，再往上按分钟；每 30s 重算一次 */
+function useRelativeSaved(): string | null {
+  const lastSaved = useEditor((s) => s.lastSaved);
+  // 初始 now 取 lastSaved（sec=0 → 「刚刚」），后续由 interval 用真实 Date.now() 推进
+  const [now, setNow] = useState<number | null>(lastSaved);
+  useEffect(() => {
+    if (lastSaved == null) return;
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, [lastSaved]);
+  if (lastSaved == null || now == null) return null;
+  const sec = Math.max(0, Math.floor((now - lastSaved) / 1000));
+  if (sec < 10) return "刚刚";
+  if (sec < 60) return `${sec} 秒前`;
+  const min = Math.floor(sec / 60);
+  if (min < 60) return `${min} 分钟前`;
+  return new Date(lastSaved).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+}
+
 function SaveStatus({ resume }: { resume: Resume }) {
   const saveStatus = useEditor((s) => s.saveStatus);
   const retrySave = useEditor((s) => s.retrySave);
+  const rel = useRelativeSaved();
 
   // F8-3：保存失败不再静默——重试入口 + 导出备份兜底
   if (saveStatus === "error") {
@@ -78,11 +101,61 @@ function SaveStatus({ resume }: { resume: Resume }) {
         <>
           {/* I6-④：手写 emerald → 语义 success token（对比度过 AA） */}
           <Check className="size-3.5 text-success" aria-hidden />
-          <span>已保存</span>
+          <span>
+            已保存到本地{rel ? ` · ${rel}` : ""}
+          </span>
         </>
       ) : (
         <span>未保存</span>
       )}
+    </div>
+  );
+}
+
+const LOCAL_NOTICE_KEY = "er:local-first-notice";
+
+/** 首次进编辑器的一次性提示：Local First 心智，关闭后 localStorage 标记不再弹 */
+function LocalFirstNotice() {
+  // null=尚未判定（避免 SSR/首帧 hydration 不一致），挂载后读 localStorage 决定显隐
+  const [show, setShow] = useState<boolean | null>(null);
+  useEffect(() => {
+    let seen = false;
+    try {
+      seen = !!window.localStorage.getItem(LOCAL_NOTICE_KEY);
+    } catch {
+      /* 忽略读取失败，按未见过处理 */
+    }
+    if (!seen) {
+      const id = requestAnimationFrame(() => setShow(true));
+      return () => cancelAnimationFrame(id);
+    }
+  }, []);
+  if (!show) return null;
+  const dismiss = () => {
+    setShow(false);
+    try {
+      window.localStorage.setItem(LOCAL_NOTICE_KEY, "1");
+    } catch {
+      /* 忽略写入失败 */
+    }
+  };
+  return (
+    <div
+      role="status"
+      className="flex items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
+    >
+      <HardDrive className="size-3.5 shrink-0 text-primary" aria-hidden />
+      <span className="min-w-0 flex-1">
+        你的简历只保存在这个浏览器本地，不上传服务器；换设备/清缓存前记得「导出 JSON」备份。
+      </span>
+      <button
+        type="button"
+        onClick={dismiss}
+        aria-label="知道了，关闭提示"
+        className="shrink-0 rounded p-0.5 hover:bg-muted hover:text-foreground"
+      >
+        <X className="size-3.5" />
+      </button>
     </div>
   );
 }
@@ -131,7 +204,9 @@ export function TopBar() {
   };
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur">
+    <>
+      <LocalFirstNotice />
+      <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur">
       <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
         <Link href="/dashboard">
           <ArrowLeft className="size-4" />
@@ -148,14 +223,24 @@ export function TopBar() {
 
       <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
 
-      {/* Q3-2：撤销/重做移动端常显（原 hidden sm:flex 移动端无撤销入口） */}
+      {/* Q3-2：撤销/重做移动端常显（原 hidden sm:flex 移动端无撤销入口）；tooltip 提示快捷键 */}
       <div className="flex items-center gap-0.5">
-        <Button variant="ghost" size="icon" onClick={undo} disabled={!canUndo} aria-label="撤销">
-          <Undo2 className="size-4" />
-        </Button>
-        <Button variant="ghost" size="icon" onClick={redo} disabled={!canRedo} aria-label="重做">
-          <Redo2 className="size-4" />
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon" onClick={undo} disabled={!canUndo} aria-label="撤销（Ctrl+Z）">
+              <Undo2 className="size-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>撤销（Ctrl+Z）</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button variant="ghost" size="icon" onClick={redo} disabled={!canRedo} aria-label="重做（Ctrl+Shift+Z / Ctrl+Y）">
+              <Redo2 className="size-4" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>重做（Ctrl+Shift+Z / Ctrl+Y）</TooltipContent>
+        </Tooltip>
       </div>
 
       <div className="flex-1" />
@@ -204,5 +289,6 @@ export function TopBar() {
 
       <ThemeToggle />
     </header>
+    </>
   );
 }

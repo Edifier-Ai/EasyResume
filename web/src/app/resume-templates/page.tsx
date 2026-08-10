@@ -6,6 +6,7 @@ import {
   SectionTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -47,7 +48,14 @@ export default function ResumeTemplatesPage() {
         <Byline
           updated="2026-08-09"
           method="ATS 风险为文本提取实测结论，方法见 /methodology/resume-checkup"
+          article={{ title: "12 套简历模板：先选对结构，再谈设计", path: "/resume-templates" }}
         />
+
+        <Tldr>
+          模板先按场景选结构：网申走 ATS 选经典单栏/极简/紧凑（低风险），
+          国企事业单位选典雅，直接发 HR 或面试可考虑双栏/侧边栏/时间线换设计感。
+          全部跟随强调色、一键切换不丢内容。
+        </Tldr>
 
         <Prose>
           <p>

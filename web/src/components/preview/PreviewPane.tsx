@@ -166,7 +166,7 @@ export function PreviewPane({ resume }: { resume: Resume }) {
         style={{ width: A4_WIDTH * scale, height: A4_HEIGHT * scale }}
       >
         <div
-          className="resume-page absolute left-0 top-0 origin-top-left overflow-hidden rounded-sm shadow-lg ring-1 ring-border/50"
+          className="resume-page absolute left-0 top-0 origin-top-left overflow-hidden"
           style={{
             width: A4_WIDTH,
             height: A4_HEIGHT,
@@ -226,7 +226,7 @@ export function PreviewPane({ resume }: { resume: Resume }) {
           role="dialog"
           aria-modal="true"
           aria-label="预览放大"
-          className="fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-sm"
+          className="preview-stage fixed inset-0 z-50 flex flex-col"
         >
           <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2">
             <p className="text-sm font-medium">预览放大</p>
@@ -264,7 +264,7 @@ export function PreviewPane({ resume }: { resume: Resume }) {
               style={{ width: A4_WIDTH * overlayScale, height: A4_HEIGHT * overlayScale }}
             >
               <div
-                className="resume-page absolute left-0 top-0 origin-top-left overflow-hidden rounded-sm shadow-lg ring-1 ring-border/50"
+                className="resume-page absolute left-0 top-0 origin-top-left overflow-hidden"
                 style={{
                   width: A4_WIDTH,
                   height: A4_HEIGHT,

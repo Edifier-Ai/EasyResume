@@ -2,6 +2,41 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
+/* ---- 简历预览中文字体（WOFF2 简体中文子集，按需） ----
+   仅预览纸张（.resume-page 字体栈首位 Noto Sans SC / Noto Serif SC）触发加载，
+   全局 UI body 字体栈以系统字体（PingFang/雅黑/system-ui）优先，不引用本族，
+   故首屏 UI 不下载这些字体。unicode-range 把 Latin 与 CJK 分片，浏览器按字符
+   命中才拉对应文件。子集覆盖 ASCII + 全角标点 + 通用规范汉字/GB2312（8248 字形），
+   与 PDF 嵌入字体同源，保证 Web 预览 ≈ PDF 导出视觉一致。 */
+@font-face {
+  font-family: "Noto Sans SC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/NotoSansSC-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Sans SC";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/NotoSansSC-Bold.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Serif SC";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/NotoSerifSC-Regular.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Noto Serif SC";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("/fonts/NotoSerifSC-Bold.woff2") format("woff2");
+}
+
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
@@ -147,12 +182,13 @@
   }
   body {
     @apply bg-background text-foreground;
+    /* UI 正文用系统字体栈保首屏快：不显式引用 "Noto Sans SC"（已注册 @font-face），
+       避免全局 UI 触发中文字体下载；Noto 只在预览纸张字体栈（lib/layout.ts）首位生效。 */
     font-family:
       var(--font-sans),
       "PingFang SC",
       "Hiragino Sans GB",
       "Microsoft YaHei",
-      "Noto Sans SC",
       "Source Han Sans SC",
       system-ui,
       -apple-system,
@@ -199,6 +235,52 @@
 .resume-page {
   background: var(--card);
   color: var(--foreground);
+}
+
+/* ---- 预览「桌面上的一张纸」质感 ----
+   深色模式下白底简历直接嵌在深色 UI 里对比刺眼。做法分两层：
+   1) 预览列容器（.preview-stage）换成「桌面」色——浅色模式偏暖灰、
+      深色模式略浅于面板底的暖中性色，让白纸像放在桌面而非贴在黑屏上；
+   2) 纸张卡片本身（.preview-stage .resume-page）叠加多层柔和投影 +
+      顶部一道极细高光，模拟纸的厚度与离桌浮起感。
+   只动预览容器与纸张外壳，简历内容渲染（模板内部）不受影响。 */
+.preview-stage {
+  /* 浅色：暖灰桌面（比 --muted 略暖、略深，白纸能显出来） */
+  background-color: oklch(0.965 0.004 90);
+  /* 桌面中央向四周轻微暗角，强化「俯拍桌面」纵深 */
+  background-image: radial-gradient(
+    120% 90% at 50% 0%,
+    transparent 55%,
+    rgb(0 0 0 / 0.035) 100%
+  );
+}
+.dark .preview-stage {
+  /* 深色：略浅且略暖于 --background 的中性桌面（避免纯白 vs 纯黑的生硬对比） */
+  background-color: oklch(0.205 0.006 80);
+  background-image: radial-gradient(
+    120% 90% at 50% 0%,
+    transparent 55%,
+    rgb(0 0 0 / 0.22) 100%
+  );
+}
+
+/* 纸张外壳：多层投影（贴桌近影 + 离桌远影 + 顶部高光描边）。
+   两层 scaled 容器都在 .preview-stage 内才会命中，模板缩略图
+   （DesignPanel 内、不在 stage 里）保持原有 ring-border 不受影响。 */
+.preview-stage .resume-page {
+  border-radius: calc(var(--radius) * 0.8);
+  box-shadow:
+    0 1px 2px rgb(15 23 42 / 0.10),
+    0 4px 12px rgb(15 23 42 / 0.10),
+    0 18px 44px -12px rgb(15 23 42 / 0.22),
+    inset 0 0 0 1px rgb(15 23 42 / 0.06);
+}
+.dark .preview-stage .resume-page {
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.5),
+    0 6px 18px rgb(0 0 0 / 0.42),
+    0 28px 64px -16px rgb(0 0 0 / 0.6),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.55);
 }
 
 /* ---- 进入动画（CSS @keyframes，compositor 驱动） ----

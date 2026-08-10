@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, Palette, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -162,7 +162,7 @@ function cnRing(active: boolean): string {
 }
 
 /** 设计面板内容（模板库 + 排版细调 + 强调色），供右侧面板与左侧栏复用 */
-function DesignControls({ onClose }: { onClose?: () => void }) {
+function DesignControls() {
   const resume = useEditor((s) => s.resume);
   const setTemplate = useEditor((s) => s.setTemplate);
   const setLayout = useEditor((s) => s.setLayout);
@@ -365,11 +365,11 @@ export function DesignPanel({
 }) {
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
-  const setOpen = (v: boolean | ((o: boolean) => boolean)) => {
+  const setOpen = useCallback((v: boolean | ((o: boolean) => boolean)) => {
     const next = typeof v === "function" ? v(open) : v;
     if (openProp === undefined) setOpenState(next);
     onOpenChange?.(next);
-  };
+  }, [onOpenChange, open, openProp]);
 
   useEffect(() => {
     if (!open) return;
@@ -378,7 +378,7 @@ export function DesignPanel({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <>
@@ -408,7 +408,7 @@ export function DesignPanel({
           </div>
 
           <div className="p-4">
-            <DesignControls onClose={() => setOpen(false)} />
+            <DesignControls />
           </div>
         </aside>
       )}

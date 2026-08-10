@@ -1,5 +1,7 @@
 "use client";
 
+/* eslint-disable jsx-a11y/alt-text -- @react-pdf/renderer Image is not a DOM image and has no alt prop. */
+
 import {
   Document,
   Page,
@@ -25,22 +27,57 @@ import {
  * 文字层为真实 <Text>（ATS 友好）。中文：Noto Sans SC / Noto Serif SC（bundled）。
  */
 
-if (typeof window !== "undefined") {
-  Font.register({
-    family: "NotoSansSC",
-    fonts: [
-      { src: "/fonts/NotoSansSC-Regular.otf", fontWeight: "normal" },
-      { src: "/fonts/NotoSansSC-Bold.otf", fontWeight: "bold" },
-    ],
-  });
-  Font.register({
-    family: "NotoSerifSC",
-    fonts: [
-      { src: "/fonts/NotoSerifSC-Regular.otf", fontWeight: "normal" },
-      { src: "/fonts/NotoSerifSC-Bold.otf", fontWeight: "bold" },
-    ],
-  });
-  Font.registerHyphenationCallback((word) => [word]);
+/**
+ * 中文字体性能优化：优先加载 WOFF2 简体中文子集（每字重 ~1.1–1.5MB，
+ * 覆盖 ASCII + 全角标点 + 通用规范汉字/GB2312 简历用字，8248 字形），
+ * 回退到全量 OTF（8–12MB，含全字符集）。react-pdf 不支持 src 数组回退链，
+ * 故按 WOFF2 可用性探测一次性选定源。注册在导出时（动态 import + await）
+ * 才触发，不阻塞首屏与编辑器初始加载。
+ */
+let fontsReadyPromise: Promise<void> | null = null;
+function ensurePdfFonts(): Promise<void> {
+  if (!fontsReadyPromise) {
+    fontsReadyPromise = (async () => {
+      const useWoff2 = await supportsWoff2Font("/fonts/NotoSansSC-Regular.woff2");
+      const ext = useWoff2 ? "woff2" : "otf";
+      const src = (name: string) => `/fonts/${name}.${ext}`;
+
+      Font.register({
+        family: "NotoSansSC",
+        fonts: [
+          { src: src("NotoSansSC-Regular"), fontWeight: "normal" },
+          { src: src("NotoSansSC-Bold"), fontWeight: "bold" },
+        ],
+      });
+      Font.register({
+        family: "NotoSerifSC",
+        fonts: [
+          { src: src("NotoSerifSC-Regular"), fontWeight: "normal" },
+          { src: src("NotoSerifSC-Bold"), fontWeight: "bold" },
+        ],
+      });
+      Font.registerHyphenationCallback((word) => [word]);
+    })();
+  }
+  return fontsReadyPromise;
+}
+
+/**
+ * 探测 react-pdf 能否解析 WOFF2 字体（fetch 前 4 字节应为 wOF2 magic）。
+ * 失败（旧浏览器/文件缺失/网络异常）则回退 OTF 全量，保证导出可用。
+ * 仅 HEAD 探测 4 字节，开销可忽略；真正字体下载在 pdf() 渲染时发生。
+ */
+async function supportsWoff2Font(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { headers: { Range: "bytes=0-3" } });
+    if (!res.ok && res.status !== 206) return false;
+    const buf = await res.arrayBuffer();
+    const b = new Uint8Array(buf);
+    // wOF2 = 0x77 0x4F 0x46 0x32
+    return b[0] === 0x77 && b[1] === 0x4f && b[2] === 0x46 && b[3] === 0x32;
+  } catch {
+    return false;
+  }
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -726,6 +763,8 @@ async function countPages(blob: Blob): Promise<number> {
 
 export async function exportResumePDF(resume: Resume): Promise<void> {
   const b = resume.basics;
+  // 确保中文字体已注册（含 WOFF2 可用性探测）后再渲染，避免 tofu 乱码
+  await ensurePdfFonts();
   let contributions: ContributionWeeks | null = null;
   if (b.githubContributionsVisible && b.githubUsername) {
     try {

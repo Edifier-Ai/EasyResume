@@ -31,6 +31,8 @@ export interface TemplateDetail {
   atsNote: string;
   /** 该模板的强调色行为 */
   accent: string;
+  /** GEO 直接答案（详情页速览块）：一句话说清这套模板适不适合你 */
+  tldr: string;
 }
 
 const ACCENT_ALL = "整页跟随强调色，一键换色不改内容";
@@ -46,6 +48,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "自上而下单栏，标题居左，线性阅读",
     atsNote: "文本提取顺序与视觉阅读顺序完全一致，日期、公司、职位可被主流 ATS 稳定解析。是最稳妥的默认选择。",
     accent: ACCENT_ALL,
+    tldr: "走 ATS 网申、想最稳妥不出错，就选经典单栏：单栏线性结构，机器和真人都能顺着读，是绝大多数投递场景的默认首选。",
   },
   {
     id: "modern",
@@ -57,6 +60,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "左主栏经历 + 右侧栏技能/教育",
     atsNote: "双栏在部分 ATS 中会把左右栏文本交错提取，打乱「公司—职位—时间」的对应关系。建议仅用于人对人传递，网申请换经典单栏。",
     accent: ACCENT_ALL,
+    tldr: "互联网产品/设计/运营、要直接发 HR 或现场面试，可用现代双栏换设计感；但走 ATS 网申请改用经典单栏，避免双栏被机器交错误读。",
   },
   {
     id: "minimal",
@@ -68,6 +72,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "单栏无彩色、细分隔线，留白大",
     atsNote: "单栏线性结构，ATS 解析稳定；无彩色对打印友好。",
     accent: "仅点缀色跟随强调色",
+    tldr: "设计/学术/外企、内容本身很强的人适合极简：单栏无彩色、大留白，ATS 解析稳定、打印友好，让内容自己说话。",
   },
   {
     id: "elegant",
@@ -79,6 +84,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "单栏宋体、标题居中",
     atsNote: "单栏结构解析稳定；居中标题不影响文本层提取。",
     accent: ACCENT_ALL,
+    tldr: "投国企/事业单位/高校等偏正式场合，选典雅：单栏宋体、标题居中，正式稳重，同时单栏结构对 ATS 依然友好。",
   },
   {
     id: "banner-curve",
@@ -90,6 +96,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "顶部弧形彩色页眉 + 单栏正文",
     atsNote: "装饰在页眉背景、正文仍是单栏线性结构，对 ATS 影响小。",
     accent: ACCENT_ALL,
+    tldr: "应届生/初级岗想要一点设计感但不冒险，选弧形页眉：色块只在页眉背景，正文仍是单栏，ATS 友好又比纯单栏更有活力。",
   },
   {
     id: "banner-flat",
@@ -101,6 +108,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "顶部平直彩色页眉 + 单栏正文",
     atsNote: "同弧形页眉——色块在背景层，正文单栏，ATS 友好。",
     accent: ACCENT_ALL,
+    tldr: "互联网/科技公司、校招社招通用，选平直页眉：利落彩色页眉提气场，正文单栏结构 ATS 友好，设计感与稳妥兼得。",
   },
   {
     id: "header-dark",
@@ -112,6 +120,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "顶部深色页眉 + 单栏正文",
     atsNote: "深色仅作用于页眉背景，正文单栏线性，解析稳定。",
     accent: ACCENT_ALL,
+    tldr: "金融/咨询/管理岗想显得沉稳，选深色页眉：深色只压在页眉背景，正文单栏线性，ATS 解析稳定，气质更稳重。",
   },
   {
     id: "sidebar-left",
@@ -123,6 +132,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "左侧彩色边栏（技能/联系）+ 右主栏",
     atsNote: "彩色边栏会被多数 ATS 当成独立文本块，与主栏交错提取，最易打乱经历结构。仅建议人对人传递。",
     accent: ACCENT_ALL,
+    tldr: "设计/创意岗、直接发 HR 用左侧边栏最出效果；但它的 ATS 风险最高，走网申机器筛选务必改用经典单栏。",
   },
   {
     id: "sidebar-right",
@@ -134,6 +144,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "左主栏 + 右侧彩色边栏",
     atsNote: "与左侧边栏同理——双栏交错提取风险高。网申请改用经典单栏。",
     accent: ACCENT_ALL,
+    tldr: "主栏在左、彩色边栏在右，适合设计/创意岗人对人传递；但双栏交错提取的 ATS 风险高，网申机器筛选请改用经典单栏。",
   },
   {
     id: "timeline",
@@ -145,6 +156,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "左侧圆点时间轴串联各段经历",
     atsNote: "时间轴为视觉装饰，但日期与正文的对应关系在部分 ATS 中可能错位；建议人对人传递。",
     accent: ACCENT_ALL,
+    tldr: "职业脉络清晰、直接发 HR 的人适合时间线模板：圆点轴串联经历很有叙事感；但日期在部分 ATS 中可能错位，网申建议换单栏。",
   },
   {
     id: "compact",
@@ -156,6 +168,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "单栏高密度排版",
     atsNote: "单栏线性结构解析稳定；密度高时注意篇幅维度评分。",
     accent: ACCENT_ALL,
+    tldr: "经历多、一页装不下的中高级岗，选紧凑商务：单栏高密度排版能装更多内容，ATS 解析稳定；注意别排太密影响读感。",
   },
   {
     id: "card",
@@ -167,6 +180,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "单栏，各模块为圆角卡片分块",
     atsNote: "卡片为视觉容器，内部仍是单栏线性文本，ATS 影响小。",
     accent: ACCENT_ALL,
+    tldr: "互联网/创意岗想模块化呈现，选卡片分区：圆角卡片分块有设计感，但内部仍是单栏线性文本，对 ATS 影响小、稳妥。",
   },
 ];
 

@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, CalendarDays, UserRound, FlaskConical } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, UserRound, FlaskConical, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { JsonLd, articleJsonLd } from "@/lib/jsonld";
 
 /**
  * 内容页共享骨架（P1 SEO/GEO）。
@@ -45,6 +46,26 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * GEO「直接答案」速览块（TL;DR）。
+ * 放在 Byline 之后、正文之前：50–80 字直接给出该页核心问题的结论，
+ * 是 AI 搜索/答案引擎引用率最高的格式。视觉上左侧竖线 + 图标 + 浅色底，
+ * 与正文区分开，标注「直接回答」。
+ */
+export function Tldr({ children }: { children: React.ReactNode }) {
+  return (
+    <aside
+      aria-label="直接回答"
+      className="rounded-xl border border-primary/25 border-l-4 border-l-primary bg-primary/5 px-5 py-4"
+    >
+      <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
+        <Zap className="size-3.5" /> 直接回答
+      </p>
+      <p className="mt-2 leading-relaxed text-foreground/90">{children}</p>
+    </aside>
+  );
+}
+
 /** 小节标题 */
 export function SubTitle({ children }: { children: React.ReactNode }) {
   return <h3 className="text-base font-semibold sm:text-lg">{children}</h3>;
@@ -60,27 +81,46 @@ export function Byline({
   updated,
   method,
   author = "Easy Resume 团队",
+  article,
 }: {
   /** 最近更新时间（YYYY-MM-DD） */
   updated: string;
   /** 测试/产出方法一句话 */
   method?: string;
   author?: string;
+  /**
+   * 传入即在署名条旁注入 Article JSON-LD（结构化数据统一出口）。
+   * headline/path 与页面 H1、canonical 一致；datePublished/dateModified 用 updated。
+   */
+  article?: { title: string; path: string; desc?: string };
 }) {
   return (
-    <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
-      <span className="inline-flex items-center gap-1.5">
-        <UserRound className="size-3.5" /> 作者：{author}
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <CalendarDays className="size-3.5" /> 更新于 {updated}
-      </span>
-      {method ? (
-        <span className="inline-flex items-center gap-1.5">
-          <FlaskConical className="size-3.5" /> {method}
-        </span>
+    <>
+      {article ? (
+        <JsonLd
+          data={articleJsonLd({
+            headline: article.title,
+            description: article.desc,
+            author,
+            date: updated,
+            path: article.path,
+          })}
+        />
       ) : null}
-    </div>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5">
+          <UserRound className="size-3.5" /> 作者：{author}
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <CalendarDays className="size-3.5" /> 更新于 {updated}
+        </span>
+        {method ? (
+          <span className="inline-flex items-center gap-1.5">
+            <FlaskConical className="size-3.5" /> {method}
+          </span>
+        ) : null}
+      </div>
+    </>
   );
 }
 

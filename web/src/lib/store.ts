@@ -71,6 +71,8 @@ interface EditorState {
   past: Resume[];
   future: Resume[];
   saveStatus: SaveStatus;
+  /** 最近一次成功保存（IndexedDB）的时间戳 ms；null=本次会话尚未保存成功 */
+  lastSaved: number | null;
   loaded: boolean;
   /** 移动端三页签当前项（I2：体检定位前可先切回编辑页签） */
   mobileView: MobileView;
@@ -147,7 +149,7 @@ export const useEditor = create<EditorState>()((set, get) => {
       if (resume) {
         try {
           await saveResume(resume);
-          set({ saveStatus: "saved" });
+          set({ saveStatus: "saved", lastSaved: Date.now() });
         } catch {
           // F8：IndexedDB 不可用/写满等失败不再静默，落 error 态等待手动重试
           set({ saveStatus: "error" });
@@ -197,9 +199,10 @@ export const useEditor = create<EditorState>()((set, get) => {
     past: [],
     future: [],
     saveStatus: "idle",
+    lastSaved: null,
     loaded: false,
     mobileView: "edit",
-    selectedModule: null,
+    selectedModule: "basics",
     moduleCollapsed: false,
     editLocked: false,
     sidePanelW: readPanelW().side,
@@ -212,7 +215,16 @@ export const useEditor = create<EditorState>()((set, get) => {
       const raw = await getResume(id);
       const resume = raw ? migrateResume(raw) : null;
       if (resume) {
-        set({ resume, past: [], future: [], loaded: true, saveStatus: "saved" });
+        set({
+          resume,
+          past: [],
+          future: [],
+          loaded: true,
+          saveStatus: "saved",
+          lastSaved: Date.now(),
+          selectedModule: "basics",
+          moduleCollapsed: false,
+        });
       } else {
         set({ resume: null, loaded: true });
       }
@@ -221,18 +233,34 @@ export const useEditor = create<EditorState>()((set, get) => {
 
     newResume: (templateId = "classic") => {
       const resume = createResume(templateId);
-      set({ resume, past: [], future: [], loaded: true, saveStatus: "saving" });
+      set({
+        resume,
+        past: [],
+        future: [],
+        loaded: true,
+        saveStatus: "saving",
+        selectedModule: "basics",
+        moduleCollapsed: false,
+      });
       void saveResume(resume)
-        .then(() => set({ saveStatus: "saved" }))
+        .then(() => set({ saveStatus: "saved", lastSaved: Date.now() }))
         .catch(() => set({ saveStatus: "error" }));
       return resume;
     },
 
     setActive: (resume) => {
       const migrated = migrateResume(resume);
-      set({ resume: migrated, past: [], future: [], loaded: true, saveStatus: "saving" });
+      set({
+        resume: migrated,
+        past: [],
+        future: [],
+        loaded: true,
+        saveStatus: "saving",
+        selectedModule: "basics",
+        moduleCollapsed: false,
+      });
       void saveResume(migrated)
-        .then(() => set({ saveStatus: "saved" }))
+        .then(() => set({ saveStatus: "saved", lastSaved: Date.now() }))
         .catch(() => set({ saveStatus: "error" }));
     },
 
@@ -516,7 +544,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         set({ saveStatus: "saving" });
         try {
           await saveResume(resume);
-          set({ saveStatus: "saved" });
+          set({ saveStatus: "saved", lastSaved: Date.now() });
         } catch {
           // F8：失败不再让调用方拿到 unhandled rejection，落 error 态由 UI 引导重试
           set({ saveStatus: "error" });
@@ -531,7 +559,7 @@ export const useEditor = create<EditorState>()((set, get) => {
       set({ saveStatus: "saving", _saveTimer: null });
       try {
         await saveResume(resume);
-        set({ saveStatus: "saved" });
+        set({ saveStatus: "saved", lastSaved: Date.now() });
       } catch {
         set({ saveStatus: "error" });
       }

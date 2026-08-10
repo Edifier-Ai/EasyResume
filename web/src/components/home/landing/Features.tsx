@@ -23,6 +23,7 @@ import {
 import { AGENTS } from "@/lib/agents";
 import { DIMENSION_LABELS } from "@/lib/checkup/engine";
 import type { CheckupDimensionId } from "@/lib/types";
+import { HrAvatar } from "@/components/screening/HrAvatar";
 
 /* ------------------------------------------------------------------ */
 /* 图形一：体检报告卡片（原创 mock，数据仅用于展示）                      */
@@ -99,12 +100,7 @@ function ScreeningGraphic() {
               key={a.id}
               className="flex items-center gap-3 rounded-lg border border-border bg-background px-3 py-2"
             >
-              <span
-                className="flex size-7 shrink-0 items-center justify-center rounded-full text-sm"
-                style={{ backgroundColor: `${a.accentColor}26` }}
-              >
-                {a.avatar}
-              </span>
+              <HrAvatar agentId={a.id} size={28} className="shrink-0" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-xs font-medium">{a.displayName}</p>
                 <p className="truncate text-[11px] text-muted-foreground">

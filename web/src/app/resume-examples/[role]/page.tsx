@@ -7,6 +7,7 @@ import {
   SectionTitle,
   SubTitle,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -71,7 +72,9 @@ export default async function ResumeExampleDetailPage({
       </div>
 
       <div className="mx-auto max-w-3xl space-y-10 px-4 py-12">
-        <Byline updated="2026-08-09" method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements" />
+        <Byline updated="2026-08-09" method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements" article={{ title: `${e.title}简历示例`, path: `/resume-examples/${e.slug}` }} />
+
+        <Tldr>{e.tldr}</Tldr>
 
         {/* 写法要点 */}
         <section className="rounded-xl border border-primary/20 bg-primary/5 p-5">

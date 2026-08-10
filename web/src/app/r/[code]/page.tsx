@@ -1,10 +1,13 @@
 import Link from "next/link";
+import Image from "next/image";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CheckCircle2, XCircle, FileText, Clock, Sparkles } from "lucide-react";
+import { CheckCircle2, XCircle, Clock, Sparkles, ArrowRight } from "lucide-react";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
+import { HrAvatar } from "@/components/screening/HrAvatar";
 import { lookupShare } from "@/lib/share-store";
 import type { ShareSnapshot } from "@/lib/types";
+import { BRAND_ICON_SRC } from "@/lib/brand-assets";
 
 export const dynamic = "force-dynamic";
 
@@ -93,16 +96,11 @@ function ExpiredShare() {
           报告快照已按发布时的 30 天承诺自动删除——说删就删，绝不拖堂。
         </p>
 
-        {/* 五位 HR 头像预览 */}
+        {/* 五位 HR 徽章预览 */}
         <div className="mt-8 flex justify-center -space-x-2">
           {AGENTS.map((a) => (
-            <span
-              key={a.id}
-              title={a.displayName}
-              className="flex size-11 items-center justify-center rounded-full text-xl ring-2 ring-slate-900"
-              style={{ backgroundColor: `${a.accentColor}33` }}
-            >
-              {a.avatar}
+            <span key={a.id} title={a.displayName} className="ring-2 ring-slate-900 rounded-full">
+              <HrAvatar agentId={a.id} size={44} />
             </span>
           ))}
         </div>
@@ -115,6 +113,22 @@ function ExpiredShare() {
           className="mt-6 block rounded-xl bg-primary py-4 text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
         >
           现场做一个：免费测你的简历能过几关 →
+        </Link>
+
+        {/* 回流钩子：来历说明 + 首页入口（与正常分享页同款，不抢主 CTA） */}
+        <Link
+          href="/"
+          className="group mt-4 flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 py-3 text-left text-sm ring-1 ring-white/10 transition-colors hover:bg-white/[0.08]"
+        >
+          <span className="text-slate-400">
+            这份简历是用 <span className="font-medium text-slate-200">Easy Resume</span> 做的
+            <span className="mx-1.5 text-slate-600">·</span>
+            免费在线简历制作 + AI 体检 + 5 位 HR 首筛
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-300">
+            我也要做一份
+            <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+          </span>
         </Link>
 
         <p className="mt-6 text-xs text-slate-500">{AGENT_DISCLAIMER}</p>
@@ -131,9 +145,14 @@ function ShareView({ snapshot }: { snapshot: ShareSnapshot }) {
       <div className="mx-auto max-w-2xl px-4 py-10">
         {/* Header */}
         <div className="mb-8 text-center">
-          <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-primary text-white shadow-lg">
-            <FileText className="size-6" />
-          </div>
+          <Image
+            src={BRAND_ICON_SRC}
+            alt=""
+            aria-hidden="true"
+            width={48}
+            height={48}
+            className="mx-auto mb-4 size-12 rounded-xl shadow-lg"
+          />
           <h1 className="text-2xl font-bold">这份简历，被 5种招聘视角犀利点评了</h1>
           <p className="mt-2 text-sm text-slate-400">Easy Resume · 六秒首筛</p>
           {/* S3-2：演示态角标——演示结果不能以「真实 HR 点评」面貌传播 */}
@@ -161,12 +180,7 @@ function ShareView({ snapshot }: { snapshot: ShareSnapshot }) {
             return (
               <div key={r.agentId} className="rounded-2xl bg-white/5 p-5 ring-1 ring-white/10">
                 <div className="flex items-center gap-3">
-                  <span
-                    className="flex size-10 items-center justify-center rounded-full text-xl"
-                    style={{ backgroundColor: `${agent.accentColor}33` }}
-                  >
-                    {agent.avatar}
-                  </span>
+                  <HrAvatar agentId={agent.id} size={40} className="shrink-0" />
                   <div className="flex-1">
                     <p className="font-semibold">{agent.displayName}</p>
                     <div className="mt-0.5 flex flex-wrap gap-1">
@@ -204,6 +218,22 @@ function ShareView({ snapshot }: { snapshot: ShareSnapshot }) {
           className="mt-8 block rounded-xl bg-primary py-4 text-center text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
         >
           你的简历能过几关？在 Easy Resume 免费测 →
+        </Link>
+
+        {/* 回流钩子：不动声色的来历说明 + 首页入口，不抢简历主体 */}
+        <Link
+          href="/"
+          className="group mt-4 flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 py-3 text-sm ring-1 ring-white/10 transition-colors hover:bg-white/[0.08]"
+        >
+          <span className="text-slate-400">
+            这份简历是用 <span className="font-medium text-slate-200">Easy Resume</span> 做的
+            <span className="mx-1.5 text-slate-600">·</span>
+            免费在线简历制作 + AI 体检 + 5 位 HR 首筛
+          </span>
+          <span className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-300">
+            我也要做一份
+            <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
+          </span>
         </Link>
 
         <p className="mt-6 text-center text-xs text-slate-500">{AGENT_DISCLAIMER}</p>

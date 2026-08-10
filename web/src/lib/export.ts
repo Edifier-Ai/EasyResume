@@ -21,7 +21,7 @@ export function resumeFileName(resume: Resume, ext: string): string {
 /** E1.6 导出 JSON：符合本项目 Schema，可重新导入还原 */
 export function exportResumeJSON(resume: Resume) {
   const payload = {
-    $schema: "https://resume.easylab.com/schema/resume-v1.json",
+    $schema: "https://resume.esaylab.com/schema/resume-v1.json",
     exportedAt: new Date().toISOString(),
     resume,
   };

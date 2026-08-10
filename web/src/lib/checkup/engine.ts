@@ -99,6 +99,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: hits[0],
+        rewriteKind: "buzz",
         penalty: hits.length * PENALTY.buzzPerHit,
       });
     }
@@ -119,6 +120,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: hits[0],
+        rewriteKind: "adjective",
         penalty: hits.length * PENALTY.adjPerHit,
       });
     }
@@ -139,6 +141,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: h,
+        rewriteKind: "vague",
         penalty: PENALTY.vaguePerHit,
       });
     }
@@ -219,6 +222,7 @@ function detectQuantification(items: FlatItem[]) {
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: weakHit,
+        rewriteKind: "weakVerb",
         // 维度分为比率制，此扣分对应 score - weakWithoutNumber*8 一段（I7-2）
         penalty: PENALTY.weakVerbNoNumber,
       });

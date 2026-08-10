@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { OfflineBanner } from "@/components/shared/OfflineBanner";
+import { JsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/jsonld";
 import {
   SITE_URL,
   SITE_NAME,
@@ -43,6 +44,14 @@ export const metadata: Metadata = {
   authors: [{ name: SITE_AUTHOR }],
   creator: SITE_AUTHOR,
   publisher: SITE_NAME,
+  // ImageGen 品牌图标经 file convention 自动注入；此处显式声明尺寸与旧浏览器兜底。
+  icons: {
+    icon: [
+      { url: "/icon.png", type: "image/png", sizes: "512x512" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: { url: "/apple-icon.png", type: "image/png", sizes: "180x180" },
+  },
   alternates: {
     canonical: "/",
   },
@@ -68,6 +77,21 @@ export const metadata: Metadata = {
     description: SITE_DESCRIPTION,
     images: [SITE_OG_IMAGE],
   },
+  /**
+   * 百度/移动端专属 meta（SEO §搜索引擎适配）。
+   * `other` 只产出 `<meta name=...>`；`http-equiv="Cache-Control"`（防百度转码）
+   * metadata API 不支持，见下方 RootLayout 的原生 <head> 注入。
+   * baidu-site-verification：备案后在百度搜索资源平台验证站点（HTML 标签方式），
+   * 把 content 值配进环境变量 BAIDU_SITE_VERIFICATION 即自动输出；未配置时
+   * 不渲染该标签（默认未启用）。与主动推送脚手架配套，见 docs/deploy/baidu-seo.md。
+   */
+  other: {
+    "applicable-device": "pc,mobile",
+    MobileOptimized: "width",
+    ...(process.env.BAIDU_SITE_VERIFICATION
+      ? { "baidu-site-verification": process.env.BAIDU_SITE_VERIFICATION }
+      : {}),
+  },
 };
 
 export const viewport: Viewport = {
@@ -90,6 +114,17 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
+      <head>
+        {/*
+          防百度转码（SEO §搜索引擎适配）。metadata `other` 不支持 http-equiv，
+          按 Next 16 App Router 约定在根 layout 的 <head> 直接渲染原生 meta。
+          React 的 httpEquiv 属性渲染为 http-equiv。
+        */}
+        <meta httpEquiv="Cache-Control" content="no-transform" />
+        <meta httpEquiv="Cache-Control" content="no-siteapp" />
+        {/* 全站 JSON-LD：Organization + WebSite（品牌/站点实体识别，GEO） */}
+        <JsonLd data={{ "@graph": [organizationJsonLd(), websiteJsonLd()] }} />
+      </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <Providers>
           {/* F8-5：断网全局横幅（online/offline 监听，在线时不渲染） */}

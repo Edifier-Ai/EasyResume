@@ -5,6 +5,7 @@ import {
   ContentHero,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -29,7 +30,13 @@ export default function ResumeExamplesPage() {
         desc="不是「简历怎么写」的空谈，而是五份完整、可直接参考的范例。每条经历都演示「动作 + 量化结果」的正确表达，并标注写法要点。"
       />
       <div className="mx-auto max-w-4xl space-y-10 px-4 py-12">
-        <Byline updated="2026-08-09" method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements" />
+        <Byline updated="2026-08-09" method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements" article={{ title: "完整简历示例：看懂一份好简历长什么样", path: "/resume-examples" }} />
+
+        <Tldr>
+          示例库覆盖五个高频场景：前端、产品经理、运营、应届生、转行/转岗。
+          每份都演示「动作 + 量化结果」的正确表达并标注要点——照它的写法把数字补进
+          你的经历，再进编辑器改姓名与细节即可。
+        </Tldr>
 
         <Prose>
           <p>

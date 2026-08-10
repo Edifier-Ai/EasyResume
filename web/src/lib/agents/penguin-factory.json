@@ -1,7 +1,7 @@
 {
   "id": "penguin-factory",
   "displayName": "企鹅厂 HR · 阿May",
-  "avatar": "🐧",
+  "avatar": "/brand/hr/penguin-factory.webp",
   "accentColor": "#0ea5e9",
   "scanSeconds": 7,
   "weights": {

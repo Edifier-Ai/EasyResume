@@ -7,6 +7,7 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
@@ -31,7 +32,13 @@ export default function ResumeBuilderPage() {
         desc="不用装软件、不用注册。打开浏览器就能做一份排版专业、ATS 能读懂的简历——12 套模板一键切换不丢内容，导出 PDF 文字层真实可选中。"
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-09" method="功能以产品实际行为为准" />
+        <Byline updated="2026-08-09" method="功能以产品实际行为为准" article={{ title: "免费在线简历制作：写好、调好、直接导出", path: "/resume-builder" }} />
+
+        <Tldr>
+          无需注册、打开即用：结构化编辑器填内容 → 从 12 套模板选一套一键切换 →
+          微调字号/行高/强调色 → 导出 PDF（文字层 ATS 友好）。数据只存浏览器本地，
+          写完可接 AI 体检与 5种视角首筛。
+        </Tldr>
 
         <section className="space-y-4">
           <SectionTitle>它能帮你做什么</SectionTitle>

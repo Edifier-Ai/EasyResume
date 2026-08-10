@@ -13,6 +13,8 @@ import {
   Lock,
   MapPin,
   CheckCircle2,
+  Crosshair,
+  Copy,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -33,6 +35,7 @@ import {
   SCREENING_GATE_MIN_TOTAL,
   isPositiveNote,
 } from "@/lib/checkup/engine";
+import { analyzeJdMatch, type JdMatchResult } from "@/lib/checkup/jdMatch";
 import {
   isResumeReadyForScreening,
   useScreening,
@@ -41,6 +44,7 @@ import {
 } from "@/lib/screening";
 import { AGENTS } from "@/lib/agents";
 import { locateSection } from "@/lib/locate";
+import { RewriteButton } from "./RewriteButton";
 import { saveCheckupSnapshot } from "@/lib/db";
 import { hashResumeContent } from "@/lib/schema";
 import { cn } from "@/lib/utils";
@@ -98,6 +102,11 @@ export function CheckupPanel() {
   const [issuesExpanded, setIssuesExpanded] = useState(false);
   // AI 首筛卡（高阶/低频）默认收成一行，点击展开完整卡
   const [aiExpanded, setAiExpanded] = useState(false);
+  // JD 匹配卡：会话态即可（JD 不落库，关掉/切简历即清）
+  const [jdExpanded, setJdExpanded] = useState(false);
+  const [jdText, setJdText] = useState("");
+  const [jdResult, setJdResult] = useState<JdMatchResult | null>(null);
+  const [jdError, setJdError] = useState<string | null>(null);
 
   // I7-5：上一份 report —— 「+N ↑」回血与 60/80 里程碑的基线
   const prevReportRef = useRef<CheckupReport | null>(null);
@@ -258,15 +267,77 @@ export function CheckupPanel() {
   // I2-1：移动端体检页签的编辑区 display:none —— 先切回 edit 页签，
   // 等一帧渲染完成再定位（locate.ts 自带隐藏节点重试兜底）
   const locateIssue = (issue: CheckupIssue) => {
-    useEditor.getState().setMobileView("edit");
+    const st = useEditor.getState();
+    st.setMobileView("edit");
+
+    // 桌面三栏只渲染选中模块的编辑卡：定位前先把目标模块选中并展开，
+    // 否则目标条目的 data-item-id 节点根本没渲染，locateSection 找不到
+    const sid = issue.targetSectionId;
+    if (sid) {
+      if (st.selectedModule !== sid) {
+        st.setSelectedModule(sid);
+      } else if (st.moduleCollapsed) {
+        st.setSelectedModule(sid); // 已选中但折叠：再点一次展开
+      }
+    }
+
+    // 隐藏条目/分区提示（定位仍能落到编辑器里的条目节点，只是它在预览里不渲染）
+    const sec = resume.sections.find((s) => s.id === sid);
+    const itm = sec?.items.find((i) => i.id === issue.targetItemId);
+    const secHidden = sec && (sec.visible ?? true) === false;
+    const itmHidden = itm && (itm.visible ?? true) === false;
+    if (secHidden || itmHidden) {
+      toast.info(
+        secHidden
+          ? `「${sec?.title ?? "该模块"}」当前隐藏，已为你定位到编辑区`
+          : "该条目当前隐藏，已为你定位到编辑区"
+      );
+    }
+
     requestAnimationFrame(() => {
-      locateSection(issue.targetSectionId, issue.targetItemId);
+      requestAnimationFrame(() => {
+        locateSection(issue.targetSectionId, issue.targetItemId);
+      });
     });
   };
 
   const launchScreening = () => {
     setScreeningOpen(true);
     void startScreening(resume);
+  };
+
+  const runJdMatch = () => {
+    if (!resume) return;
+    const trimmed = jdText.trim();
+    if (!trimmed) {
+      setJdError("先粘贴一段岗位 JD 再分析");
+      setJdResult(null);
+      return;
+    }
+    if (trimmed.replace(/\s+/g, "").length < 30) {
+      setJdError("JD 太短（不足 30 字），关键词提取不可靠，多贴几行职责/要求");
+      setJdResult(null);
+      return;
+    }
+    const result = analyzeJdMatch(trimmed, resume);
+    if (!result || result.jdKeywords.length === 0) {
+      setJdError("没能从这段 JD 提取到有效关键词，换一段包含职责/任职要求的文本试试");
+      setJdResult(null);
+      return;
+    }
+    setJdError(null);
+    setJdResult(result);
+    if (result.jdKeywords.length < 3) {
+      setJdError("只提取到很少关键词，匹配度仅供参考；建议贴完整的 JD（含任职要求）");
+    }
+  };
+
+  const copyMissing = () => {
+    if (!jdResult || jdResult.missing.length === 0) return;
+    void navigator.clipboard
+      .writeText(jdResult.missing.join("、"))
+      .then(() => toast.success(`已复制 ${jdResult.missing.length} 个缺失关键词`))
+      .catch(() => toast.error("复制失败，请手动选择"));
   };
 
   const handleScreen = () => {
@@ -386,30 +457,37 @@ export function CheckupPanel() {
                     <div className="animate-enter-fade mt-1.5 max-h-48 space-y-1 overflow-y-auto pr-1">
                       <AnimatePresence initial={false}>
                         {actionableIssues.map((issue, i) => (
-                          <motion.button
+                          <motion.div
                             key={issue.id}
-                            type="button"
                             initial={{ opacity: 0, y: 6 }}
                             animate={{ opacity: 1, y: 0 }}
                             exit={{ opacity: 0, y: -4 }}
                             transition={{ delay: i * 0.04, duration: 0.25, ease: "easeOut" }}
-                            onClick={() => locateIssue(issue)}
-                            title="点击定位到对应段落，去修改"
-                            className="flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:bg-muted"
+                            className="flex w-full items-start gap-1.5 rounded-md px-1.5 py-1 text-xs hover:bg-muted"
                           >
-                            <IssueIcon severity={issue.severity} />
-                            <span className="min-w-0 flex-1 leading-relaxed text-foreground/90">
-                              {issue.message}
-                            </span>
-                            {typeof issue.penalty === "number" && issue.penalty > 0 && (
-                              <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
-                                -{issue.penalty} 分
+                            <button
+                              type="button"
+                              onClick={() => locateIssue(issue)}
+                              title="点击定位到对应段落，去修改"
+                              className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
+                            >
+                              <IssueIcon severity={issue.severity} />
+                              <span className="min-w-0 flex-1 leading-relaxed text-foreground/90">
+                                {issue.message}
                               </span>
+                              {typeof issue.penalty === "number" && issue.penalty > 0 && (
+                                <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
+                                  -{issue.penalty} 分
+                                </span>
+                              )}
+                              {(issue.targetSectionId || issue.targetItemId) && (
+                                <MapPin className="mt-0.5 size-3 shrink-0 text-primary/70" />
+                              )}
+                            </button>
+                            {issue.rewriteKind && (
+                              <RewriteButton issue={issue} />
                             )}
-                            {(issue.targetSectionId || issue.targetItemId) && (
-                              <MapPin className="mt-0.5 size-3 shrink-0 text-primary/70" />
-                            )}
-                          </motion.button>
+                          </motion.div>
                         ))}
                       </AnimatePresence>
                     </div>
@@ -537,6 +615,143 @@ export function CheckupPanel() {
                       {describeScreeningMode()}
                       <span aria-hidden>·</span>数据不出本地
                     </p>
+                  </div>
+                )}
+              </div>
+
+              {/* JD 关键词匹配：本地确定性分析，零配额；默认收成一行，展开后粘贴 JD */}
+              <div
+                className={cn(
+                  "animate-enter-fade-up rounded-xl border border-border/80 bg-muted/30",
+                  jdExpanded ? "p-2.5" : "px-2.5 py-1.5"
+                )}
+                style={{ animationDelay: "160ms" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setJdExpanded((v) => !v)}
+                  aria-expanded={jdExpanded}
+                  className="flex w-full items-center gap-1.5 text-left"
+                >
+                  <Crosshair className="size-3.5 text-primary" />
+                  <span className="text-xs font-medium">按 JD 匹配</span>
+                  {!jdExpanded && (
+                    <span className="text-[11px] text-muted-foreground">
+                      {jdResult ? `· 匹配度 ${jdResult.score}%` : "· 粘贴岗位 JD 看关键词覆盖"}
+                    </span>
+                  )}
+                  <span className="flex-1" />
+                  {jdExpanded ? (
+                    <ChevronUp className="size-3.5 shrink-0 text-muted-foreground" />
+                  ) : (
+                    <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                  )}
+                </button>
+
+                {jdExpanded && (
+                  <div className="animate-enter-fade mt-2 space-y-2">
+                    <textarea
+                      value={jdText}
+                      onChange={(e) => setJdText(e.target.value)}
+                      placeholder="粘贴岗位 JD（岗位职责 + 任职要求），分析简历的关键词覆盖度。纯本地分析，不上传。"
+                      rows={4}
+                      className="w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-xs leading-relaxed placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    {jdError && (
+                      <p className="flex items-start gap-1 text-[11px] text-warning">
+                        <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                        {jdError}
+                      </p>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="w-full"
+                      onClick={runJdMatch}
+                    >
+                      <Crosshair className="size-3.5" />
+                      分析匹配度
+                    </Button>
+
+                    {jdResult && (
+                      <div className="animate-enter-fade space-y-2 border-t border-border/60 pt-2">
+                        {/* 匹配度大数字，复用体检分数色阶 */}
+                        <div className="flex items-center gap-3">
+                          <ScoreRing
+                            score={jdResult.score}
+                            size={56}
+                            label={null}
+                            numberClassName="text-base"
+                          />
+                          <div className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
+                            <p>
+                              覆盖{" "}
+                              <span className="font-semibold text-foreground">
+                                {jdResult.matched.length}/{jdResult.jdKeywords.length}
+                              </span>{" "}
+                              个 JD 关键词
+                            </p>
+                            <p className="mt-0.5">
+                              {jdResult.score >= 70
+                                ? "覆盖不错，投递有底气"
+                                : jdResult.score >= 40
+                                  ? "还有缺口，把缺失关键词自然补进经历"
+                                  : "覆盖偏低，核对岗位方向或补充相关经历"}
+                            </p>
+                          </div>
+                        </div>
+
+                        {jdResult.matched.length > 0 && (
+                          <div>
+                            <p className="mb-1 text-[11px] font-medium text-success">
+                              已覆盖 {jdResult.matched.length}
+                            </p>
+                            <div className="flex flex-wrap gap-1">
+                              {jdResult.matched.map((kw) => (
+                                <span
+                                  key={`m-${kw}`}
+                                  className="rounded-full bg-success/10 px-2 py-0.5 text-[11px] text-success ring-1 ring-success/25"
+                                >
+                                  {kw}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {jdResult.missing.length > 0 && (
+                          <div>
+                            <div className="mb-1 flex items-center gap-1.5">
+                              <p className="text-[11px] font-medium text-warning">
+                                缺失 {jdResult.missing.length}（建议补充）
+                              </p>
+                              <button
+                                type="button"
+                                onClick={copyMissing}
+                                title="复制全部缺失关键词"
+                                className="flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                              >
+                                <Copy className="size-3" />
+                                复制
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1">
+                              {jdResult.missing.map((kw) => (
+                                <span
+                                  key={`x-${kw}`}
+                                  className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning ring-1 ring-warning/25"
+                                >
+                                  {kw}
+                                </span>
+                              ))}
+                            </div>
+                            <p className="mt-1.5 text-[10px] leading-relaxed text-muted-foreground">
+                              只补真实会用的：把关键词写进对应经历的具体动作里，别堆砌。
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

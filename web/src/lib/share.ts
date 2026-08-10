@@ -2,6 +2,11 @@ import QRCode from "qrcode";
 import { customAlphabet } from "nanoid";
 import type { Resume, ScreeningReport, ShareSnapshot } from "./types";
 import { AGENTS } from "./agents";
+import {
+  BRAND_ICON_SRC,
+  hrAvatarPngSrc,
+  loadBrowserImage,
+} from "./brand-assets";
 
 /**
  * 分享（Epic 4，增长引擎）。
@@ -30,6 +35,43 @@ export interface BuildSnapshotOptions {
   isDemo?: boolean;
 }
 
+/**
+ * P0 隐私：清洗 rememberedKeywords 里的个人识别词。
+ * 关键词随快照进分享页，绝不能带出姓名/岗位/地点/邮箱/电话/公司名。
+ * 演示生成器已规避（demo.ts 只取技能），此处兜底真实 LLM 输出。
+ */
+function sanitizeKeywords(keywords: string[], resume?: Resume): string[] {
+  if (!resume) return keywords;
+  const b = resume.basics;
+  const identity: string[] = [];
+  if (b.name) identity.push(b.name);
+  if (b.label) identity.push(b.label);
+  if (b.location) identity.push(b.location);
+  if (b.email) identity.push(b.email);
+  if (b.phone) identity.push(b.phone);
+  // 公司/组织候选：工作/项目条目标题
+  for (const s of resume.sections) {
+    for (const it of s.items) {
+      if (it.heading) identity.push(it.heading);
+    }
+  }
+  const norm = (v: string) => v.replace(/\s+/g, "").toLowerCase();
+  const ids = identity.map(norm).filter((v) => v.length >= 2 && v.length <= 24);
+  return keywords.filter((k) => {
+    const nk = norm(k);
+    if (!nk || nk.length < 1) return false;
+    if (nk.length >= 2) {
+      // 双向包含匹配仅对 ≥2 字生效，避免 1 字符技能词误伤
+      if (ids.some((id) => nk === id || nk.includes(id) || id.includes(nk))) return false;
+    } else if (ids.some((id) => id === nk)) {
+      return false;
+    }
+    // 纯号码（电话/工号）与邮箱形态
+    if (/^\d{6,}$/.test(nk) || nk.includes("@")) return false;
+    return true;
+  });
+}
+
 export function buildShareSnapshot(
   report: ScreeningReport,
   resume?: Resume,
@@ -38,9 +80,13 @@ export function buildShareSnapshot(
   const now = Date.now();
   const THIRTY_DAYS = 30 * 24 * 60 * 60 * 1000;
   const exclude = new Set(options?.excludeAgentIds ?? []);
-  const results = exclude.size
+  const results = (exclude.size
     ? report.results.filter((r) => !exclude.has(r.agentId))
-    : report.results;
+    : report.results
+  ).map((r) => ({
+    ...r,
+    rememberedKeywords: sanitizeKeywords(r.rememberedKeywords, resume),
+  }));
   const isDemo = Boolean(options?.isDemo ?? report.isDemo);
   return {
     code: createShareCode(),
@@ -136,6 +182,27 @@ function truncateToWidth(
   return t + "…";
 }
 
+function drawRoundImage(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
+  cx: number,
+  cy: number,
+  radius: number,
+  ringColor: string
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.clip();
+  ctx.drawImage(image, cx - radius, cy - radius, radius * 2, radius * 2);
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.strokeStyle = ringColor;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+}
+
 /**
  * 生成分享图（S2/S3-3）。
  *
@@ -154,6 +221,13 @@ export async function generateShareImage(
   canvas.width = W;
   canvas.height = H;
   const ctx = canvas.getContext("2d")!;
+  const [brandImage, ...avatarImageList] = await Promise.all([
+    loadBrowserImage(BRAND_ICON_SRC),
+    ...AGENTS.map((agent) => loadBrowserImage(hrAvatarPngSrc(agent.id))),
+  ]);
+  const avatarImages = new Map(
+    AGENTS.map((agent, index) => [agent.id, avatarImageList[index]] as const)
+  );
 
   // 背景
   const grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -163,13 +237,18 @@ export async function generateShareImage(
   ctx.fillRect(0, 0, W, H);
 
   // 标题
+  ctx.save();
+  roundRect(ctx, 60, 52, 58, 58, 14);
+  ctx.clip();
+  ctx.drawImage(brandImage, 60, 52, 58, 58);
+  ctx.restore();
   ctx.fillStyle = "#ffffff";
-  ctx.font = `bold 52px ${FONT}`;
-  ctx.fillText("我的简历，被 5 位大厂 HR 毒舌了", 60, 110);
+  ctx.font = `bold 46px ${FONT}`;
+  ctx.fillText("我的简历，被 5 位大厂 HR 毒舌了", 138, 98);
 
   ctx.font = `28px ${FONT}`;
   ctx.fillStyle = "#94a3b8";
-  ctx.fillText("Easy Resume · 六秒首筛", 60, 160);
+  ctx.fillText("Easy Resume · 六秒首筛", 138, 140);
 
   // S3-3：演示角标（右上角，与分享页角标呼应）
   if (snapshot.isDemo) {
@@ -209,18 +288,19 @@ export async function generateShareImage(
     roundRect(ctx, 60, y, W - 120, 140, 20);
     ctx.fill();
 
-    ctx.font = "40px sans-serif";
-    ctx.fillStyle = "#ffffff";
-    ctx.fillText(agent.avatar, 88, y + 62);
+    const avatarImage = avatarImages.get(agent.id);
+    if (avatarImage) {
+      drawRoundImage(ctx, avatarImage, 118, y + 70, 44, agent.accentColor);
+    }
 
     ctx.font = `bold 30px ${FONT}`;
     ctx.fillStyle = "#ffffff";
-    ctx.fillText(agent.displayName, 170, y + 52);
+    ctx.fillText(agent.displayName, 184, y + 52);
 
     ctx.font = `26px ${FONT}`;
     ctx.fillStyle = "#94a3b8";
     const roast = r.roast.length > 30 ? r.roast.slice(0, 30) + "…" : r.roast;
-    ctx.fillText(`“${roast}”`, 170, y + 100);
+    ctx.fillText(`“${roast}”`, 184, y + 100);
 
     ctx.font = "bold 44px sans-serif";
     ctx.fillStyle = r.passed ? "#34d399" : "#f87171";

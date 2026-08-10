@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { AGENTS } from "@/lib/agents";
 import { cn } from "@/lib/utils";
+import { HrAvatar } from "@/components/screening/HrAvatar";
 
 /** 得分 → 语义色（hex，供圆环/进度条等「图形填充」共用） */
 export function scoreHex(score: number): string {
@@ -151,17 +152,15 @@ export function AgentAvatarGroup({
           transition={{ delay: i * 0.06, type: "spring", stiffness: 320, damping: 20 }}
           title={a.displayName}
           className={cn(
-            "relative flex select-none items-center justify-center rounded-full ring-2 ring-background",
+            "relative flex select-none items-center justify-center overflow-hidden rounded-full ring-2 ring-background",
             active && "animate-pulse"
           )}
           style={{
             width: size,
             height: size,
-            backgroundColor: `${a.accentColor}33`,
-            fontSize: size * 0.55,
           }}
         >
-          {a.avatar}
+          <HrAvatar agentId={a.id} size={size} />
         </motion.span>
       ))}
     </div>

@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { RichTextEditor } from "./RichTextEditor";
 import { useEditor } from "@/lib/store";
+import { validateDateRange } from "@/lib/validate";
+import { cn } from "@/lib/utils";
 import type { ContentItem, SectionType } from "@/lib/types";
 
 interface ItemEditorProps {
@@ -20,6 +23,9 @@ interface ItemEditorProps {
 export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps) {
   const updateItem = useEditor((s) => s.updateItem);
   const updateItemText = useEditor((s) => s.updateItemText);
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  const checkDates = () => setDateError(validateDateRange(item.dates?.start, item.dates?.end));
 
   return (
     <div className="space-y-2">
@@ -89,31 +95,44 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
       )}
 
       {showDates && (
-        <div className="flex items-center gap-2">
-          <Input
-            type="month"
-            value={item.dates?.start ?? ""}
-            onChange={(e) =>
-              updateItem(sectionId, item.id, {
-                dates: { ...item.dates, start: e.target.value },
-              })
-            }
-            className="h-8 w-40 text-xs"
-            aria-label="开始时间"
-          />
-          <span className="text-xs text-muted-foreground">至</span>
-          <Input
-            type="month"
-            value={item.dates?.end ?? ""}
-            onChange={(e) =>
-              updateItem(sectionId, item.id, {
-                dates: { ...item.dates, end: e.target.value },
-              })
-            }
-            className="h-8 w-40 text-xs"
-            placeholder="留空 = 至今"
-            aria-label="结束时间"
-          />
+        <div className="space-y-1">
+          <div className="flex items-center gap-2">
+            <Input
+              type="month"
+              value={item.dates?.start ?? ""}
+              onChange={(e) => {
+                updateItem(sectionId, item.id, {
+                  dates: { ...item.dates, start: e.target.value },
+                });
+                if (dateError) setDateError(null);
+              }}
+              onBlur={checkDates}
+              aria-invalid={!!dateError}
+              className={cn("h-8 w-40 text-xs", dateError && "border-destructive focus-visible:ring-destructive/40")}
+              aria-label="开始时间"
+            />
+            <span className="text-xs text-muted-foreground">至</span>
+            <Input
+              type="month"
+              value={item.dates?.end ?? ""}
+              onChange={(e) => {
+                updateItem(sectionId, item.id, {
+                  dates: { ...item.dates, end: e.target.value },
+                });
+                if (dateError) setDateError(null);
+              }}
+              onBlur={checkDates}
+              aria-invalid={!!dateError}
+              className={cn("h-8 w-40 text-xs", dateError && "border-destructive focus-visible:ring-destructive/40")}
+              placeholder="留空 = 至今"
+              aria-label="结束时间"
+            />
+          </div>
+          {dateError && (
+            <p role="alert" className="text-xs text-destructive">
+              {dateError}
+            </p>
+          )}
         </div>
       )}
 

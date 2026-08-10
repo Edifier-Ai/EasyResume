@@ -6,10 +6,12 @@ import {
   SubTitle,
   Prose,
   Byline,
+  Tldr,
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
+import { HrAvatar } from "@/components/screening/HrAvatar";
 
 export const metadata = seoPage({
   title: "六秒首筛方法论：五种招聘视角如何产生结论（非真人）",
@@ -39,7 +41,13 @@ export default function ScreeningMethodologyPage() {
         desc="Easy Resume 的「5种招聘视角」是一组 AI Agent，模拟不同类型招聘方在六秒内最在意的东西。本页说明它们怎么产生结论、各自关注什么——并明确：它们不是真人，结论仅供你自查参考。"
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-09" method="视角关注点抽象自各 Agent 的权重与语气设定" />
+        <Byline updated="2026-08-09" method="视角关注点抽象自各 Agent 的权重与语气设定" article={{ title: "六秒首筛方法论：五种视角，先说清它们不是真人", path: "/methodology/six-second-screening" }} />
+
+        <Tldr>
+          「5种招聘视角」是 5 个 AI Agent（宇宙厂/企鹅厂/福报厂/外企/体制内），
+          各自模拟一类招聘方在六秒内最在意的点，产出印象分、过/不过与可落地建议。
+          它们不是真人，结论当信号用、不当判决。
+        </Tldr>
 
         {/* 非真人声明（最重要，置顶） */}
         <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5">
@@ -93,12 +101,7 @@ export default function ScreeningMethodologyPage() {
           <div className="space-y-3">
             {AGENTS.map((a) => (
               <div key={a.id} className="flex items-start gap-3 rounded-xl border border-border bg-card p-4">
-                <span
-                  className="flex size-10 shrink-0 items-center justify-center rounded-full text-xl"
-                  style={{ backgroundColor: `${a.accentColor}26` }}
-                >
-                  {a.avatar}
-                </span>
+                <HrAvatar agentId={a.id} size={40} className="shrink-0" />
                 <div>
                   <p className="font-semibold">{a.displayName}</p>
                   <p className="mt-1 text-sm text-muted-foreground">{FOCUS[a.id] ?? a.toneGuide}</p>
