@@ -18,14 +18,14 @@ import { SITE_NAME } from "@/lib/site";
 export const metadata = seoPage({
   title: "隐私政策",
   description:
-    "Easy Resume 隐私政策：Local First，简历数据只存浏览器 IndexedDB，服务端零持久化（分享快照脱敏、30 天自动删除）。AI 调用无状态，BYOK 可直连模型商。含数据流向、服务商、保存期限与本地数据自查工具。",
+    "Easy Resume 隐私政策：Local First，简历数据只存浏览器 IndexedDB，服务端零持久化（分享快照脱敏、30 天自动删除）。AI 调用使用无状态转发或自定义接口直连。含数据流向、服务商、保存期限与本地数据自查工具。",
   path: "/privacy",
   ogDescription:
     "Local First：简历数据只存你的浏览器，服务端零持久化。分享快照脱敏、30 天自动删除。可在线自查本机存储与每次 AI 请求。",
   keywords: ["隐私政策", "Local First", "简历数据安全", "BYOK", "数据本地存储"],
 });
 
-const UPDATED = "2026-08-09";
+const UPDATED = "2026-08-11";
 
 export default function PrivacyPage() {
   return (
@@ -63,7 +63,7 @@ export default function PrivacyPage() {
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
               <li>简历、首筛报告、体检快照 → 浏览器 IndexedDB（库名 easy-resume）</li>
               <li>编辑器分栏宽度、主题等界面偏好 → 浏览器 localStorage</li>
-              <li>API Key（BYOK）→ 仅存在本机，用于从浏览器直连模型商</li>
+              <li>API Key（BYOK）→ 只持久化在本机；调用预设模型时随单次请求经过无状态代理，不留存</li>
             </ul>
           </div>
         </section>
@@ -75,18 +75,17 @@ export default function PrivacyPage() {
           </h2>
           <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
             <p>
-              体检与首筛需要把简历片段发给大语言模型。根据你的设置，有两种通道：
+              只有你主动运行 AI 能力时，才会把必要简历内容发给大语言模型。根据模型配置，有两种通道：
             </p>
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
               <li>
-                <strong className="text-foreground">无状态代理（默认）</strong>：
-                请求经 {SITE_NAME} 的 <code>/api/screening</code> 转发到模型商，
-                只做鉴权与限流，<strong>不保存任何请求内容</strong>（无状态、用完即走）。
+                <strong className="text-foreground">预设模型</strong>：
+                请求经 {SITE_NAME} 的 <code>/api/llm</code> 转发到模型商，
+                用于兼容不开放浏览器跨域的接口；<strong>Key、简历与响应均不保存</strong>（无状态、用完即走）。
               </li>
               <li>
-                <strong className="text-foreground">BYOK 极客模式</strong>：
-                请求从你的浏览器<strong>直接</strong>发往你选择的模型商，
-                全程不经我们的服务器，且不受配额限制。
+                <strong className="text-foreground">自定义 OpenAI 兼容接口</strong>：
+                请求从浏览器直接发往你填写的 Base URL，是否可用取决于该接口是否允许浏览器跨域访问。
               </li>
             </ul>
             <p>

@@ -7,6 +7,7 @@ import {
   WEAK_VERBS,
 } from "./checkup/lexicon";
 import type { Provider } from "./settings";
+import { callModelText, ModelError } from "./llm/provider";
 
 /**
  * 「体检 → 修复」闭环的 AI 改写层。
@@ -24,6 +25,8 @@ export interface RewriteResult {
   text: string;
   /** 是否演示兜底输出（UI 标演示角标） */
   isDemo: boolean;
+  /** 需要用户人工确认的事实边界风险；有风险时 UI 禁止无确认写回 */
+  warnings: string[];
 }
 
 export class RewriteError extends Error {
@@ -40,10 +43,10 @@ export class RewriteError extends Error {
 // ---------------------------------------------------------------------------
 
 const REWRITE_OPENERS: Record<RewriteKind, string> = {
-  buzz: "主导",
-  vague: "推动",
-  weakVerb: "负责并落地",
-  adjective: "完成",
+  buzz: "围绕",
+  vague: "针对",
+  weakVerb: "参与",
+  adjective: "围绕",
 };
 
 /** 从原文里提取一个可保留的名词短语（去掉命中黑话/形容词后剩下的主干） */
@@ -70,10 +73,10 @@ function demoRewrite(originalText: string, kind: RewriteKind): string {
   const core = extractCore(originalText, kind);
   const opener = REWRITE_OPENERS[kind];
   const templates: Record<RewriteKind, string> = {
-    buzz: `${opener}${core}，梳理流程并落地执行，覆盖【X 个】业务场景，整体效率提升【X%】（数字请替换为真实数据）。`,
-    vague: `${opener}${core}，明确目标后拆解为可执行动作，最终带来可量化结果：【指标】从【基线】提升至【结果】（数字请替换为真实数据）。`,
-    weakVerb: `${opener}${core}，规模约【X 人/X 次】，产出直接支撑业务指标，【指标】提升【X%】（数字请替换为真实数据）。`,
-    adjective: `${opener}${core}，用结果说话：【指标】提升【X%】、覆盖【X】个场景，避免堆砌形容词（数字请替换为真实数据）。`,
+    buzz: `${opener}${core}，补充【本人具体动作】、【作用对象/范围】与【可核对产出】。`,
+    vague: `${opener}${core}，说明【采取的方法】和【实际产出】；如有可靠口径，再补【基线】到【结果】。`,
+    weakVerb: `${opener}${core}，明确【本人负责的边界】、【执行动作】与【产出/结果】。`,
+    adjective: `${opener}${core}，删除自评形容词，改用【具体事实】与【可核对证据】说明效果。`,
   };
   return templates[kind];
 }
@@ -85,7 +88,7 @@ function demoRewrite(originalText: string, kind: RewriteKind): string {
 const KIND_GUIDE: Record<RewriteKind, string> = {
   buzz: "把空泛的互联网黑话换成具体动作与事实，说明到底做了什么、怎么做的。",
   vague: "补上具体动作和量化结果，让成就可以被追问和验证（从多少到多少、怎么算的）。",
-  weakVerb: "把「负责/参与」这类弱动词换成主导性动作，并补上规模、频次或结果数据。",
+  weakVerb: "把「负责/参与」后的真实动作与责任边界写清；只有原文明确表明主导时才能使用主导性动词。",
   adjective: "用事实和数据替代自夸的形容词，让结果自己说话。",
 };
 
@@ -100,7 +103,9 @@ export function buildRewritePrompt(
     `改写要求：${KIND_GUIDE[kind]}`,
     "约束：",
     "- 只输出改写后的正文文本本身，不要任何解释、前缀、引号或 Markdown。",
-    "- 保留原文的事实与专业信息，不要编造不存在的内容；如原文缺数据，可用【X】/【X%】占位，绝不杜撰具体数字。",
+    "- 保留原文的事实、参与程度与专业信息，不要编造不存在的内容；不得把参与/协助升级为主导/牵头。",
+    "- 原文缺少结果或口径时，用【待确认：结果/范围/口径】占位；不要把 JD、个人简介或其他经历里的事实移植过来。",
+    "- 数字不是唯一证据；可优先保留可核对的范围、频次、产出物、决策或协作边界。",
     "- 篇幅与原文相当或更精炼，一段连贯文字（不要分点、不要换行）。",
     "",
     "=== 原文 ===",
@@ -112,92 +117,24 @@ export function buildRewritePrompt(
 // 调用通道（BYOK 直连 / 无状态代理 / 演示兜底），与首筛同一隐私架构
 // ---------------------------------------------------------------------------
 
-async function callAnthropicText(apiKey: string, prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-5",
-        max_tokens: 400,
-        temperature: 0.4,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-  } catch {
-    throw new RewriteError("network", "网络请求未发出");
-  }
-  if (!res.ok) throw new RewriteError("http", `Anthropic 调用失败：${res.status}`);
-  const data = (await res.json().catch(() => undefined)) as
-    | { content?: { text?: string }[] }
-    | undefined;
-  return data?.content?.[0]?.text ?? "";
-}
-
-async function callDeepSeekText(apiKey: string, prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.deepseek.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "deepseek-chat",
-        temperature: 0.4,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-  } catch {
-    throw new RewriteError("network", "网络请求未发出");
-  }
-  if (!res.ok) throw new RewriteError("http", `DeepSeek 调用失败：${res.status}`);
-  const data = (await res.json().catch(() => undefined)) as
-    | { choices?: { message?: { content?: string } }[] }
-    | undefined;
-  return data?.choices?.[0]?.message?.content ?? "";
-}
-
-async function callProxyText(prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("/api/screening", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt }),
-    });
-  } catch {
-    throw new RewriteError("network", "网络请求未发出");
-  }
-  if (!res.ok) {
-    if (res.status === 503) throw new RewriteError("empty", "no-server-key");
-    throw new RewriteError("http", `代理调用失败：${res.status}`);
-  }
-  const data = (await res.json().catch(() => undefined)) as
-    | { text?: string }
-    | undefined;
-  return data?.text ?? "";
-}
-
 /**
  * 改写一条正文文本。返回纯文本改写结果 + 演示标记。
  *
  * 模式调度（自动，无需调用方判断）：
- * 1. BYOK 开启且有 Key → 直连模型商。
- * 2. 否则试代理（服务端配了 Key 才通；503 说明没配 → 落演示兜底）。
- * 3. 任一通道失败/无 Key → 演示兜底确定性改写（isDemo=true）。
+ * 1. BYOK 开启且有 Key → 走统一真实模型通道。
+ * 2. 无 Key → 只返回确定性的能力预览（isDemo=true，UI 禁止应用）。
+ * 3. 已配置但调用失败 → 抛错，不拿预览冒充真实结果。
  */
 export async function rewriteItemText(params: {
   issue: CheckupIssue;
   itemHtml: string;
-  byok: { enabled: boolean; provider: Provider; apiKey: string };
+  byok: {
+    enabled: boolean;
+    provider: Provider;
+    apiKey: string;
+    baseUrl: string;
+    model: string;
+  };
 }): Promise<RewriteResult> {
   const { issue, itemHtml, byok } = params;
   const itemText = htmlToText(itemHtml).replace(/\s+/g, " ").trim();
@@ -205,7 +142,7 @@ export async function rewriteItemText(params: {
 
   // 原文为空时无意义，直接演示兜底
   if (!itemText) {
-    return { text: demoRewrite(issue.highlight ?? "该经历", kind), isDemo: true };
+    return { text: demoRewrite(issue.highlight ?? "该经历", kind), isDemo: true, warnings: [] };
   }
 
   const prompt = buildRewritePrompt(issue, itemText);
@@ -213,31 +150,59 @@ export async function rewriteItemText(params: {
   // 1) BYOK 直连
   if (byok.enabled && byok.apiKey.trim().length > 0) {
     try {
-      const raw =
-        byok.provider === "anthropic"
-          ? await callAnthropicText(byok.apiKey.trim(), prompt)
-          : await callDeepSeekText(byok.apiKey.trim(), prompt);
+      const raw = await callModelText({
+        config: {
+          provider: byok.provider,
+          apiKey: byok.apiKey.trim(),
+          baseUrl: byok.baseUrl,
+          model: byok.model,
+        },
+        prompt,
+        maxTokens: 500,
+        temperature: 0.35,
+      });
       const cleaned = cleanModelOutput(raw);
-      if (cleaned) return { text: cleaned, isDemo: false };
-    } catch {
-      // BYOK 失败 → 落演示兜底（不中断用户）
-    }
-  } else {
-    // 2) 代理（服务端有 Key 才通）
-    try {
-      const raw = await callProxyText(prompt);
-      const cleaned = cleanModelOutput(raw);
-      if (cleaned) return { text: cleaned, isDemo: false };
-    } catch (err) {
-      if (err instanceof RewriteError && err.kind === "empty") {
-        // 服务端未配 Key → 预期内的演示兜底
+      if (cleaned) {
+        return {
+          text: cleaned,
+          isDemo: false,
+          warnings: findRewriteWarnings(itemText, cleaned),
+        };
       }
-      // 其余失败同样落演示兜底
+      throw new RewriteError("empty", "模型没有返回可用改写");
+    } catch (error) {
+      if (error instanceof RewriteError) throw error;
+      if (error instanceof ModelError) {
+        throw new RewriteError(
+          error.kind === "network" ? "network" : "http",
+          error.message
+        );
+      }
+      throw new RewriteError("unknown", "改写失败，请检查模型配置后重试");
     }
   }
 
   // 3) 演示兜底
-  return { text: demoRewrite(itemText, kind), isDemo: true };
+  return { text: demoRewrite(itemText, kind), isDemo: true, warnings: [] };
+}
+
+function findRewriteWarnings(original: string, suggested: string): string[] {
+  const warnings: string[] = [];
+  const originalNumbers = new Set(original.match(/\d+(?:\.\d+)?%?/g) ?? []);
+  const newNumbers = (suggested.match(/\d+(?:\.\d+)?%?/g) ?? []).filter(
+    (value) => !originalNumbers.has(value)
+  );
+  if (newNumbers.length > 0) {
+    warnings.push(`出现原文没有的数字：${[...new Set(newNumbers)].join("、")}`);
+  }
+  const ownershipClaims = ["主导", "牵头", "独立负责", "全权负责", "从0到1"];
+  const upgrades = ownershipClaims.filter(
+    (claim) => suggested.includes(claim) && !original.includes(claim)
+  );
+  if (upgrades.length > 0) {
+    warnings.push(`升级了原文没有的职责归属：${upgrades.join("、")}`);
+  }
+  return warnings;
 }
 
 /** 清理模型输出：去引号/前后缀/多余空白，取首行非空文本 */
@@ -257,10 +222,43 @@ function cleanModelOutput(raw: string): string {
  * 特殊字符转义，避免破坏 Tiptap 解析。
  */
 export function rewriteHtmlForItem(text: string): string {
-  const esc = text
+  const esc = escapeHtml(text);
+  return `<p>${esc}</p>`;
+}
+
+function escapeHtml(text: string): string {
+  return text
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
-  return `<p>${esc}</p>`;
+}
+
+/** 多轮/JD 改写可返回完整条目；保留段落和项目符号，避免写回时压成一段。 */
+export function rewriteStructuredHtmlForItem(text: string): string {
+  const lines = text
+    .replace(/\s+[•▪●]\s*/g, "\n• ")
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  if (lines.length === 0) return "<p></p>";
+
+  const html: string[] = [];
+  let listItems: string[] = [];
+  const flushList = () => {
+    if (listItems.length === 0) return;
+    html.push(`<ul>${listItems.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`);
+    listItems = [];
+  };
+  for (const line of lines) {
+    const bullet = line.match(/^(?:[-*•▪●])\s*(.+)$/);
+    if (bullet) {
+      listItems.push(bullet[1]);
+      continue;
+    }
+    flushList();
+    html.push(`<p>${escapeHtml(line)}</p>`);
+  }
+  flushList();
+  return html.join("");
 }

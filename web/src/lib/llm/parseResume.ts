@@ -12,14 +12,14 @@ import {
 } from "../schema";
 import { LlmError } from "./client";
 import { useSettings } from "../settings";
+import { callModelText, ModelError } from "./provider";
 
 /**
  * 解析管道（导入冷启动核心）：原始简历文本（粘贴 / PDF 提取）→ 结构化 Resume。
  *
  * 两种模式同一出口（parseResumeText 统一处理）：
- * - 真实模式：用户配了 BYOK Key 直连，或服务端代理有密钥时经 /api/screening 转发，
- *   让 LLM 输出严格 JSON（参考 screening 的强约束 + 低温 + 容错抽取）。
- * - 演示兜底（无任何 Key）：确定性规则解析器 parseResumeByRules——
+ * - 真实模式：用户配了 BYOK Key 后直连模型，让 LLM 输出严格 JSON。
+ * - 本地模式（无 Key）：确定性规则解析器 parseResumeByRules——
  *   按中文简历常见关键词切段、正则提字段、日期识别、条目拆分。
  *
  * 出口统一为 { resume: Partial<Resume>, confidence, missing }，字段缺失不报错，
@@ -33,7 +33,7 @@ export interface ParsedResume {
   confidence: number;
   /** 缺失/低置信的关键字段（人类可读，供预览确认页标注） */
   missing: string[];
-  /** 本次走的是哪条路径（UI 据此提示「演示解析」） */
+  /** 本次走的是哪条路径（rules 是真实的本地规则能力，不伪装成 AI） */
   mode: "llm" | "rules";
 }
 
@@ -316,6 +316,7 @@ const PARSE_JSON_SPEC = `{
   "email": "邮箱",
   "phone": "电话",
   "location": "城市",
+  "url": "个人主页/作品链接",
   "summary": "个人简介",
   "sections": [
     {
@@ -347,8 +348,11 @@ function buildParsePrompt(resumeText: string): string {
 ${PARSE_JSON_SPEC}
 - sections[].type 只能是 work / project / education / skill / selfEvaluation / certificates。
 - 日期一律转成 yyyy-MM；「至今」的 end 给空字符串。
-- text 保留原文要点，不要改写、不要编造原文没有的信息。
-- 识别不出的字段留空，不要瞎猜。
+- 姓名、电话、邮箱、URL 和日期必须逐字来自原文；不要根据格式或常识补全。
+- 保持分区、条目和要点的原始顺序；不要把双栏中相邻但无证据关联的内容合并到同一条目。
+- text 保留原文要点和换行，不润色、不总结；项目、公司、学校、职位与正文之间无法确认归属时宁可拆开或留空。
+- 同一字段在原文出现冲突时保留最明确的一处，不自行判断哪个“应该正确”。
+- 识别不出的字段留空，不要瞎猜；输出前检查所有非空值都能在原文找到依据。
 
 === 原始简历文本 ===
 ${resumeText}`;
@@ -442,96 +446,37 @@ function mapLlmJsonToResume(obj: Record<string, unknown>): { partial: Partial<Re
   return { partial: { basics, sections }, filledCount };
 }
 
-// ---- 通用 LLM 文本调用（BYOK 直连 / 代理转发），独立于 screening 人格封装 ----
-
-async function callAnthropicText(apiKey: string, prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        "anthropic-dangerous-direct-browser-access": "true",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-5",
-        max_tokens: 4000,
-        temperature: 0.2,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-  } catch (err) {
-    throw new LlmError("network", "网络请求未发出", { cause: err });
-  }
-  if (!res.ok) throw new LlmError("http", `Anthropic 调用失败：${res.status}`, { status: res.status });
-  const data = (await res.json()) as { content?: { text?: string }[] };
-  return data?.content?.[0]?.text ?? "";
-}
-
-async function callDeepSeekText(apiKey: string, prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.deepseek.com/v1/chat/completions", {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model: "deepseek-chat",
-        temperature: 0.2,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-  } catch (err) {
-    throw new LlmError("network", "网络请求未发出", { cause: err });
-  }
-  if (!res.ok) throw new LlmError("http", `DeepSeek 调用失败：${res.status}`, { status: res.status });
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
-  return data?.choices?.[0]?.message?.content ?? "";
-}
-
-/** 代理复用 /api/screening 无状态转发（{prompt}→{text}） */
-async function callProxyText(prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("/api/screening", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt }),
-    });
-  } catch (err) {
-    throw new LlmError("network", "网络请求未发出", { cause: err });
-  }
-  if (!res.ok) {
-    const msg = await res.text().catch(() => "");
-    throw new LlmError("http", `代理调用失败：${res.status} ${msg}`.trim(), { status: res.status });
-  }
-  const data = (await res.json()) as { text?: string };
-  return data?.text ?? "";
-}
-
 /**
- * LLM 解析路径。返回 null 表示「该走演示兜底」（无任何可用 Key），
+ * LLM 解析路径。返回 null 表示「该走本地规则解析」（未配置 Key），
  * 抛出 LlmError 表示「调用了但失败」（网络/HTTP/解析），由调用侧提示。
  */
 async function parseResumeByLlm(rawText: string): Promise<ParsedResume | null> {
   const s = useSettings.getState();
   const useByok = s.byokEnabled && s.apiKey.trim().length > 0;
   const prompt = buildParsePrompt(normalizeText(rawText));
+  if (!useByok) return null;
 
-  let raw: string | null = null;
-  if (useByok) {
-    raw = s.provider === "anthropic"
-      ? await callAnthropicText(s.apiKey.trim(), prompt)
-      : await callDeepSeekText(s.apiKey.trim(), prompt);
-  } else {
-    try {
-      raw = await callProxyText(prompt);
-    } catch (err) {
-      // 代理无服务端密钥（503）→ 走演示兜底
-      if (err instanceof LlmError && err.status === 503) return null;
-      throw err;
+  let raw: string;
+  try {
+    raw = await callModelText({
+      config: {
+        provider: s.provider,
+        apiKey: s.apiKey.trim(),
+        baseUrl: s.baseUrl,
+        model: s.model,
+      },
+      prompt,
+      maxTokens: 4000,
+      temperature: 0.2,
+    });
+  } catch (error) {
+    if (error instanceof ModelError) {
+      throw new LlmError(error.kind === "config" ? "unknown" : error.kind, error.message, {
+        status: error.status,
+        cause: error.cause,
+      });
     }
+    throw error;
   }
 
   const obj = extractJson(raw ?? "");
@@ -553,8 +498,8 @@ async function parseResumeByLlm(rawText: string): Promise<ParsedResume | null> {
 // ---------------------------------------------------------------------------
 
 /**
- * 解析入口：有 Key 走真实 LLM，没 Key 走演示规则解析。
- * LLM 调用失败（非 503）抛出 LlmError，由调用侧提示用户重试或检查 Key；
+ * 解析入口：有 Key 走真实 LLM，没 Key 走本地规则解析。
+ * LLM 调用失败会抛出 LlmError，由调用侧提示用户重试或检查 Key；
  * 规则解析永不抛错。
  */
 export async function parseResumeText(rawText: string): Promise<ParsedResume> {

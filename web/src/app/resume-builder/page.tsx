@@ -121,7 +121,7 @@ export default function ResumeBuilderPage() {
             {[
               "无账号、无云端简历库，你的数据不出浏览器",
               "AI 调用无状态、用完即走；可用内置检查器审计每次请求",
-              "BYOK 极客模式：用自己的 API Key 直连，不限次数",
+              "BYOK 模型配置：支持 Coding Plan、DeepSeek、Anthropic 与自定义 OpenAI 兼容接口",
             ].map((s) => (
               <li key={s} className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />

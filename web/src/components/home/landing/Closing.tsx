@@ -26,7 +26,7 @@ export function ClosingCta() {
             </Button>
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
-            简历数据只存本地 · 每天 10 次免费首筛
+            简历数据只存本地 · 无 Key 只预览，配置后运行真实 AI
           </p>
         </FadeIn>
       </div>

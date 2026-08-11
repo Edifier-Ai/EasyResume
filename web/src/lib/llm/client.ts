@@ -1,11 +1,12 @@
 import type { AgentPersona, Resume, ScreeningResult } from "../types";
 import { htmlToText } from "../richtext";
 import type { Provider } from "../settings";
+import { callModelText, ModelError, type ModelConfig } from "./provider";
 
 /**
  * LLM 客户端（Epic 5 隐私架构）。
  * - 默认模式：经 Easy Resume 无状态代理（仅鉴权/转发/限流，不留存正文）
- * - BYOK 模式：浏览器直连模型商，不经 Easy Resume 服务器
+ * - BYOK 模式：预设模型经无状态代理，自定义兼容接口浏览器直连
  * 输出强约束为 ScreeningResult JSON（temperature 0.3-0.5 在调用侧控制）。
  */
 
@@ -63,7 +64,7 @@ export function resumeToPromptText(resume: Resume): string {
   if (b.summary) lines.push(`简介：${b.summary}`);
 
   for (const section of resume.sections.filter((s) => s.visible ?? true)) {
-    lines.push(`\n【${section.title}】`);
+    lines.push(`\n【${section.title}｜sectionId:${section.id}】`);
     for (const item of section.items.filter((i) => i.visible ?? true)) {
       const edu =
         section.type === "education"
@@ -75,7 +76,7 @@ export function resumeToPromptText(resume: Resume): string {
       const dates = item.dates?.start
         ? `（${item.dates.start} ~ ${item.dates.end || "至今"}）`
         : "";
-      if (head) lines.push(`- ${head}${dates}`);
+      if (head) lines.push(`- [itemId:${item.id}] ${head}${dates}`);
       if (section.type === "project" && item.link) lines.push(`  链接：${item.linkLabel || item.link}`);
       const text = htmlToText(item.text);
       if (text) lines.push(`  ${text.replace(/\n/g, "\n  ")}`);
@@ -93,16 +94,75 @@ const TONE_INSTRUCTIONS: Record<RoastLevel, string> = {
   sharp: "语气要求（犀利模式）：犀利直接、一针见血，但只攻击简历写法，绝不攻击人。输出 JSON 的字段与格式保持不变。",
 };
 
+const SCREENING_PASS_SCORE = 70;
+
+const SCREENING_PROTOCOL = `
+统一评估协议（优先级高于人格口吻）：
+1. 这是首屏快速筛选，不是完整面试。只评价简历当前呈现，不推断候选人的真实能力、性格、家庭或背景。
+2. 每个判断必须能回到简历原文。roast 与 suggestion.text 各引用一段 4-24 字的逐字证据，格式为「原文」；找不到证据就明确写“简历未提供”，禁止补全常识。
+3. 先按四项打分再汇总：岗位与经历相关性 35、成果/范围证据 30、信息清晰度 20、可信度与时间线风险 15；再按当前 HR 人格权重做不超过 10 分的侧重调整。
+4. firstImpressionScore 必须是整数；passed 必须等于 firstImpressionScore >= ${SCREENING_PASS_SCORE}，不能与分数矛盾。
+5. rememberedKeywords 只能填写简历原文实际出现的 2-3 个短词或短语，不能写模型概括词。
+6. suggestion.targetSectionId 必须从输入的 sectionId 中选择；建议只改善表达或要求补证据，不得把“参与”升级为“主导”，不得新增技能、职责、团队规模或数字。
+7. 同一事实不要重复扣分；缺数字不是原罪，可用规模、频次、范围、产出、前后对比或可核验案例中的任一种作为证据。
+8. 同一简历、同一人格应基于相同核心证据稳定评分；不要为了“换角度”强行改变通过结论。
+9. 必须通读简介、结构化日期与所有经历后再判断；已有时间、性能、业务结果时，不得声称“只有时间数字”或“没有任何指标”。
+10. “某公司/某学校”可能是演示或隐私脱敏，只能提醒投递前恢复真实名称，不能据此推断造假、稳定性或能力风险。
+11. sectionId/itemId 仅用于 suggestion.targetSectionId 定位，绝不能出现在 roast 或 suggestion.text 的用户可见文案中；正文请使用模块标题。
+12. 不得说“哪怕一个数字”“必须量化”；没有可靠数字时应建议补充交付物、影响范围、验证方式或可复现案例。“参与”也不等于 ownership 不足，只能追问实际职责边界。
+
+严格输出一个 JSON 对象：
+{"rememberedKeywords":["原文词"],"firstImpressionScore":0,"passed":false,"roast":"证据「原文」→ 判断","suggestion":{"text":"证据「原文」→ 可执行建议","targetSectionId":"输入中的 sectionId"}}
+`;
+
 function buildUserPrompt(
   agent: AgentPersona,
   resumeText: string,
   roastLevel: RoastLevel
 ): string {
-  return `${agent.promptTemplate.replace("{scanSeconds}", String(agent.scanSeconds))}\n\n${TONE_INSTRUCTIONS[roastLevel]}\n\n=== 简历内容 ===\n${resumeText}`;
+  const sourceSpecificGuard =
+    !/[我俺]/.test(resumeText) && !/我们/.test(resumeText)
+      ? "本份简历原文没有出现第一人称代词，不得声称‘我/我们比例失衡’或把不存在的人称当作证据；如需评估协作，只能明确写‘简历未提供协作证据’。"
+      : "";
+  return `${agent.promptTemplate.replace("{scanSeconds}", String(agent.scanSeconds))}\n\n当前人格权重（唯一有效版本）：${JSON.stringify(agent.weights)}\n人格口吻：${agent.toneGuide}\n\n${SCREENING_PROTOCOL}\n${sourceSpecificGuard}\n${TONE_INSTRUCTIONS[roastLevel]}\n\n=== 简历内容 ===\n${resumeText}`;
+}
+
+function normalizeKeyword(value: unknown): string {
+  return String(value ?? "").replace(/^[「『\[【]|[」』\]】]$/g, "").trim().slice(0, 24);
+}
+
+function keywordExistsInResume(keyword: string, resumeText?: string): boolean {
+  if (!resumeText) return true;
+  const compactKeyword = keyword.replace(/\s+/g, "").toLowerCase();
+  const compactResume = resumeText.replace(/\s+/g, "").toLowerCase();
+  return compactKeyword.length >= 2 && compactResume.includes(compactKeyword);
+}
+
+function validSectionIds(resumeText?: string): Set<string> {
+  if (!resumeText) return new Set();
+  return new Set(
+    [...resumeText.matchAll(/sectionId:([^】\n]+)/g)].map((match) => match[1].trim())
+  );
+}
+
+function hasVerifiableEvidence(text: string, resumeText?: string): boolean {
+  if (!resumeText) return true;
+  const quotes = [...text.matchAll(/[「『“]([^」』”]+)[」』”]/g)].map((match) => match[1]);
+  if (quotes.length === 0) return /(简历未提供|简历没有写|未说明|未找到)/.test(text);
+  const normalize = (value: string) => value.replace(/[\s“”"'‘’]/g, "").toLowerCase();
+  const corpus = normalize(resumeText);
+  return quotes.every((quote) => {
+    const evidence = normalize(quote);
+    return evidence.length > 0 && corpus.includes(evidence);
+  });
 }
 
 /** 从 LLM 输出里稳健地抽出 JSON（容忍 markdown 代码块/前后缀） */
-export function parseScreeningResult(raw: string, agentId: string): ScreeningResult {
+export function parseScreeningResult(
+  raw: string,
+  agentId: string,
+  resumeText?: string
+): ScreeningResult {
   let text = raw.trim();
   const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/);
   if (fence) text = fence[1].trim();
@@ -116,17 +176,44 @@ export function parseScreeningResult(raw: string, agentId: string): ScreeningRes
   } catch (err) {
     throw new LlmError("parse", "模型返回的内容无法解析", { cause: err });
   }
+  const score = Math.max(0, Math.min(100, Math.round(Number(obj.firstImpressionScore) || 0)));
+  const sections = validSectionIds(resumeText);
+  const requestedSectionId = String(obj.suggestion?.targetSectionId ?? "").trim();
+  const targetSectionId =
+    requestedSectionId && (sections.size === 0 || sections.has(requestedSectionId))
+      ? requestedSectionId
+      : undefined;
+  const seenKeywords = new Set<string>();
+  const rememberedKeywords = Array.isArray(obj.rememberedKeywords)
+    ? obj.rememberedKeywords
+        .map(normalizeKeyword)
+        .filter((keyword) => {
+          const key = keyword.toLowerCase();
+          if (!keywordExistsInResume(keyword, resumeText) || seenKeywords.has(key)) return false;
+          seenKeywords.add(key);
+          return true;
+        })
+        .slice(0, 3)
+    : [];
+  const roast = String(obj.roast ?? "").slice(0, 120);
+  const suggestionText = String(obj.suggestion?.text ?? "").slice(0, 240);
+  if (
+    resumeText &&
+    (!hasVerifiableEvidence(roast, resumeText) ||
+      !hasVerifiableEvidence(suggestionText, resumeText))
+  ) {
+    throw new LlmError("parse", "模型点评包含无法在简历中核对的引用");
+  }
+
   return {
     agentId,
-    rememberedKeywords: Array.isArray(obj.rememberedKeywords)
-      ? obj.rememberedKeywords.slice(0, 3).map(String)
-      : [],
-    firstImpressionScore: Math.max(0, Math.min(100, Number(obj.firstImpressionScore) || 0)),
-    passed: Boolean(obj.passed),
-    roast: String(obj.roast ?? "").slice(0, 120),
+    rememberedKeywords,
+    firstImpressionScore: score,
+    passed: score >= SCREENING_PASS_SCORE,
+    roast,
     suggestion: {
-      text: String(obj.suggestion?.text ?? ""),
-      targetSectionId: obj.suggestion?.targetSectionId,
+      text: suggestionText,
+      targetSectionId,
     },
   };
 }
@@ -135,83 +222,49 @@ export function parseScreeningResult(raw: string, agentId: string): ScreeningRes
 // BYOK 直连（E5.3）
 // ---------------------------------------------------------------------------
 
-async function callAnthropicDirect(apiKey: string, prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.anthropic.com/v1/messages", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-api-key": apiKey,
-        "anthropic-version": "2023-06-01",
-        // 允许浏览器直连（CORS）——BYOK 场景
-        "anthropic-dangerous-direct-browser-access": "true",
-      },
-      body: JSON.stringify({
-        model: "claude-sonnet-5",
-        max_tokens: 600,
-        temperature: 0.4,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-  } catch (err) {
-    throw new LlmError("network", "网络请求未发出", { cause: err });
-  }
-  if (!res.ok) {
-    throw new LlmError("http", `Anthropic 调用失败：${res.status}`, { status: res.status });
-  }
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch (err) {
-    throw new LlmError("parse", "模型服务响应无法解析", { cause: err });
-  }
-  return (data as { content?: { text?: string }[] })?.content?.[0]?.text ?? "";
-}
-
-async function callDeepSeekDirect(apiKey: string, prompt: string): Promise<string> {
-  let res: Response;
-  try {
-    res = await fetch("https://api.deepseek.com/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        model: "deepseek-chat",
-        temperature: 0.4,
-        messages: [{ role: "user", content: prompt }],
-      }),
-    });
-  } catch (err) {
-    throw new LlmError("network", "网络请求未发出", { cause: err });
-  }
-  if (!res.ok) {
-    throw new LlmError("http", `DeepSeek 调用失败：${res.status}`, { status: res.status });
-  }
-  let data: unknown;
-  try {
-    data = await res.json();
-  } catch (err) {
-    throw new LlmError("parse", "模型服务响应无法解析", { cause: err });
-  }
-  return (data as { choices?: { message?: { content?: string } }[] })?.choices?.[0]?.message?.content ?? "";
-}
-
 export async function callByok(
   provider: Provider,
   apiKey: string,
   agent: AgentPersona,
   resumeText: string,
-  roastLevel: RoastLevel
+  roastLevel: RoastLevel,
+  override?: Pick<ModelConfig, "baseUrl" | "model">
 ): Promise<ScreeningResult> {
   const prompt = buildUserPrompt(agent, resumeText, roastLevel);
-  const raw =
-    provider === "anthropic"
-      ? await callAnthropicDirect(apiKey, prompt)
-      : await callDeepSeekDirect(apiKey, prompt);
-  return parseScreeningResult(raw, agent.id);
+  try {
+    const defaults =
+      provider === "anthropic"
+        ? { baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-4-5" }
+        : { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" };
+    let attemptPrompt = prompt;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const raw = await callModelText({
+        config: { provider, apiKey, ...(override ?? defaults) },
+        prompt: attemptPrompt,
+        maxTokens: 700,
+        temperature: attempt === 0 ? 0.4 : 0.2,
+        timeoutMs: 90_000,
+      });
+      try {
+        return parseScreeningResult(raw, agent.id, resumeText);
+      } catch (error) {
+        if (attempt === 0 && error instanceof LlmError && error.kind === "parse") {
+          attemptPrompt = `${prompt}\n\n上一次输出未通过程序校验：JSON 格式、引用原文或 sectionId 至少有一项不合格。请重新阅读简历，只引用逐字存在的原文，不要在可见文案中写任何 ID，并重新输出完整 JSON。`;
+          continue;
+        }
+        throw error;
+      }
+    }
+    throw new LlmError("parse", "模型输出连续两次未通过校验");
+  } catch (error) {
+    if (error instanceof ModelError) {
+      throw new LlmError(error.kind === "config" ? "unknown" : error.kind, error.message, {
+        status: error.status,
+        cause: error.cause,
+      });
+    }
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -246,5 +299,5 @@ export async function callProxy(
   } catch (err) {
     throw new LlmError("parse", "代理响应无法解析", { cause: err });
   }
-  return parseScreeningResult(data?.text ?? "", agent.id);
+  return parseScreeningResult(data?.text ?? "", agent.id, resumeText);
 }

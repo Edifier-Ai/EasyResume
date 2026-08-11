@@ -55,12 +55,12 @@ const PROMISES = [
   {
     icon: KeyRound,
     title: "极客模式：用你自己的 API Key",
-    body: "AI 请求从你的浏览器直达模型商，我们全程不经手，且不受配额限制。",
+    body: "Key 只持久化在本机；预设模型经无状态代理转发且不留存，自定义兼容接口由浏览器直连。",
   },
 ];
 
 function modeLabel(r: AiRequestRecord): string {
-  if (r.mode === "byok") return `BYOK 直连（${r.provider}）`;
+  if (r.mode === "byok") return `BYOK（${r.provider}）`;
   if (r.mode === "demo") return "演示模式（未发送）";
   return "经无状态代理";
 }
@@ -302,14 +302,13 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
                   {idx === 2 && (
                     <div className="mt-3 space-y-1.5">
                       <Button variant="outline" size="sm" asChild>
-                        <Link href="/settings">
+                        <Link href="/settings#ai-config">
                           <ArrowUpRight className="size-3.5" /> 去设置里配置我的 Key
                         </Link>
                       </Button>
                       <p className="text-xs text-muted-foreground">
-                        不开 BYOK 时，首筛请求经 Easy Resume 的无状态代理
-                        （/api/screening）转发：只做鉴权与限流，不保存任何内容——
-                        下面的检查器会如实标出每次调用走的通道。
+                        预设模型经 Easy Resume 的 /api/llm 无状态转发，以兼容不开放浏览器跨域的服务；
+                        自定义 OpenAI 兼容接口由浏览器直连。两种通道都会在下方检查器如实标出。
                       </p>
                     </div>
                   )}

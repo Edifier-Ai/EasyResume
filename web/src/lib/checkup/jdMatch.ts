@@ -22,6 +22,19 @@ export interface JdMatchResult {
   missing: string[];
   /** 从 JD 提取出的全部关键词（matched + missing 的有序并集） */
   jdKeywords: string[];
+  /** 按 JD 语气分层的逐条要求与本地证据 */
+  requirements: JdRequirementMatch[];
+}
+
+export type JdRequirementLevel = "must" | "preferred" | "responsibility" | "other";
+
+export interface JdRequirementMatch {
+  text: string;
+  level: JdRequirementLevel;
+  keywords: string[];
+  matchedKeywords: string[];
+  coverage: number;
+  evidence: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -320,6 +333,76 @@ function corpusHas(corpus: string, keyword: string): boolean {
   return corpus.includes(keyword.toLowerCase());
 }
 
+function requirementLevel(line: string, current: JdRequirementLevel): JdRequirementLevel {
+  if (/(加分项|优先条件|优先考虑|加分)/.test(line)) return "preferred";
+  if (/(任职要求|岗位要求|职位要求|基本要求|资格要求)/.test(line)) return "must";
+  if (/(岗位职责|工作职责|职位职责|工作内容)/.test(line)) return "responsibility";
+  return current;
+}
+
+function resumeEvidenceUnits(resume: Resume): string[] {
+  return resume.sections.flatMap((section) =>
+    section.visible === false
+      ? []
+      : section.items.flatMap((item) => {
+          if (item.visible === false) return [];
+          const prefix = [section.title, item.heading, item.subheading].filter(Boolean).join(" · ");
+          return htmlToText(item.text || "")
+            .split(/[。；;\n]+/)
+            .map((sentence) => sentence.trim())
+            .filter(Boolean)
+            .map((sentence) => `${prefix}：${sentence}`);
+        })
+  );
+}
+
+function findEvidence(units: string[], keywords: string[]): string | null {
+  let best: { text: string; hits: number } | null = null;
+  for (const unit of units) {
+    const lower = unit.toLowerCase();
+    const hits = keywords.filter((keyword) => lower.includes(keyword.toLowerCase())).length;
+    if (hits > 0 && (!best || hits > best.hits)) best = { text: unit, hits };
+  }
+  if (!best) return null;
+  return best.text.length > 120 ? `${best.text.slice(0, 117)}…` : best.text;
+}
+
+/**
+ * 把 JD 标题语气转成 must / preferred / responsibility，并逐条给出简历证据。
+ * 这不是语义模型：只在关键词确实命中时给证据，宁可标缺口也不臆测。
+ */
+function analyzeRequirements(jdText: string, resume: Resume, corpus: string): JdRequirementMatch[] {
+  const normalized = jdText.replace(
+    /(岗位职责|工作职责|职位职责|工作内容|任职要求|岗位要求|职位要求|基本要求|资格要求|加分项|优先条件)[:：]?/g,
+    "\n$1："
+  );
+  const lines = normalized.split(/[\n。；;]+/).map((line) => line.trim()).filter(Boolean);
+  const units = resumeEvidenceUnits(resume);
+  const requirements: JdRequirementMatch[] = [];
+  let level: JdRequirementLevel = "other";
+
+  for (const raw of lines) {
+    level = requirementLevel(raw, level);
+    const text = raw
+      .replace(/^(岗位职责|工作职责|职位职责|工作内容|任职要求|岗位要求|职位要求|基本要求|资格要求|加分项|优先条件)[:：]?/, "")
+      .trim();
+    if (text.length < 6) continue;
+    const keywords = extractJdKeywords(text, 10);
+    if (keywords.length === 0) continue;
+    const matchedKeywords = keywords.filter((keyword) => corpusHas(corpus, keyword));
+    requirements.push({
+      text: text.length > 140 ? `${text.slice(0, 137)}…` : text,
+      level,
+      keywords,
+      matchedKeywords,
+      coverage: Math.round((matchedKeywords.length / keywords.length) * 100),
+      evidence: findEvidence(units, matchedKeywords),
+    });
+    if (requirements.length >= 12) break;
+  }
+  return requirements;
+}
+
 /**
  * JD 匹配分析主入口。
  * 边界：
@@ -333,6 +416,7 @@ export function analyzeJdMatch(jdText: string, resume: Resume): JdMatchResult | 
 
   const jdKeywords = extractJdKeywords(jdText);
   const corpus = buildResumeCorpus(resume);
+  const requirements = analyzeRequirements(jdText, resume, corpus);
 
   const matched: string[] = [];
   const missing: string[] = [];
@@ -341,10 +425,27 @@ export function analyzeJdMatch(jdText: string, resume: Resume): JdMatchResult | 
     else missing.push(kw);
   }
 
-  const score =
+  const keywordScore =
     jdKeywords.length === 0
       ? 0
       : Math.round((matched.length / jdKeywords.length) * 100);
 
-  return { score, matched, missing, jdKeywords };
+  const weights: Record<JdRequirementLevel, number> = {
+    must: 2,
+    responsibility: 1.25,
+    preferred: 0.75,
+    other: 1,
+  };
+  const totalWeight = requirements.reduce((sum, item) => sum + weights[item.level], 0);
+  const requirementScore = totalWeight
+    ? requirements.reduce(
+        (sum, item) => sum + item.coverage * weights[item.level],
+        0
+      ) / totalWeight
+    : keywordScore;
+  const score = Math.round(requirements.length >= 2
+    ? requirementScore * 0.7 + keywordScore * 0.3
+    : keywordScore);
+
+  return { score, matched, missing, jdKeywords, requirements };
 }

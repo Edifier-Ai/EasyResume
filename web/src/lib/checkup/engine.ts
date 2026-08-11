@@ -11,7 +11,6 @@ import config from "./config.json";
 import {
   ANCHOR_PATTERN,
   BUZZWORDS,
-  NUMBER_PATTERN,
   OVER_ADJECTIVES,
   PERCENT_PATTERN,
   VAGUE_ACHIEVEMENTS,
@@ -79,6 +78,19 @@ const PENALTY = {
   timelineWarn: 18,
   timelineInfo: 5,
 } as const;
+
+const DATE_OR_VERSION_PATTERN = /(?:19|20)\d{2}(?:[./-](?:0?[1-9]|1[0-2]))?|\b(?:v|ver(?:sion)?\s*)\d+(?:\.\d+){1,3}\b/gi;
+const MEANINGFUL_NUMBER_PATTERN = /\d+(?:\.\d+)?\s*(?:%|万|亿|倍|个|名|次|人|天|周|小时|分钟|秒|元|万元|亿元|qps|tps|ms\b|s\b)/i;
+const RESULT_EVIDENCE_PATTERN = /(从[^，。；]{1,30}(到|至|提升为|降低为)|覆盖[^，。；]{2,30}|交付|上线|发布|验收|产出[^，。；]{2,30}|解决[^，。；]{2,30}|形成[^，。；]{2,30}|复用)/i;
+
+function hasOutcomeEvidence(text: string): boolean {
+  const withoutDatesAndVersions = text.replace(DATE_OR_VERSION_PATTERN, "");
+  return (
+    MEANINGFUL_NUMBER_PATTERN.test(withoutDatesAndVersions) ||
+    ANCHOR_PATTERN.test(withoutDatesAndVersions) ||
+    RESULT_EVIDENCE_PATTERN.test(withoutDatesAndVersions)
+  );
+}
 
 function detectAiTaste(resume: Resume, items: FlatItem[]) {
   const issues: CheckupIssue[] = [];
@@ -182,7 +194,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
           id: nextIssueId(),
           dimension: "aiTaste",
           severity: "warn",
-          message: `「${section.title}」连续条目句式长度高度一致，AI 痕迹明显，建议错落一些`,
+          message: `「${section.title}」连续条目长度和句式高度一致，重点不易区分，建议按实际贡献调整信息层级`,
           targetSectionId: section.id,
           penalty: PENALTY.symmetry,
         });
@@ -200,25 +212,34 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
 
 function detectQuantification(items: FlatItem[]) {
   const issues: CheckupIssue[] = [];
-  const contentItems = items.filter((it) => it.text.length > 0);
+  const contentItems = items.filter(
+    (it) => ["work", "project"].includes(it.sectionType) && it.text.trim().length >= 8
+  );
   if (contentItems.length === 0) {
-    return { score: 100, issues };
+    issues.push({
+      id: nextIssueId(),
+      dimension: "quantification",
+      severity: "warn",
+      message: "工作/项目经历缺少可评估正文；先写清动作、对象和产出，再判断成果证据",
+      penalty: 50,
+    });
+    return { score: 50, issues };
   }
 
-  let weakWithoutNumber = 0;
-  let itemsWithNumber = 0;
+  let weakWithoutEvidence = 0;
+  let itemsWithEvidence = 0;
 
   for (const it of contentItems) {
-    const hasNumber = NUMBER_PATTERN.test(it.text);
-    if (hasNumber) itemsWithNumber += 1;
+    const hasEvidence = hasOutcomeEvidence(it.text);
+    if (hasEvidence) itemsWithEvidence += 1;
     const weakHit = WEAK_VERBS.find((w) => it.text.includes(w));
-    if (weakHit && !hasNumber) {
-      weakWithoutNumber += 1;
+    if (weakHit && !hasEvidence) {
+      weakWithoutEvidence += 1;
       issues.push({
         id: nextIssueId(),
         dimension: "quantification",
         severity: "warn",
-        message: `用了「${weakHit}」但没有数据支撑——规模、频次、结果能量化吗？`,
+        message: `用了「${weakHit}」但缺少可核对证据——可补具体动作、范围、频次、产出或结果，不必硬编数字`,
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: weakHit,
@@ -229,10 +250,10 @@ function detectQuantification(items: FlatItem[]) {
     }
   }
 
-  const ratio = itemsWithNumber / contentItems.length;
+  const ratio = itemsWithEvidence / contentItems.length;
   const target = config.quantification.minNumericRatio;
   let score = clampScore((ratio / target) * 100);
-  score = clampScore(score - weakWithoutNumber * 8);
+  score = clampScore(score - weakWithoutEvidence * 8);
   return { score: clampScore(score), issues };
 }
 
@@ -440,8 +461,8 @@ export function runCheckup(resume: Resume): CheckupReport {
 }
 
 export const DIMENSION_LABELS: Record<CheckupDimensionId, string> = {
-  aiTaste: "AI味",
-  quantification: "量化密度",
+  aiTaste: "表达可信度",
+  quantification: "成果证据",
   ats: "ATS 兼容",
   timeline: "时间线",
   length: "篇幅",

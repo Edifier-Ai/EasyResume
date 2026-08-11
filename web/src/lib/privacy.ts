@@ -18,7 +18,8 @@ export interface AiRequestRecord {
   provider?: string;
   agentCount: number;
   /**
-   * 目标端点（S5）：proxy → /api/screening；BYOK → 模型商直连地址；
+   * 目标端点（S5）：proxy → /api/screening；BYOK 预设 → /api/llm 无状态转发；
+   * 自定义 OpenAI 兼容接口 → 浏览器直连；
    * demo → ""（未向任何服务发送）。recordLastAiRequest 未显式提供时按
    * mode/provider 推导，调用方（screening.ts）无需改动。
    */
@@ -45,9 +46,9 @@ function endpointFor(
 ): string {
   if (mode === "demo") return "";
   if (mode === "proxy") return "/api/screening";
-  return provider === "deepseek"
-    ? "https://api.deepseek.com/v1/chat/completions"
-    : "https://api.anthropic.com/v1/messages";
+  return provider === "openai-compatible"
+    ? "自定义 OpenAI 兼容接口（浏览器直连）"
+    : `/api/llm → ${provider ?? "模型商"}（无状态转发）`;
 }
 
 /** 读取列表原始值：形状不对的条目隔离丢弃，绝不抛错 */

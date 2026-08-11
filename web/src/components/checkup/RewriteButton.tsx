@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, Sparkles } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Loader2, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -36,11 +37,14 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
   const byokEnabled = useSettings((s) => s.byokEnabled);
   const provider = useSettings((s) => s.provider);
   const apiKey = useSettings((s) => s.apiKey);
+  const baseUrl = useSettings((s) => s.baseUrl);
+  const model = useSettings((s) => s.model);
 
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<RewriteResult | null>(null);
   const [failed, setFailed] = useState(false);
+  const [riskConfirmed, setRiskConfirmed] = useState(false);
 
   const sectionId = issue.targetSectionId;
   const itemId = issue.targetItemId;
@@ -58,11 +62,12 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
     setLoading(true);
     setFailed(false);
     setResult(null);
+    setRiskConfirmed(false);
     try {
       const r = await rewriteItemText({
         issue,
         itemHtml: item.text,
-        byok: { enabled: byokEnabled, provider, apiKey },
+        byok: { enabled: byokEnabled, provider, apiKey, baseUrl, model },
       });
       setResult(r);
     } catch {
@@ -80,7 +85,12 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
   };
 
   const handleApply = () => {
-    if (!result || !item) return;
+    if (
+      !result ||
+      result.isDemo ||
+      !item ||
+      (result.warnings.length > 0 && !riskConfirmed)
+    ) return;
     updateItemText(sectionId, itemId, rewriteHtmlForItem(result.text));
     setOpen(false);
     setResult(null);
@@ -121,7 +131,7 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
           AI 改写
           {result?.isDemo && (
             <span className="ml-1 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
-              演示改写
+              效果预览
             </span>
           )}
         </p>
@@ -142,7 +152,7 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
         {failed && !loading && (
           <div className="space-y-2">
             <p className="rounded bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
-              改写失败，请检查网络或 API Key 后重试（已降级，不影响原文）。
+              真实改写失败，请检查网络、Base URL、模型名或 API Key；原文未改变。
             </p>
             <Button size="sm" variant="outline" className="w-full" onClick={() => void runRewrite()}>
               重试
@@ -158,6 +168,25 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
                 {originalText || "（空）"}
               </p>
             </div>
+            {result.warnings.length > 0 && (
+              <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-2">
+                <p className="flex items-center gap-1 text-[10px] font-semibold text-warning">
+                  <AlertTriangle className="size-3" /> 事实边界需确认
+                </p>
+                <ul className="space-y-1 text-[10px] leading-relaxed text-warning">
+                  {result.warnings.map((warning) => <li key={warning}>• {warning}</li>)}
+                </ul>
+                <label className="flex cursor-pointer items-start gap-2 text-[10px] leading-relaxed">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 size-3.5 accent-primary"
+                    checked={riskConfirmed}
+                    onChange={(event) => setRiskConfirmed(event.target.checked)}
+                  />
+                  <span>我已核对这些内容确实属实，允许写回简历</span>
+                </label>
+              </div>
+            )}
             <div>
               <p className="mb-1 text-[10px] font-medium text-primary">改写后</p>
               <p className="max-h-28 overflow-y-auto rounded bg-primary/[0.06] px-2 py-1.5 text-[11px] leading-relaxed text-foreground ring-1 ring-primary/20">
@@ -165,23 +194,37 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
               </p>
             </div>
             {result.isDemo && (
-              <p className="text-[10px] text-muted-foreground">
-                演示改写中【X】为占位，请替换为真实数据；配置 API Key 后输出更贴合原文。
-              </p>
+              <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-2">
+                <p className="text-[10px] leading-relaxed text-warning">
+                  这是通用效果预览，不是模型对你这段经历的真实改写，也不会允许直接写回。
+                </p>
+                <Button size="sm" className="w-full" asChild>
+                  <Link href="/settings#ai-config">配置 API，生成可应用的真实改写</Link>
+                </Button>
+              </div>
             )}
             <div className="flex gap-2 pt-1">
-              <Button
-                size="sm"
-                variant="outline"
-                className="flex-1"
-                onClick={() => void runRewrite()}
-                disabled={loading}
-              >
-                换一版
-              </Button>
-              <Button size="sm" className="flex-1" onClick={handleApply}>
-                应用
-              </Button>
+              {!result.isDemo && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="flex-1"
+                  onClick={() => void runRewrite()}
+                  disabled={loading}
+                >
+                  换一版
+                </Button>
+              )}
+              {!result.isDemo && (
+                <Button
+                  size="sm"
+                  className="flex-1"
+                  onClick={handleApply}
+                  disabled={result.warnings.length > 0 && !riskConfirmed}
+                >
+                  应用
+                </Button>
+              )}
             </div>
           </div>
         )}

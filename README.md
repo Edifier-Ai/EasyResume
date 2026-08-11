@@ -63,7 +63,7 @@ DEEPSEEK_API_KEY=sk-...
 NEXT_PUBLIC_QUOTA_PER_DAY=10
 ```
 
-也可以在「设置 → 极客模式（BYOK）」填自己的 Key：请求从浏览器直连模型商，不经过服务器且不限次。
+也可以在「设置 → AI 模型配置（BYOK）」填自己的 Key：支持 Anthropic、DeepSeek、火山方舟 Coding Plan 和自定义 OpenAI 兼容接口。预设模型通过无状态路由转发（不记录、不持久化），自定义接口由浏览器直连。
 
 ## 架构速览
 
@@ -72,7 +72,7 @@ NEXT_PUBLIC_QUOTA_PER_DAY=10
 ├── 编辑器（Next.js + Tiptap + Zustand）  web/src/components/editor
 ├── IndexedDB（简历/首筛历史）            web/src/lib/db.ts
 ├── 体检规则引擎（纯本地，零成本）        web/src/lib/checkup
-├── LLM 客户端（默认代理 / BYOK 直连）    web/src/lib/llm
+├── LLM 客户端（无 Key 预览 / BYOK 无状态转发或兼容接口直连） web/src/lib/llm
 ├── HR Agent 人格（5 个，黑话代称）       web/src/lib/agents
 └── 分享快照 + Canvas 分享图              web/src/lib/share.ts
 

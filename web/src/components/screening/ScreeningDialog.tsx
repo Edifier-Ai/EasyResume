@@ -47,6 +47,7 @@ import { listReportsForResume, deleteReport } from "@/lib/db";
 import { locateSection } from "@/lib/locate";
 import type { AgentPersona, Resume, ScreeningReport } from "@/lib/types";
 import { ShareDialog } from "./ShareDialog";
+import { HrFollowupPanel } from "./HrFollowupPanel";
 
 /**
  * S4-1 / S4-2：等待文案由各人格 toneGuide 提炼——把加载等待变成人格表演。
@@ -524,8 +525,8 @@ export function ScreeningDialog({
               {/* S3-4：演示 Badge 可点，直达设置页 BYOK 卡片 */}
               {isDemo && (
                 <Badge variant="outline" className="cursor-pointer text-warning" asChild>
-                  <Link href="/settings" title="去设置里配置 API Key，获得真实评估">
-                    演示结果 · 配置 Key 获得真实评估
+                  <Link href="/settings#ai-config" title="去设置里配置 API Key，获得真实评估">
+                    功能预览 · 非真实评估
                   </Link>
                 </Badge>
               )}
@@ -550,6 +551,17 @@ export function ScreeningDialog({
           />
         ) : (
           <>
+            {isDemo && (
+              <div className="mb-3 rounded-xl border border-warning/35 bg-warning/10 p-3">
+                <p className="text-sm font-semibold text-warning">以下是界面与能力效果预览，没有调用模型</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                  卡片内容不代表对你当前简历的真实判断，不进入历史记录，也不会消耗次数。配置 API 后才会发送简历并生成可用报告。
+                </p>
+                <Button size="sm" className="mt-2" asChild>
+                  <Link href="/settings#ai-config"><KeyRound className="size-3.5" /> 配置 API 运行真实首筛</Link>
+                </Button>
+              </div>
+            )}
             {/* F4-1：前置失败（配额用尽 / 门槛未过）→ 失败空态，不渲染骨架 */}
             {status === "error" && !hasSlots ? (
               <div className="rounded-xl border border-border bg-muted/40 px-4 py-8 text-center">
@@ -641,6 +653,8 @@ export function ScreeningDialog({
             )}
 
             {status === "done" && report && (
+              <>
+              <HrFollowupPanel resume={resume} report={report} />
               <div className="sticky bottom-0 -mx-1 mt-2 rounded-xl border border-border bg-background/95 p-3 backdrop-blur">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm">
@@ -653,6 +667,12 @@ export function ScreeningDialog({
                     )}
                   </p>
                   <div className="flex flex-wrap items-center gap-2">
+                    {isDemo ? (
+                      <Button asChild>
+                        <Link href="/settings#ai-config"><KeyRound className="size-4" /> 配置 API 获取真实报告</Link>
+                      </Button>
+                    ) : (
+                      <>
                     {/* F1-3：主 CTA 保持分享；次级「回去改，再来复检」；≥4/5 加导出 PDF 开投 */}
                     <Button variant="ghost" size="sm" onClick={handleBackToEdit}>
                       <PencilLine className="size-4" /> 回去改，再来复检
@@ -689,19 +709,23 @@ export function ScreeningDialog({
                       )}
                       战报卡
                     </Button>
+                      </>
+                    )}
                   </div>
                 </div>
                 {/* S4-2：本次 vs 上次趋势（有历史才显示），陪练心智「改完分数有没有涨」 */}
                 {trend && <TrendLine trend={trend} />}
                 {/* S4-2 闭环：按建议修改后，再筛一轮看分数变化 */}
-                <Button
-                  variant="secondary"
-                  className="mt-2.5 w-full"
-                  onClick={handleBackToEdit}
-                >
-                  <RotateCcw className="size-4" />
-                  按建议修改后，再筛一轮看分数变化 →
-                </Button>
+                {!isDemo && (
+                  <Button
+                    variant="secondary"
+                    className="mt-2.5 w-full"
+                    onClick={handleBackToEdit}
+                  >
+                    <RotateCcw className="size-4" />
+                    按建议修改后，再筛一轮看分数变化 →
+                  </Button>
+                )}
                 {stale && (
                   <p className="mt-1.5 text-center text-xs text-warning">
                     简历内容已变化，这份结果已过期——改完再战
@@ -711,6 +735,7 @@ export function ScreeningDialog({
                   {AGENT_DISCLAIMER}
                 </p>
               </div>
+              </>
             )}
           </>
         )}

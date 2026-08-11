@@ -45,7 +45,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
-import { useSettings, QUOTA_PER_DAY, type Provider } from "@/lib/settings";
+import { useSettings, type Provider } from "@/lib/settings";
+import {
+  callModelText,
+  ModelError,
+  PROVIDER_PRESETS,
+} from "@/lib/llm/provider";
 import {
   getLocalShares,
   getReport,
@@ -119,10 +124,11 @@ export function SettingsClient() {
   const byokEnabled = useSettings((s) => s.byokEnabled);
   const provider = useSettings((s) => s.provider);
   const apiKey = useSettings((s) => s.apiKey);
+  const baseUrl = useSettings((s) => s.baseUrl);
+  const model = useSettings((s) => s.model);
   const roastLevel = useSettings((s) => s.roastLevel);
   const setByok = useSettings((s) => s.setByok);
   const setRoastLevel = useSettings((s) => s.setRoastLevel);
-  const remainingQuota = useSettings((s) => s.remainingQuota);
 
   // --- S6：Key 生命周期本地状态 ---
   const keyInputRef = useRef<HTMLInputElement>(null);
@@ -143,8 +149,6 @@ export function SettingsClient() {
   // --- Q6：配额三态 ---
   const hasKey = apiKey.trim().length > 0;
   const byokValid = byokEnabled && hasKey;
-  const byokNoKey = byokEnabled && !hasKey;
-  const remaining = remainingQuota();
 
   function scrollAndFocusKey() {
     const el = keyInputRef.current;
@@ -172,7 +176,7 @@ export function SettingsClient() {
     }
   }
 
-  // --- S6：测试连接（最小请求，按 provider 直连）---
+  // --- S6：测试连接（复用真实业务调用链，避免设置页假通）---
   async function testConnection() {
     const key = apiKey.trim();
     if (!key) {
@@ -183,55 +187,31 @@ export function SettingsClient() {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
-      const res =
-        provider === "anthropic"
-          ? await fetch("https://api.anthropic.com/v1/messages", {
-              method: "POST",
-              headers: {
-                "content-type": "application/json",
-                "x-api-key": key,
-                "anthropic-version": "2023-06-01",
-                // 允许浏览器直连（CORS）——与 llm/client.ts BYOK 路径一致
-                "anthropic-dangerous-direct-browser-access": "true",
-              },
-              body: JSON.stringify({
-                model: "claude-sonnet-5",
-                max_tokens: 1,
-                messages: [{ role: "user", content: "ping" }],
-              }),
-              signal: ctrl.signal,
-            })
-          : await fetch("https://api.deepseek.com/v1/chat/completions", {
-              method: "POST",
-              headers: {
-                "content-type": "application/json",
-                authorization: `Bearer ${key}`,
-              },
-              body: JSON.stringify({
-                model: "deepseek-chat",
-                max_tokens: 1,
-                messages: [{ role: "user", content: "ping" }],
-              }),
-              signal: ctrl.signal,
-            });
-
-      if (res.ok) {
-        setTest({ status: "ok", detail: "连接成功，这个 Key 有效（本次只发了最小请求）" });
-        toast.success("BYOK 测试连接通过");
-      } else if (res.status === 401 || res.status === 403) {
-        setTest({ status: "fail", detail: "Key 无效或已过期（模型商拒绝了它），请核对后重试" });
-      } else if (res.status === 429) {
-        setTest({ status: "ok", detail: "Key 本身没问题：模型商只是限流了（429），稍后再试" });
-      } else {
-        setTest({ status: "fail", detail: `模型商返回了 ${res.status}，稍后再试或核对 Key` });
-      }
+      await callModelText({
+        config: { provider, apiKey: key, baseUrl, model },
+        prompt: "只回复 OK",
+        maxTokens: 8,
+        temperature: 0,
+        signal: ctrl.signal,
+      });
+      setTest({ status: "ok", detail: `连接成功：${PROVIDER_PRESETS[provider].label} · ${model}` });
+      toast.success("API 测试连接通过");
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {
         setTest({ status: "fail", detail: "连接超时（15 秒），检查网络后重试" });
+      } else if (err instanceof ModelError && (err.status === 401 || err.status === 403)) {
+        setTest({ status: "fail", detail: "Key 无效或已过期（模型商拒绝了它），请核对后重试" });
+      } else if (err instanceof ModelError && err.status === 429) {
+        setTest({ status: "ok", detail: "接口可达，但当前被限流（429），稍后再试" });
+      } else if (err instanceof ModelError && err.kind === "config") {
+        setTest({ status: "fail", detail: err.message });
       } else if (typeof navigator !== "undefined" && !navigator.onLine) {
         setTest({ status: "fail", detail: "当前好像断网了，连上网络再试" });
       } else {
-        setTest({ status: "fail", detail: "连不上模型商，检查网络或代理设置后重试" });
+        setTest({
+          status: "fail",
+          detail: err instanceof Error ? err.message : "连不上模型商，检查网络或代理设置后重试",
+        });
       }
     } finally {
       clearTimeout(timer);
@@ -372,13 +352,13 @@ export function SettingsClient() {
 
       <main className="mx-auto max-w-2xl space-y-6 px-4 py-8">
         {/* BYOK（E5.3 / S6 Key 生命周期） */}
-        <Card>
+        <Card id="ai-config" className="scroll-mt-20">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <KeyRound className="size-4 text-primary" /> 极客模式（BYOK）
+              <KeyRound className="size-4 text-primary" /> AI 模型配置（BYOK）
             </CardTitle>
             <CardDescription>
-              用你自己的 API Key，AI 请求从浏览器直达模型商，Easy Resume 服务器全程不经手，且不受配额限制。
+              支持 Anthropic、DeepSeek、火山方舟 Coding Plan，以及任意 OpenAI Chat Completions 兼容接口。Key 仅保存在本机浏览器。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -395,7 +375,8 @@ export function SettingsClient() {
                     value={provider}
                     onValueChange={(v) => {
                       const p = v as Provider;
-                      setByok({ provider: p });
+                      const preset = PROVIDER_PRESETS[p];
+                      setByok({ provider: p, baseUrl: preset.baseUrl, model: preset.model });
                       setTest({ status: "idle" });
                       if (apiKey.trim()) setFormatHint(keyFormatHint(apiKey, p));
                     }}
@@ -406,8 +387,46 @@ export function SettingsClient() {
                     <SelectContent>
                       <SelectItem value="anthropic">Anthropic（Claude）</SelectItem>
                       <SelectItem value="deepseek">DeepSeek</SelectItem>
+                      <SelectItem value="coding-plan">火山方舟 Coding Plan</SelectItem>
+                      <SelectItem value="openai-compatible">自定义 OpenAI 兼容接口</SelectItem>
                     </SelectContent>
                   </Select>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="byok-base-url">Base URL</Label>
+                    <Input
+                      id="byok-base-url"
+                      value={baseUrl}
+                      onChange={(e) => {
+                        setByok({ baseUrl: e.target.value });
+                        setTest({ status: "idle" });
+                      }}
+                      placeholder="https://example.com/v1"
+                      spellCheck={false}
+                      readOnly={provider !== "openai-compatible"}
+                      className={provider !== "openai-compatible" ? "bg-muted/50" : undefined}
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      {provider === "openai-compatible"
+                        ? "可填 Base URL 或完整的 /chat/completions 地址；接口需允许浏览器跨域访问。"
+                        : "预设模型使用固定官方端点；如需自定义地址，请选择“自定义 OpenAI 兼容接口”。"}
+                    </p>
+                  </div>
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label htmlFor="byok-model">模型名称</Label>
+                    <Input
+                      id="byok-model"
+                      value={model}
+                      onChange={(e) => {
+                        setByok({ model: e.target.value });
+                        setTest({ status: "idle" });
+                      }}
+                      placeholder="例如 deepseek-v4-flash"
+                      spellCheck={false}
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
@@ -468,7 +487,7 @@ export function SettingsClient() {
                           const text = e.clipboardData.getData("text");
                           if (text) setFormatHint(keyFormatHint(text, provider));
                         }}
-                        placeholder={provider === "anthropic" ? "sk-ant-…" : "sk-…"}
+                        placeholder={PROVIDER_PRESETS[provider].keyPlaceholder}
                         autoComplete="off"
                         className="pr-9"
                       />
@@ -508,7 +527,7 @@ export function SettingsClient() {
                     </p>
                   ) : (
                     <p className="text-xs text-muted-foreground">
-                      Key 只存在你的浏览器 localStorage，请求直连模型商。
+                      Key 只持久化在浏览器；预设模型经无状态代理转发（不记录），自定义兼容接口由浏览器直连。
                     </p>
                   )}
                 </div>
@@ -541,65 +560,30 @@ export function SettingsClient() {
           </CardContent>
         </Card>
 
-        {/* 配额（Q6 三态 + G1-3 说明） */}
+        {/* AI 运行状态：无 Key 只预览，绝不伪装成真实调用 */}
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">免费配额</CardTitle>
+            <CardTitle className="text-base">AI 运行状态</CardTitle>
             <CardDescription>
-              上线初期福利：每天 {QUOTA_PER_DAY} 次免费首筛，每日 08:00（北京时间）重置；
-              首筛失败（网络中断、模型商限流等）不计次。
+              只有启用并配置有效 API 后才运行真实模型；无 Key 时仅展示明确标注的功能预览。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {byokValid ? (
-              <p className="text-sm">
-                今日剩余：
-                <span className="ml-1 font-semibold text-primary">不限（已开启 BYOK）</span>
-              </p>
-            ) : byokNoKey ? (
-              <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
-                <p className="text-sm font-medium text-warning">
-                  Key 尚未填写，当前仍按免费配额计费
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  BYOK 已打开但 Key 还是空的，首筛会照常扣免费次数（今日剩 {remaining} 次）。填上 Key 才算真的不限次。
-                </p>
-                <Button size="sm" variant="outline" onClick={scrollAndFocusKey}>
-                  <KeyRound className="size-3.5" /> 去填 Key
-                </Button>
+              <div className="rounded-lg border border-success/30 bg-success/10 p-3">
+                <p className="text-sm font-medium text-success">真实 AI 已启用</p>
+                <p className="mt-1 text-xs text-muted-foreground">{PROVIDER_PRESETS[provider].label} · {model}</p>
               </div>
             ) : (
-              <>
-                <p className="text-sm">
-                  今日剩余：
-                  <span
-                    className={`ml-1 font-semibold ${
-                      remaining === 0 ? "text-destructive" : "text-primary"
-                    }`}
-                  >
-                    {remaining} 次
-                  </span>
+              <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
+                <p className="text-sm font-medium text-warning">当前是功能预览模式</p>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  首筛、深度体检、对话改写与 JD 语义分析不会调用模型，也不会生成可应用的真实结果。
                 </p>
-                {remaining === 0 && (
-                  <div className="space-y-2 rounded-lg bg-muted/60 p-3">
-                    <p className="text-sm">
-                      今日配额已用尽，明早 08:00（北京时间）恢复。
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      等不及？用自己的 API Key，今天继续不限次。
-                    </p>
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        setByok({ byokEnabled: true });
-                        setTimeout(scrollAndFocusKey, 80);
-                      }}
-                    >
-                      <KeyRound className="size-3.5" /> 开启 BYOK 不限次
-                    </Button>
-                  </div>
-                )}
-              </>
+                <Button size="sm" variant="outline" onClick={() => { setByok({ byokEnabled: true }); setTimeout(scrollAndFocusKey, 80); }}>
+                  <KeyRound className="size-3.5" /> 去配置 API
+                </Button>
+              </div>
             )}
           </CardContent>
         </Card>
@@ -671,7 +655,7 @@ export function SettingsClient() {
           <DialogHeader>
             <DialogTitle>关闭 BYOK？</DialogTitle>
             <DialogDescription>
-              关闭后首筛走免费配额（经无状态代理）。你的 Key 仍保存在本机——要一并清除吗？
+              关闭后所有模型能力切回“仅效果预览”。你的 Key 仍保存在本机——要一并清除吗？
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="sm:justify-end">

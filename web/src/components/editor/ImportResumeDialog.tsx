@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   ClipboardPaste,
@@ -31,6 +32,7 @@ import {
 } from "@/lib/llm/parseResume";
 import { LlmError } from "@/lib/llm/client";
 import { extractPdfText } from "@/lib/pdfExtract";
+import { ocrPdf, type OcrProgress } from "@/lib/pdfOcr";
 import { migrateResume, createId } from "@/lib/schema";
 import { saveResume, isDbUnavailable } from "@/lib/db";
 import type { Resume } from "@/lib/types";
@@ -64,6 +66,10 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
   const [text, setText] = useState("");
   const [pdfName, setPdfName] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedResume | null>(null);
+  const [ocrProgress, setOcrProgress] = useState<OcrProgress | null>(null);
+  const [usedOcr, setUsedOcr] = useState(false);
+  const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
+  const [lowConfidencePages, setLowConfidencePages] = useState<number[]>([]);
   const [importing, setImporting] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -72,6 +78,10 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
     setText("");
     setPdfName(null);
     setParsed(null);
+    setOcrProgress(null);
+    setUsedOcr(false);
+    setOcrConfidence(null);
+    setLowConfidencePages([]);
     setImporting(false);
   };
 
@@ -118,12 +128,23 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
     }
     setPdfName(file.name);
     setStage("parsing");
+    setOcrProgress(null);
+    setUsedOcr(false);
+    setOcrConfidence(null);
+    setLowConfidencePages([]);
     try {
-      const rawText = await extractPdfText(file);
+      let rawText = await extractPdfText(file);
+      if (rawText.replace(/\s+/g, "").length < 80) {
+        setUsedOcr(true);
+        const ocr = await ocrPdf(file, setOcrProgress);
+        rawText = ocr.text;
+        setOcrConfidence(ocr.averageConfidence);
+        setLowConfidencePages(ocr.lowConfidencePages);
+      }
       if (!rawText.trim()) {
         setStage("input");
         toast.error("没读到文字", {
-          description: "这份 PDF 可能是扫描件（图片型），没有可提取的文字层。请改用粘贴文本。",
+          description: "已尝试文字层和本地 OCR，仍未识别到内容。可换更清晰的 PDF 或改用粘贴文本。",
         });
         return;
       }
@@ -132,7 +153,7 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
       console.warn("[import] PDF 提取失败", err);
       setStage("input");
       toast.error("PDF 读取失败", {
-        description: "文件可能已损坏或加密。请换一份，或改用粘贴文本。",
+        description: "文件可能已损坏、加密，或首次 OCR 字库下载失败。请检查网络后重试。",
       });
     }
   };
@@ -146,7 +167,7 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
       const fresh: Resume = { ...migrated, id: createId() };
       await saveResume(fresh);
       toast.success(`已导入「${fresh.basics.name?.trim() || "未命名简历"}」`, {
-        description: parsed.mode === "rules" ? "演示解析 · 导入后请在编辑器里核对一遍" : "已生成新简历",
+        description: parsed.mode === "rules" ? "本地规则解析 · 导入后请在编辑器里核对一遍" : "已生成新简历",
       });
       close(false);
       router.push(`/editor/${fresh.id}`);
@@ -164,7 +185,7 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>导入旧简历</DialogTitle>
           <DialogDescription>
@@ -175,7 +196,11 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
         </DialogHeader>
 
         {stage === "input" && (
-          <Tabs value={tab} onValueChange={(v) => setTab(v as "paste" | "pdf")}>
+          <Tabs
+            value={tab}
+            onValueChange={(v) => setTab(v as "paste" | "pdf")}
+            className="min-h-0 overflow-hidden"
+          >
             <TabsList>
               <TabsTrigger value="paste">
                 <ClipboardPaste className="size-4" /> 粘贴文本
@@ -185,19 +210,22 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="paste" className="mt-4 space-y-3">
+            <TabsContent value="paste" className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1">
               <Textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="把旧简历的全文粘贴到这里（从 Word / PDF / 网页复制均可）…"
-                className="min-h-56"
+                className="field-sizing-fixed h-56 min-h-32 max-h-[40dvh] resize-none overflow-y-auto"
               />
               <p className="text-xs text-muted-foreground">
-                未配置 API Key 时使用本地规则解析（演示），识别基础字段与常见模块；配了 Key 自动切真实模型，识别更准。
+                未配置 API 时使用真正的本地规则解析，识别基础字段与常见模块；复杂排版可配置模型提升结构识别。
               </p>
+              <Button size="sm" variant="outline" asChild>
+                <Link href="/settings#ai-config">配置 API，启用智能结构识别</Link>
+              </Button>
             </TabsContent>
 
-            <TabsContent value="pdf" className="mt-4 space-y-3">
+            <TabsContent value="pdf" className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1">
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
@@ -205,7 +233,7 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
               >
                 <FileText className="size-8" aria-hidden />
                 {pdfName ? `已选：${pdfName}` : "点击选择 PDF 文件"}
-                <span className="text-xs">仅支持可复制文字的 PDF（扫描件请改用粘贴文本）</span>
+                <span className="text-xs">文字版直接提取 · 扫描版自动在浏览器本地 OCR（中英文）</span>
               </button>
               <input
                 ref={fileRef}
@@ -224,8 +252,17 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
           <div className="flex flex-col items-center justify-center gap-3 py-14">
             <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
             <p className="text-sm text-muted-foreground">
-              {tab === "pdf" ? "提取 PDF 文字并解析中…" : "解析简历结构中…"}
+              {ocrProgress
+                ? `${ocrProgress.status} · 第 ${ocrProgress.page}/${ocrProgress.totalPages} 页 · ${Math.round(ocrProgress.progress * 100)}%`
+                : tab === "pdf"
+                  ? "检测 PDF 文字层…"
+                  : "解析简历结构中…"}
             </p>
+            {ocrProgress && (
+              <div className="h-1.5 w-56 overflow-hidden rounded-full bg-muted">
+                <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(ocrProgress.progress * 100)}%` }} />
+              </div>
+            )}
           </div>
         )}
 
@@ -234,7 +271,7 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={parsed.mode === "llm" ? "default" : "secondary"}>
                 <Sparkles className="size-3" />
-                {parsed.mode === "llm" ? "模型解析" : "演示解析"}
+                {parsed.mode === "llm" ? "模型解析" : "本地规则解析"}
               </Badge>
               <Badge variant={parsed.confidence >= 0.6 ? "secondary" : "destructive"}>
                 置信度 {Math.round(parsed.confidence * 100)}%
@@ -245,6 +282,21 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
                 </Badge>
               ))}
             </div>
+
+            {usedOcr && (
+              <div className="rounded-lg border border-warning/30 bg-warning/10 p-2 text-xs leading-relaxed text-warning">
+                <p>
+                  这份扫描 PDF 已在浏览器本地 OCR
+                  {ocrConfidence !== null ? `（文字识别平均置信度 ${ocrConfidence}%）` : ""}。
+                  表格和双栏布局仍可能造成顺序错乱，请重点核对姓名、日期、数字和联系方式。
+                </p>
+                {lowConfidencePages.length > 0 && (
+                  <p className="mt-1 font-medium">
+                    第 {lowConfidencePages.join("、")} 页清晰度较低，建议对照原 PDF 逐项核对。
+                  </p>
+                )}
+              </div>
+            )}
 
             <div className="rounded-lg border border-border p-3 text-sm">
               <p className="font-medium">{b.name || "（未识别姓名）"}</p>

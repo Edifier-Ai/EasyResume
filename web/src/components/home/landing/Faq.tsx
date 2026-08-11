@@ -10,7 +10,7 @@ import { JsonLd, faqPageJsonLd } from "@/lib/jsonld";
 export const FAQS: { q: string; a: string }[] = [
   {
     q: "Easy Resume 收费吗？",
-    a: "目前完全免费，也不需要注册。5种招聘视角的 AI 模拟首筛每天免费 10 次；想不限次使用，可以在设置里开启 BYOK「极客模式」，用你自己的 API Key 直连模型商。",
+    a: "编辑、规则体检、JD 关键词匹配和 OCR 不需要注册或 API。真实 AI 首筛、深度体检、对话改写与语义分析需要在设置里配置自己的 API；无 Key 时只展示明确标注的功能预览。",
   },
   {
     q: "我的简历数据存在哪里？安全吗？",

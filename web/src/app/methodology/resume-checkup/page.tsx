@@ -16,7 +16,7 @@ import config from "@/lib/checkup/config.json";
 export const metadata = seoPage({
   title: "简历体检方法论：五维评分、权重、规则与误判说明",
   description:
-    "Easy Resume 简历体检的完整方法论：AI味/量化密度/ATS兼容/时间线/篇幅五个维度的权重（25/25/20/15/15）、判断规则、理想篇幅阈值、空窗判定，以及已知误判案例与版本说明。",
+    "Easy Resume 简历体检的完整方法论：表达可信度/成果证据/ATS兼容/时间线/篇幅五个维度的权重（25/25/20/15/15）、判断规则、理想篇幅阈值、空窗判定，以及已知误判案例与版本说明。",
   path: "/methodology/resume-checkup",
   ogDescription:
     "简历体检方法论：五维权重全公开、判断规则透明、误判案例如实说明。评分可当校准器，不当裁判。",
@@ -42,7 +42,7 @@ export default function CheckupMethodologyPage() {
         />
 
         <Tldr>
-          体检总分 = AI 味、量化密度、ATS 兼容、时间线、篇幅五维各 0–100 分后的加权和，
+          体检总分 = 表达可信度、成果证据、ATS 兼容、时间线、篇幅五维各 0–100 分后的加权和，
           权重 25/25/20/15/15 全公开、外置在配置文件。它评的是「写法与结构」而非你的能力，当校准器用。
         </Tldr>
 
@@ -70,8 +70,8 @@ export default function CheckupMethodologyPage() {
               </thead>
               <tbody>
                 {([
-                  ["aiTaste", "识别「AI 生成感」：句式机械对仗、空泛形容词堆叠"],
-                  ["quantification", `统计可量化成果占比，弱动词（${config.quantification.weakVerbs.slice(0, 4).join("/")}等）计为缺数字`],
+                  ["aiTaste", "检查表达是否具体可信：句式机械对仗、空泛形容词堆叠会降低可读性"],
+                  ["quantification", `检查工作与项目是否给出可核对的结果证据；数字、交付物、上线范围、问题闭环都可作为证据`],
                   ["ats", "检查模板结构与文本能否被 ATS 稳定解析"],
                   ["timeline", "逐月核对时间线，标出未解释空窗与重叠"],
                   ["length", `评估篇幅是否落在理想区间（约 ${config.length.idealPages} 页）`],
@@ -114,17 +114,17 @@ export default function CheckupMethodologyPage() {
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-sm font-semibold">量化密度</p>
+              <p className="text-sm font-semibold">成果证据</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                期望可量化成果占比达 {Math.round(config.quantification.minNumericRatio * 100)}% 以上；
-                命中弱动词表的条目按缺数字处理。
+                期望有可核对成果证据的工作/项目条目占比达 {Math.round(config.quantification.minNumericRatio * 100)}% 以上；
+                数字不是唯一答案，明确的交付物、覆盖范围、上线结果和问题闭环同样有效。
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-sm font-semibold">AI 味</p>
+              <p className="text-sm font-semibold">表达可信度</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                检测连续 {config.aiTaste.symmetryWindow} 句内长度高度一致
-                （容差 {Math.round(config.aiTaste.symmetryLengthTolerance * 100)}%）的机械对仗。
+                提示连续 {config.aiTaste.symmetryWindow} 句内长度高度一致
+                （容差 {Math.round(config.aiTaste.symmetryLengthTolerance * 100)}%）的机械对仗，以及缺少具体对象的空泛表述。
               </p>
             </div>
           </div>
@@ -138,7 +138,8 @@ export default function CheckupMethodologyPage() {
             </span>
           </SubTitle>
           <ul className="space-y-2 text-sm text-foreground/90">
-            <li>· 「AI 味」是启发式判断：你亲笔但句式工整的内容也可能被标，最终以你的判断为准。</li>
+            <li>· 「表达可信度」是启发式判断：亲笔但句式工整的内容也可能被提示，不能据此判断内容由 AI 生成。</li>
+            <li>· 「成果证据」不要求强行编数字；没有可靠数据时，应补充交付物、范围、验证方式或可复现结果。</li>
             <li>· 规则基于常见互联网/企业招聘场景，对学术 CV、创意作品集等特殊性覆盖有限。</li>
             <li>· 时间线只核对到「月」，按月内的精确日期差异不在判定范围内。</li>
             <li>· 体检评的是「写法与结构」，不是「你这个人的能力」。分数是校准器，不是裁判。</li>

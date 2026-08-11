@@ -254,7 +254,7 @@ export function Features() {
               {
                 icon: <KeyRound className="size-4" />,
                 title: "极客模式 BYOK",
-                desc: "用自己的 API Key 直连模型商，请求不经我们手，且不限次数。",
+                desc: "配置自己的 API：预设模型无状态转发，自定义兼容接口浏览器直连。",
               },
             ].map((c) => (
               <FadeIn key={c.title} className="rounded-xl border border-border bg-card p-5">

@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 
-export type Provider = "anthropic" | "deepseek";
+export type Provider =
+  | "anthropic"
+  | "deepseek"
+  | "coding-plan"
+  | "openai-compatible";
 
 /** 免费配额：上线初期福利每天 10 次（参数化，PRD 7.3） */
 export const QUOTA_PER_DAY = Number(
@@ -9,10 +13,12 @@ export const QUOTA_PER_DAY = Number(
 );
 
 interface SettingsState {
-  // BYOK（E5.3）：用户自己的 API Key，请求直连模型商，不经 Easy Resume 服务器
+  // BYOK：Key 只持久化在本机；预设模型经无状态代理，自定义兼容接口浏览器直连
   byokEnabled: boolean;
   provider: Provider;
   apiKey: string;
+  baseUrl: string;
+  model: string;
 
   // 点评犀利度（温和/犀利，风险对策）
   roastLevel: "mild" | "sharp";
@@ -24,7 +30,7 @@ interface SettingsState {
   // 体检面板折叠状态记忆（E2.1）
   checkupCollapsed: boolean;
 
-  setByok: (patch: Partial<Pick<SettingsState, "byokEnabled" | "provider" | "apiKey">>) => void;
+  setByok: (patch: Partial<Pick<SettingsState, "byokEnabled" | "provider" | "apiKey" | "baseUrl" | "model">>) => void;
   setRoastLevel: (level: "mild" | "sharp") => void;
   consumeQuota: () => boolean; // 返回是否还有配额
   /** G1-1：首筛全部失败时退还本次已消耗配额（失败不计次；仅同一配额日内退还） */
@@ -43,6 +49,8 @@ export const useSettings = create<SettingsState>()(
       byokEnabled: false,
       provider: "anthropic",
       apiKey: "",
+      baseUrl: "https://api.anthropic.com/v1",
+      model: "claude-sonnet-4-5",
       roastLevel: "sharp",
       quotaDate: today(),
       quotaUsed: 0,
@@ -81,13 +89,22 @@ export const useSettings = create<SettingsState>()(
     {
       name: "easy-resume-settings",
       storage: createJSONStorage(() => localStorage),
-      // v1：智能体检默认收起。旧版本持久化的 checkupCollapsed:false 一次性翻成 true，
-      // 之后用户手动展开的偏好以 v1 落库，不再被默认覆盖
-      version: 1,
+      version: 2,
       migrate: (persisted, version) => {
-        const state = persisted as { checkupCollapsed?: boolean };
-        if (version < 1) return { ...state, checkupCollapsed: true };
-        return state;
+        const state = persisted as Partial<SettingsState>;
+        const next = version < 1 ? { ...state, checkupCollapsed: true } : state;
+        if (version < 2) {
+          const provider = next.provider ?? "anthropic";
+          return {
+            ...next,
+            baseUrl:
+              provider === "deepseek"
+                ? "https://api.deepseek.com/v1"
+                : "https://api.anthropic.com/v1",
+            model: provider === "deepseek" ? "deepseek-chat" : "claude-sonnet-4-5",
+          };
+        }
+        return next;
       },
     }
   )

@@ -4,7 +4,6 @@ import type { Resume, ScreeningReport, ScreeningResult } from "./types";
 import { AGENTS } from "./agents";
 import {
   callByok,
-  callProxy,
   resumeToPromptText,
   LlmError,
   type RoastLevel,
@@ -126,7 +125,9 @@ export function isReportStale(
 export function describeScreeningMode(): string {
   const s = useSettings.getState();
   const byok = s.byokEnabled && s.apiKey.trim().length > 0;
-  return byok ? "BYOK 已连 · 本次为真实模型评估" : "未配置 Key · 本次可能返回演示结果";
+  return byok
+    ? `真实模型评估 · ${s.model}`
+    : "未配置 API · 仅展示功能效果，不分析当前简历";
 }
 
 // ---------------------------------------------------------------------------
@@ -140,6 +141,8 @@ interface RunCtx {
   useByok: boolean;
   provider: Provider;
   apiKey: string;
+  baseUrl: string;
+  model: string;
   roastLevel: RoastLevel;
   /** 是否有 Agent 走过演示兜底（决定 report.isDemo） */
   demoUsed: boolean;
@@ -212,7 +215,7 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-/** 单 Agent 执行：BYOK / 代理 / 503 演示兜底，结果写入 slots */
+/** 单 Agent 执行：有 Key 真实调用；无 Key 只生成明确标注的功能预览。 */
 async function runAgentAt(agentId: string, runStartedAt: number): Promise<ScreeningResult | null> {
   const ctx = runCtx;
   const agent = AGENTS.find((a) => a.id === agentId);
@@ -220,19 +223,17 @@ async function runAgentAt(agentId: string, runStartedAt: number): Promise<Screen
   try {
     let result: ScreeningResult;
     if (ctx.useByok) {
-      result = await callByok(ctx.provider, ctx.apiKey, agent, ctx.resumeText, ctx.roastLevel);
+      result = await callByok(
+        ctx.provider,
+        ctx.apiKey,
+        agent,
+        ctx.resumeText,
+        ctx.roastLevel,
+        { baseUrl: ctx.baseUrl, model: ctx.model }
+      );
     } else {
-      try {
-        result = await callProxy(agent, ctx.resumeText, ctx.roastLevel);
-      } catch (proxyErr) {
-        // 代理无服务端密钥（503）→ 演示模式兜底（Q5：兜底文案同样遵循犀利度）
-        if (proxyErr instanceof LlmError && proxyErr.status === 503) {
-          ctx.demoUsed = true;
-          result = generateDemoResult(agent, ctx.resume, ctx.roastLevel);
-        } else {
-          throw proxyErr;
-        }
-      }
+      ctx.demoUsed = true;
+      result = generateDemoResult(agent, ctx.resume, ctx.roastLevel);
     }
     // 逐个出场：还没到这位的亮相时刻就再等一会儿（真实慢调用不会多等）
     const wait = runStartedAt + earliestRevealAt(agentId) - Date.now();
@@ -305,11 +306,13 @@ async function persistReport(results: ScreeningResult[]): Promise<ScreeningRepor
     // S3-1：演示标记持久化（旧报告无字段视为 false）
     isDemo: ctx.demoUsed || (prev?.isDemo ?? false),
   };
-  try {
-    await saveReport(report);
-  } catch (err) {
-    console.warn("[screening] 报告本地保存失败", err);
-    toast.error("评估已生成，但本地存储失败——本次结果不会进入历史记录");
+  if (!ctx.demoUsed) {
+    try {
+      await saveReport(report);
+    } catch (err) {
+      console.warn("[screening] 报告本地保存失败", err);
+      toast.error("评估已生成，但本地存储失败——本次结果不会进入历史记录");
+    }
   }
   return report;
 }
@@ -382,7 +385,9 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
 
     // 首筛结果缓存：内容哈希一致时复用，防止同内容重复扣配额；force 跳过（F2-1 强制重跑）
     if (!opts?.force) {
-      const cached = priorReports.find((p) => p.resumeVersionHash === resumeHash);
+      const cached = priorReports.find(
+        (p) => !p.isDemo && p.resumeVersionHash === resumeHash
+      );
       if (cached && cached.results.length === AGENTS.length) {
         get().loadHistory(cached, { fromCache: true });
         return;
@@ -390,26 +395,9 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
     }
     const previous = priorReports[0] ?? null;
 
-    // 配额：BYOK 无限制；默认模式消耗每日配额
+    // 无 Key 只看效果预览，不调用模型、不消耗配额，也不进入历史记录。
     const useByok = settings.byokEnabled && settings.apiKey.trim().length > 0;
-    let quotaConsumed = false;
-    if (!useByok) {
-      const ok = settings.consumeQuota();
-      if (!ok) {
-        // F4-6：配额按 UTC 切日，东八区实际北京时间 08:00 重置——文案写明
-        set({
-          status: "error",
-          slots: {},
-          report: null,
-          error:
-            "今日首筛次数已用完。配额每天 08:00（北京时间）重置，明天再来，或在设置里开启 BYOK 不限次",
-          errorAction: null,
-          previousReport: previous,
-        });
-        return;
-      }
-      quotaConsumed = true;
-    }
+    const quotaConsumed = false;
 
     runCtx = {
       resume,
@@ -418,8 +406,10 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
       useByok,
       provider: settings.provider,
       apiKey: settings.apiKey.trim(),
+      baseUrl: settings.baseUrl,
+      model: settings.model,
       roastLevel: settings.roastLevel,
-      demoUsed: false,
+      demoUsed: !useByok,
       quotaConsumed,
     };
 

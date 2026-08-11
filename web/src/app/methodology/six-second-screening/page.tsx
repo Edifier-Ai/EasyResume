@@ -128,7 +128,7 @@ export default function ScreeningMethodologyPage() {
 
         <ContentCta
           title="免费试一次五种视角的首筛"
-          desc="无需注册，每天免费 10 次。先体检，再看五种视角怎么说。"
+          desc="无需注册；无 Key 时只看明确标注的效果预览，配置自己的 API 后运行真实五视角首筛。"
         />
 
         <RelatedLinks

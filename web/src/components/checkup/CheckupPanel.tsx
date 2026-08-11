@@ -62,6 +62,7 @@ import type {
   Resume,
 } from "@/lib/types";
 import { ScreeningDialog } from "@/components/screening/ScreeningDialog";
+import { AiCoachDialog } from "./AiCoachDialog";
 
 /** I7-4：error 用红色 CircleAlert，与 warn 的三角拉开层级 */
 function IssueIcon({ severity }: { severity: CheckupIssue["severity"] }) {
@@ -87,7 +88,6 @@ export function CheckupPanel() {
   const setCollapsed = useSettings((s) => s.setCheckupCollapsed);
   const byokEnabled = useSettings((s) => s.byokEnabled);
   const apiKey = useSettings((s) => s.apiKey);
-  const remainingQuota = useSettings((s) => s.remainingQuota());
   const startScreening = useScreening((s) => s.startScreening);
   const screeningStatus = useScreening((s) => s.status);
   const screeningReport = useScreening((s) => s.report);
@@ -97,6 +97,7 @@ export function CheckupPanel() {
   const [computedFor, setComputedFor] = useState<Resume | null>(null);
   const [screeningOpen, setScreeningOpen] = useState(false);
   const [gateOpen, setGateOpen] = useState(false);
+  const [aiCoachOpen, setAiCoachOpen] = useState(false);
   const [delta, setDelta] = useState<number | null>(null);
   // 紧凑化：问题清单/正向提示/全绿态收进「展开详情」，默认只露摘要条
   const [issuesExpanded, setIssuesExpanded] = useState(false);
@@ -599,18 +600,9 @@ export function CheckupPanel() {
                     {!gate.ready && (
                       <p className="mt-1 text-[11px] text-warning">{gate.reason}</p>
                     )}
-                    {/* 配额 / 模式 / 隐私压成一行（·分隔）；剩余 ≤2 次转 warning */}
-                    <p
-                      className={cn(
-                        "mt-1.5 flex items-center gap-1 text-[11px]",
-                        !byokActive && remainingQuota <= 2
-                          ? "font-medium text-warning"
-                          : "text-muted-foreground"
-                      )}
-                      title="数据不出本地，AI 仅按需调用"
-                    >
+                    <p className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground" title="数据不出本地，AI 仅按需调用">
                       <Lock className="size-3 shrink-0" />
-                      {byokActive ? "BYOK 不限次" : `今日剩 ${remainingQuota} 次`}
+                      {byokActive ? "真实模型" : "仅效果预览"}
                       <span aria-hidden>·</span>
                       {describeScreeningMode()}
                       <span aria-hidden>·</span>数据不出本地
@@ -618,6 +610,20 @@ export function CheckupPanel() {
                   </div>
                 )}
               </div>
+
+              <button
+                type="button"
+                onClick={() => setAiCoachOpen(true)}
+                disabled={!report}
+                className="animate-enter-fade-up flex w-full items-center gap-2 rounded-xl border border-primary/25 bg-primary/[0.04] px-2.5 py-2 text-left transition-colors hover:bg-primary/[0.08] disabled:opacity-50"
+                style={{ animationDelay: "140ms" }}
+              >
+                <Sparkles className="size-3.5 text-primary" />
+                <span className="text-xs font-medium">AI 深度陪练</span>
+                <span className="text-[11px] text-muted-foreground">· 深度体检 / 多轮改写 / JD 语义</span>
+                <span className="flex-1" />
+                <ChevronDown className="size-3.5 -rotate-90 text-muted-foreground" />
+              </button>
 
               {/* JD 关键词匹配：本地确定性分析，零配额；默认收成一行，展开后粘贴 JD */}
               <div
@@ -750,6 +756,31 @@ export function CheckupPanel() {
                             </p>
                           </div>
                         )}
+
+                        {jdResult.requirements.length > 0 && (
+                          <div className="space-y-1.5 border-t border-border/60 pt-2">
+                            <p className="text-[11px] font-medium">逐条要求与本地证据</p>
+                            {jdResult.requirements.slice(0, 8).map((requirement, index) => (
+                              <div key={`${requirement.text}-${index}`} className="rounded-md border border-border/70 bg-background/70 p-2">
+                                <div className="flex items-start gap-1.5">
+                                  {requirement.coverage >= 60 ? (
+                                    <CheckCircle2 className="mt-0.5 size-3 shrink-0 text-success" />
+                                  ) : (
+                                    <AlertTriangle className="mt-0.5 size-3 shrink-0 text-warning" />
+                                  )}
+                                  <p className="min-w-0 flex-1 text-[11px] leading-relaxed">{requirement.text}</p>
+                                  <span className="shrink-0 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
+                                    {requirement.level === "must" ? "必须" : requirement.level === "preferred" ? "加分" : requirement.level === "responsibility" ? "职责" : "其他"}
+                                  </span>
+                                </div>
+                                <p className="mt-1 text-[10px] text-muted-foreground">
+                                  覆盖 {requirement.coverage}%
+                                  {requirement.evidence ? ` · 证据：${requirement.evidence}` : " · 未找到可核对证据"}
+                                </p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -821,6 +852,16 @@ export function CheckupPanel() {
         open={screeningOpen}
         onOpenChange={setScreeningOpen}
       />
+      {report && (
+        <AiCoachDialog
+          resume={resume}
+          report={report}
+          jdText={jdText}
+          jdBaseline={jdResult}
+          open={aiCoachOpen}
+          onOpenChange={setAiCoachOpen}
+        />
+      )}
     </div>
   );
 }
