@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.17.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: web/.node-version
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+        env:
+          CI: "true"
+          SHARE_DB_PATH: ":memory:"
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:e2e:standalone
+        env:
+          CI: "true"
+          EXPECT_RELEASE_SHA: ${{ github.sha }}
+          EXPECT_RELEASE_DIRTY: "false"
+      - name: Package verified standalone release
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          archive="easy-resume-${GITHUB_SHA}.tar.gz"
+          tar -C .next/standalone -czf "$archive" .
+          sha256sum "$archive" > "$archive.sha256"
+          printf '{"sha":"%s","archive":"%s"}\n' "$GITHUB_SHA" "$archive" > release-manifest.json
+      - name: Upload verified release artifact
+        if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: easy-resume-${{ github.sha }}
+          path: |
+            web/easy-resume-${{ github.sha }}.tar.gz
+            web/easy-resume-${{ github.sha }}.tar.gz.sha256
+            web/release-manifest.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: web/playwright-report
+          if-no-files-found: ignore

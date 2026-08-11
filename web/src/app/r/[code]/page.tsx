@@ -1,6 +1,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { CheckCircle2, XCircle, Clock, Sparkles, ArrowRight } from "lucide-react";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
@@ -8,8 +9,36 @@ import { HrAvatar } from "@/components/screening/HrAvatar";
 import { lookupShare } from "@/lib/share-store";
 import type { ShareSnapshot } from "@/lib/types";
 import { BRAND_ICON_SRC } from "@/lib/brand-assets";
+import {
+  checkShareReadRateLimit,
+  isStoredShareCode,
+  shouldLookupShareMetadata,
+} from "@/lib/share-request-security";
 
 export const dynamic = "force-dynamic";
+
+const BASE_ROBOTS = {
+  index: false,
+  follow: true,
+  googleBot: { index: false, follow: true },
+} as const;
+
+function genericShareMetadata(): Metadata {
+  const title = "简历 AI 模拟首筛报告";
+  const description =
+    "Easy Resume 六秒首筛：5种招聘视角的 AI 模拟点评。你的简历能过几关？免费测，无需注册。";
+  return {
+    title,
+    description,
+    robots: BASE_ROBOTS,
+    openGraph: {
+      title: `${title} · Easy Resume`,
+      description,
+      type: "website",
+      locale: "zh_CN",
+    },
+  };
+}
 
 /**
  * 分享页策略（P0 §分享页策略）：
@@ -25,36 +54,46 @@ export async function generateMetadata({
   params: Promise<{ code: string }>;
 }): Promise<Metadata> {
   const { code } = await params;
-  const lookup = lookupShare(code);
+  // Legacy codes are low entropy. Metadata remains generic and never touches
+  // SQLite, so the body render below is the request's only legacy read charge.
+  if (!shouldLookupShareMetadata(code)) return genericShareMetadata();
 
-  const baseRobots = {
-    index: false,
-    follow: true,
-    googleBot: { index: false, follow: true },
-  };
+  const lookup = lookupShare(code);
 
   // 不存在：noindex 兜底（页面本体 notFound）
   if (lookup.status === "missing") {
-    return { title: "分享报告", robots: baseRobots };
+    return { title: "分享报告", robots: BASE_ROBOTS };
+  }
+
+  if (lookup.status === "expired") {
+    const title = "这份简历首筛报告已过期";
+    const description =
+      "该分享快照已按发布时的 30 天承诺自动删除。Easy Resume：5种招聘视角的 AI 模拟首筛，免费测你的简历能过几关。";
+    return {
+      title,
+      description,
+      robots: {
+        ...BASE_ROBOTS,
+        unavailable_after: lookup.expiredAt,
+      },
+      openGraph: {
+        title: `${title} · Easy Resume`,
+        description,
+        type: "website",
+        locale: "zh_CN",
+      },
+    };
   }
 
   const snapshot = lookup.snapshot;
-  const expired = lookup.status === "expired";
-  const title = expired
-    ? "这份简历首筛报告已过期"
-    : `一份简历的 AI 模拟首筛：${snapshot.passCount}/${snapshot.total} 个视角通过`;
-  const description = expired
-    ? "该分享快照已按发布时的 30 天承诺自动删除。Easy Resume：5种招聘视角的 AI 模拟首筛，免费测你的简历能过几关。"
-    : "Easy Resume 六秒首筛：5种招聘视角的 AI 模拟点评。你的简历能过几关？免费测，无需注册。";
+  const title = `一份简历的 AI 模拟首筛：${snapshot.passCount}/${snapshot.total} 个视角通过`;
+  const description =
+    "Easy Resume 六秒首筛：5种招聘视角的 AI 模拟点评。你的简历能过几关？免费测，无需注册。";
 
   return {
     title,
     description,
-    robots: {
-      ...baseRobots,
-      // 过期页显式声明不可用时间，提示搜索引擎不要再收录
-      ...(expired ? { unavailable_after: snapshot.expiresAt } : {}),
-    },
+    robots: BASE_ROBOTS,
     openGraph: {
       title: `${title} · Easy Resume`,
       description,
@@ -70,6 +109,19 @@ export default async function SharePage({
   params: Promise<{ code: string }>;
 }) {
   const { code } = await params;
+  if (!isStoredShareCode(code)) notFound();
+
+  const requestHeaders = new Headers(await headers());
+  const readLimit = checkShareReadRateLimit(requestHeaders, code);
+  if (!readLimit.allowed) {
+    return (
+      <RateLimitedShare
+        code={code}
+        retryAfterSeconds={readLimit.retryAfterSeconds}
+      />
+    );
+  }
+
   // F9-1：只有「不存在」才 404；过期态内联渲染承接回流流量
   const lookup = lookupShare(code);
   if (lookup.status === "missing") notFound();
@@ -77,8 +129,45 @@ export default async function SharePage({
   return <ShareView snapshot={lookup.snapshot} />;
 }
 
+/** 旧短码匿名读取过快时不触碰存储，也不泄露链接是否存在。 */
+function RateLimitedShare({
+  code,
+  retryAfterSeconds,
+}: {
+  code: string;
+  retryAfterSeconds: number;
+}) {
+  return (
+    <div className="dark min-h-screen bg-gradient-to-b from-slate-950 to-slate-900 text-slate-100">
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">
+          <Clock className="size-6 text-slate-400" />
+        </div>
+        <h1 className="text-2xl font-bold">访问有点快，请稍后再试</h1>
+        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400">
+          为保护历史分享链接，请约 {retryAfterSeconds} 秒后重新打开本页。
+          这不会影响新版高强度分享链接。
+        </p>
+        <Link
+          href={`/r/${code}`}
+          prefetch={false}
+          className="mt-6 inline-flex rounded-xl bg-primary px-6 py-3 font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
+        >
+          重新尝试
+        </Link>
+        <Link
+          href="/dashboard"
+          className="mt-4 block text-sm text-slate-400 underline-offset-4 hover:text-slate-200 hover:underline"
+        >
+          返回 Easy Resume
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 /**
- * F9-1：过期态（快照仍在但已过 30 天 TTL）。
+ * F9-1：过期态（完整快照已删除，仅由最小过期墓碑承接）。
  * 分享链接常留微信群，过期后是最高意向回流流量——沿用深色视觉，
  * 讲清「已按 30 天承诺删除」+ 转化钩子 + 五位 HR 头像预览。
  * 根节点挂 `dark` 类：本页视觉恒为深色，语义 token（--success 等）

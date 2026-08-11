@@ -6,13 +6,14 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 import type { Basics, ContentItem, LayoutSettings, Resume, Section } from "@/lib/types";
 import { itemGap, sectionGap, webFontStack, A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";
 import { FieldIcon } from "@/lib/icons";
+import { sanitizeRichTextHtml } from "@/lib/sanitizeRichText";
 import { GithubContribution } from "@/components/shared/GithubContribution";
 
 /**
  * 简历预览模板（Web）。与 PDF 模板（lib/pdf.tsx）视觉一致。
  * 4 模板 + 排版细调 + 证件照设置 + 基础字段管理 + 自定义字段 + 图标模式 +
  * 副标题居中 / 长标题模式 + GitHub 贡献图 + 证书作品 + 自动一页纸。
- * 富文本正文来自 Tiptap（用户自有内容，Local First，无跨用户注入风险）。
+ * 富文本正文即使来自导入/旧存储，也会在迁移与最终渲染两层清洗。
  *
  * I3：interactive 模式下 SectionBlock/ItemBody 透传 data-section-id/data-item-id
  * 并可点击定位回编辑器；编辑区聚焦时对应区块淡色描边（active*Id 驱动）。
@@ -147,11 +148,12 @@ function LinkText({ url, label, sty, light }: { url: string; label?: string; sty
 }
 
 function RichBody({ html, sty, color }: { html: string; sty: Sty; color?: string }) {
+  const safeHtml = sanitizeRichTextHtml(html);
   return (
     <div
       className="[&_ul]:list-disc [&_ul]:pl-4 [&_ol]:list-decimal [&_ol]:pl-4 [&_p]:my-0.5"
       style={{ fontSize: sty.base, lineHeight: sty.l.lineHeight, color }}
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={{ __html: safeHtml }}
     />
   );
 }

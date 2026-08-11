@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
@@ -25,19 +25,42 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import {
-  parseResumeText,
+  parseResumeByRules,
+  enhanceResumeWithLlm,
+  isResumeLlmEnabled,
+  mergeParsedResumeResults,
   buildResumeFromParsed,
   type ParsedResume,
 } from "@/lib/llm/parseResume";
 import { LlmError } from "@/lib/llm/client";
-import { extractPdfText } from "@/lib/pdfExtract";
-import { ocrPdf, type OcrProgress } from "@/lib/pdfOcr";
+import {
+  extractPdfText,
+  preloadPdfTextExtractor,
+  type PdfTextProgress,
+} from "@/lib/pdfExtract";
+import { ocrPdf } from "@/lib/pdfOcr";
+import {
+  assertPdfFileSize,
+  isAbortError,
+  PdfLimitError,
+} from "@/lib/pdfPolicy";
 import { migrateResume, createId } from "@/lib/schema";
 import { saveResume, isDbUnavailable } from "@/lib/db";
 import type { Resume } from "@/lib/types";
 
 type Stage = "input" | "parsing" | "preview";
+
+type ActivityPhase = "pdf" | "ocr" | "llm" | "saving";
+
+interface ImportActivity {
+  phase: ActivityPhase;
+  label: string;
+  detail?: string;
+  /** 真实可计算进度；undefined 表示该阶段只能诚实展示不定进度。 */
+  value?: number;
+}
 
 interface Props {
   open: boolean;
@@ -54,6 +77,49 @@ const SECTION_LABEL: Record<string, string> = {
   custom: "自定义",
 };
 
+function ActivityProgress({
+  activity,
+  elapsedSeconds,
+}: {
+  activity: ImportActivity;
+  elapsedSeconds?: number;
+}) {
+  const determinate = typeof activity.value === "number";
+  const value = determinate
+    ? Math.max(0, Math.min(100, Math.round(activity.value ?? 0)))
+    : undefined;
+  const elapsed = elapsedSeconds !== undefined ? ` · 已用时 ${elapsedSeconds} 秒` : "";
+
+  return (
+    <div className="w-full max-w-sm space-y-2" aria-live="polite">
+      <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+        <span>{activity.label}</span>
+        <span className="shrink-0">
+          {value !== undefined ? `${value}%` : `处理中${elapsed}`}
+        </span>
+      </div>
+      {value !== undefined ? (
+        <Progress
+          value={value}
+          aria-label={activity.label}
+          aria-valuetext={`${value}%`}
+          className="h-1.5"
+        />
+      ) : (
+        <Progress
+          indeterminate
+          aria-label={activity.label}
+          aria-valuetext={`处理中${elapsed}`}
+          className="h-1.5"
+        />
+      )}
+      {activity.detail && (
+        <p className="text-center text-xs text-muted-foreground">{activity.detail}</p>
+      )}
+    </div>
+  );
+}
+
 /**
  * 导入旧简历（粘贴文本 / 上传 PDF）→ 解析 → 预览确认 → 导入为新简历。
  * 数据安全：解析结果先经 migrateResume 校验/迁移（与 JSON 导入同一入口），
@@ -66,46 +132,141 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
   const [text, setText] = useState("");
   const [pdfName, setPdfName] = useState<string | null>(null);
   const [parsed, setParsed] = useState<ParsedResume | null>(null);
-  const [ocrProgress, setOcrProgress] = useState<OcrProgress | null>(null);
   const [usedOcr, setUsedOcr] = useState(false);
   const [ocrConfidence, setOcrConfidence] = useState<number | null>(null);
   const [lowConfidencePages, setLowConfidencePages] = useState<number[]>([]);
   const [importing, setImporting] = useState(false);
+  const [enhancing, setEnhancing] = useState(false);
+  const [enhancementMessage, setEnhancementMessage] = useState<string | null>(null);
+  const [activity, setActivity] = useState<ImportActivity | null>(null);
+  const [enhanceStartedAt, setEnhanceStartedAt] = useState<number | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+  const mountedRef = useRef(true);
+  const runIdRef = useRef(0);
+  const runAbortRef = useRef<AbortController | null>(null);
+  const busy = stage === "parsing" || enhancing || importing;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      runIdRef.current += 1;
+      runAbortRef.current?.abort();
+      runAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!enhancing || enhanceStartedAt === null) return;
+    const update = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - enhanceStartedAt) / 1000)));
+    };
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, [enhanceStartedAt, enhancing]);
+
+  const invalidateRun = () => {
+    runIdRef.current += 1;
+    runAbortRef.current?.abort();
+    runAbortRef.current = null;
+  };
+
+  const beginRun = () => {
+    invalidateRun();
+    const controller = new AbortController();
+    const id = runIdRef.current;
+    runAbortRef.current = controller;
+    return { id, controller };
+  };
+
+  const isCurrentRun = (id: number) => mountedRef.current && runIdRef.current === id;
 
   const reset = () => {
     setStage("input");
     setText("");
     setPdfName(null);
     setParsed(null);
-    setOcrProgress(null);
     setUsedOcr(false);
     setOcrConfidence(null);
     setLowConfidencePages([]);
     setImporting(false);
+    setEnhancing(false);
+    setEnhancementMessage(null);
+    setActivity(null);
+    setEnhanceStartedAt(null);
   };
 
   const close = (v: boolean) => {
-    if (!v) reset();
+    if (!v && busy) return;
+    if (!v) {
+      invalidateRun();
+      reset();
+    }
     onOpenChange(v);
   };
 
-  const runParse = async (rawText: string) => {
-    setStage("parsing");
+  const startEnhancement = (
+    rawText: string,
+    fallback: ParsedResume,
+    runId: number,
+    controller: AbortController
+  ) => {
+    if (!isResumeLlmEnabled() || !isCurrentRun(runId)) return;
+
+    setEnhancing(true);
+    setEnhancementMessage(null);
+    setElapsedSeconds(0);
+    setEnhanceStartedAt(Date.now());
+    setActivity({
+      phase: "llm",
+      label: "智能结构增强",
+      detail: "本地结果已可导入；模型完成后会自动更新这份预览",
+    });
+
+    void enhanceResumeWithLlm(rawText, { signal: controller.signal })
+      .then((enhanced) => {
+        if (!enhanced || controller.signal.aborted || !isCurrentRun(runId)) return;
+        setParsed(mergeParsedResumeResults(fallback, enhanced));
+        setEnhancementMessage("智能结构增强已完成，预览已更新；本地已识别内容也已保留。");
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || !isCurrentRun(runId)) return;
+        console.warn("[import] 智能结构增强失败，保留本地结果", err);
+        const detail = err instanceof LlmError && err.kind === "http"
+          ? "模型服务暂时不可用，已保留本地解析结果，可直接导入。"
+          : "智能增强未完成，已保留本地解析结果，可直接导入。";
+        setEnhancementMessage(detail);
+        toast.warning("智能增强未完成", { description: detail });
+      })
+      .finally(() => {
+        if (!isCurrentRun(runId)) return;
+        if (runAbortRef.current === controller) runAbortRef.current = null;
+        setEnhancing(false);
+        setEnhanceStartedAt(null);
+        setActivity(null);
+      });
+  };
+
+  const showRulesThenEnhance = (
+    rawText: string,
+    runId: number,
+    controller: AbortController
+  ) => {
     try {
-      const result = await parseResumeText(rawText);
-      setParsed(result);
+      const fallback = parseResumeByRules(rawText);
+      if (!isCurrentRun(runId) || controller.signal.aborted) return;
+      setParsed(fallback);
       setStage("preview");
+      setActivity(null);
+      startEnhancement(rawText, fallback, runId, controller);
     } catch (err) {
-      console.warn("[import] 解析失败", err);
+      if (controller.signal.aborted || !isCurrentRun(runId)) return;
+      console.warn("[import] 本地解析失败", err);
       setStage("input");
-      const offline = typeof navigator !== "undefined" && !navigator.onLine;
+      setActivity(null);
       toast.error("这次没解析出来", {
-        description: offline
-          ? "网络好像断了——粘贴文本可改用规则解析，或连网后重试"
-          : err instanceof LlmError && err.kind === "http"
-            ? "模型服务暂时不可用，稍后重试；也可先去设置检查 Key"
-            : "内容可能太长或格式异常，换一段文本重试",
+        description: "内容可能太长或格式异常，换一段文本重试",
       });
     }
   };
@@ -115,7 +276,18 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
       toast.error("先贴点内容", { description: "把简历全文粘贴到上面的文本框" });
       return;
     }
-    void runParse(text);
+    const run = beginRun();
+    setEnhancementMessage(null);
+    setUsedOcr(false);
+    setOcrConfidence(null);
+    setLowConfidencePages([]);
+    showRulesThenEnhance(text, run.id, run.controller);
+  };
+
+  const prewarmPdf = () => {
+    void preloadPdfTextExtractor().catch((error) => {
+      console.warn("[import] PDF 解析器预热失败，将在选文件后重试", error);
+    });
   };
 
   const handlePdfFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -126,50 +298,144 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
       toast.error("只支持 PDF", { description: "请上传 PDF 格式的简历文件" });
       return;
     }
+    try {
+      assertPdfFileSize(file);
+    } catch (error) {
+      if (error instanceof PdfLimitError) {
+        toast.error("PDF 超出处理范围", { description: error.message });
+        return;
+      }
+      throw error;
+    }
+    const run = beginRun();
     setPdfName(file.name);
     setStage("parsing");
-    setOcrProgress(null);
     setUsedOcr(false);
     setOcrConfidence(null);
     setLowConfidencePages([]);
+    setEnhancing(false);
+    setEnhancementMessage(null);
+    setEnhanceStartedAt(null);
+    setActivity({
+      phase: "pdf",
+      label: "读取 PDF 文字层",
+      detail: "正在加载本地 PDF 解析器",
+      value: 0,
+    });
     try {
-      let rawText = await extractPdfText(file);
+      let rawText = await extractPdfText(
+        file,
+        (progress: PdfTextProgress) => {
+          if (!isCurrentRun(run.id)) return;
+          setActivity({
+            phase: "pdf",
+            label: progress.status,
+            detail: `已完成 ${progress.completedPages}/${progress.totalPages} 页`,
+            value: progress.progress * 100,
+          });
+        },
+        run.controller.signal
+      );
+      if (!isCurrentRun(run.id) || run.controller.signal.aborted) return;
       if (rawText.replace(/\s+/g, "").length < 80) {
         setUsedOcr(true);
-        const ocr = await ocrPdf(file, setOcrProgress);
+        setActivity({
+          phase: "ocr",
+          label: "准备本地 OCR",
+          detail: "首次使用需要下载并缓存中英文字库",
+          value: 0,
+        });
+        const ocr = await ocrPdf(
+          file,
+          (progress) => {
+            if (!isCurrentRun(run.id)) return;
+            setActivity({
+              phase: "ocr",
+              label: progress.status,
+              detail: `第 ${progress.page}/${progress.totalPages} 页`,
+              value: progress.progress * 100,
+            });
+          },
+          run.controller.signal
+        );
+        if (!isCurrentRun(run.id) || run.controller.signal.aborted) return;
         rawText = ocr.text;
         setOcrConfidence(ocr.averageConfidence);
         setLowConfidencePages(ocr.lowConfidencePages);
       }
       if (!rawText.trim()) {
         setStage("input");
+        setActivity(null);
         toast.error("没读到文字", {
           description: "已尝试文字层和本地 OCR，仍未识别到内容。可换更清晰的 PDF 或改用粘贴文本。",
         });
         return;
       }
-      await runParse(rawText);
+      showRulesThenEnhance(rawText, run.id, run.controller);
     } catch (err) {
+      if (run.controller.signal.aborted || isAbortError(err) || !isCurrentRun(run.id)) return;
       console.warn("[import] PDF 提取失败", err);
       setStage("input");
+      setActivity(null);
       toast.error("PDF 读取失败", {
-        description: "文件可能已损坏、加密，或首次 OCR 字库下载失败。请检查网络后重试。",
+        description: err instanceof PdfLimitError
+          ? err.message
+          : "文件可能已损坏、加密，或首次 OCR 字库下载失败。请检查网络后重试。",
       });
     }
   };
 
+  const cancelParsing = () => {
+    if (stage !== "parsing") return;
+    invalidateRun();
+    setStage("input");
+    setActivity(null);
+    setEnhancing(false);
+    setEnhanceStartedAt(null);
+    toast.info("已取消本次解析");
+  };
+
+  const cancelEnhancement = () => {
+    if (!enhancing) return;
+    invalidateRun();
+    setEnhancing(false);
+    setEnhanceStartedAt(null);
+    setActivity(null);
+    setEnhancementMessage("已停止智能增强，当前本地解析结果仍可直接导入。");
+  };
+
+  const handleBack = () => {
+    invalidateRun();
+    setEnhancing(false);
+    setEnhanceStartedAt(null);
+    setActivity(null);
+    setEnhancementMessage(null);
+    setParsed(null);
+    setStage("input");
+  };
+
   const handleImport = async () => {
     if (!parsed || importing) return;
+    const current = parsed;
+    invalidateRun();
+    setEnhancing(false);
+    setEnhanceStartedAt(null);
     setImporting(true);
+    setActivity({
+      phase: "saving",
+      label: "保存到本机",
+      detail: "正在创建一份新的简历，不会覆盖已有内容",
+    });
     try {
-      const merged = buildResumeFromParsed(parsed);
+      const merged = buildResumeFromParsed(current);
       const migrated = migrateResume(merged); // 与 JSON 导入同一套校验/迁移
       const fresh: Resume = { ...migrated, id: createId() };
       await saveResume(fresh);
       toast.success(`已导入「${fresh.basics.name?.trim() || "未命名简历"}」`, {
-        description: parsed.mode === "rules" ? "本地规则解析 · 导入后请在编辑器里核对一遍" : "已生成新简历",
+        description: current.mode === "rules" ? "本地规则解析 · 导入后请在编辑器里核对一遍" : "已生成新简历",
       });
-      close(false);
+      reset();
+      onOpenChange(false);
       router.push(`/editor/${fresh.id}`);
     } catch (err) {
       console.warn("[import] 导入失败", err);
@@ -177,6 +443,7 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
         description: isDbUnavailable(err) ? "本地存储暂不可用，稍后再试" : "请重试",
       });
       setImporting(false);
+      setActivity(null);
     }
   };
 
@@ -185,7 +452,10 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl">
+      <DialogContent
+        busy={busy}
+        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl"
+      >
         <DialogHeader>
           <DialogTitle>导入旧简历</DialogTitle>
           <DialogDescription>
@@ -198,20 +468,29 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
         {stage === "input" && (
           <Tabs
             value={tab}
-            onValueChange={(v) => setTab(v as "paste" | "pdf")}
+            onValueChange={(v) => {
+              const next = v as "paste" | "pdf";
+              setTab(next);
+              if (next === "pdf") prewarmPdf();
+            }}
             className="min-h-0 overflow-hidden"
           >
             <TabsList>
               <TabsTrigger value="paste">
                 <ClipboardPaste className="size-4" /> 粘贴文本
               </TabsTrigger>
-              <TabsTrigger value="pdf">
+              <TabsTrigger
+                value="pdf"
+                onPointerEnter={prewarmPdf}
+                onFocus={prewarmPdf}
+              >
                 <FileUp className="size-4" /> 上传 PDF
               </TabsTrigger>
             </TabsList>
 
             <TabsContent value="paste" className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1">
               <Textarea
+                aria-label="旧简历全文"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 placeholder="把旧简历的全文粘贴到这里（从 Word / PDF / 网页复制均可）…"
@@ -229,11 +508,15 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
+                onPointerEnter={prewarmPdf}
+                onFocus={prewarmPdf}
                 className="flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border p-10 text-sm text-muted-foreground transition-colors hover:border-primary hover:text-foreground"
               >
                 <FileText className="size-8" aria-hidden />
                 {pdfName ? `已选：${pdfName}` : "点击选择 PDF 文件"}
-                <span className="text-xs">文字版直接提取 · 扫描版自动在浏览器本地 OCR（中英文）</span>
+                <span className="text-xs">
+                  文字版直接提取 · 扫描版浏览器本地 OCR · 最多 20 MB / 20 页
+                </span>
               </button>
               <input
                 ref={fileRef}
@@ -251,23 +534,31 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
         {stage === "parsing" && (
           <div className="flex flex-col items-center justify-center gap-3 py-14">
             <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
-            <p className="text-sm text-muted-foreground">
-              {ocrProgress
-                ? `${ocrProgress.status} · 第 ${ocrProgress.page}/${ocrProgress.totalPages} 页 · ${Math.round(ocrProgress.progress * 100)}%`
-                : tab === "pdf"
-                  ? "检测 PDF 文字层…"
-                  : "解析简历结构中…"}
-            </p>
-            {ocrProgress && (
-              <div className="h-1.5 w-56 overflow-hidden rounded-full bg-muted">
-                <div className="h-full bg-primary transition-[width]" style={{ width: `${Math.round(ocrProgress.progress * 100)}%` }} />
-              </div>
+            {activity ? (
+              <ActivityProgress activity={activity} />
+            ) : (
+              <p className="text-sm text-muted-foreground">准备本地解析…</p>
             )}
           </div>
         )}
 
         {stage === "preview" && parsed && b && (
           <div className="max-h-[50vh] space-y-4 overflow-y-auto pr-1">
+            {activity && (
+              <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
+                <ActivityProgress
+                  activity={activity}
+                  elapsedSeconds={activity.phase === "llm" ? elapsedSeconds : undefined}
+                />
+              </div>
+            )}
+
+            {enhancementMessage && !activity && (
+              <p className="rounded-lg border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
+                {enhancementMessage}
+              </p>
+            )}
+
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant={parsed.mode === "llm" ? "default" : "secondary"}>
                 <Sparkles className="size-3" />
@@ -337,6 +628,11 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
         )}
 
         <DialogFooter>
+          {stage === "parsing" && (
+            <Button variant="outline" onClick={cancelParsing}>
+              取消解析
+            </Button>
+          )}
           {stage === "input" && tab === "paste" && (
             <Button onClick={handleParsePaste} disabled={!text.trim()}>
               开始解析
@@ -344,12 +640,17 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
           )}
           {stage === "preview" && (
             <>
-              <Button variant="outline" onClick={() => setStage("input")}>
+              <Button variant="outline" onClick={handleBack} disabled={importing}>
                 返回重改
               </Button>
+              {enhancing && (
+                <Button variant="outline" onClick={cancelEnhancement}>
+                  取消智能增强
+                </Button>
+              )}
               <Button onClick={handleImport} disabled={importing}>
                 {importing ? <Loader2 className="size-4 animate-spin" /> : null}
-                导入为新简历
+                {enhancing ? "立即导入当前结果" : "导入为新简历"}
               </Button>
             </>
           )}

@@ -1,5 +1,7 @@
 import type { Resume } from "./types";
 import { htmlToLines } from "./richtext";
+import { migrateResume } from "./schema";
+import { redactResumeSecrets } from "./backup";
 
 /** 触发浏览器下载一个 Blob */
 function downloadBlob(blob: Blob, filename: string) {
@@ -23,7 +25,7 @@ export function exportResumeJSON(resume: Resume) {
   const payload = {
     $schema: "https://resume.esaylab.com/schema/resume-v1.json",
     exportedAt: new Date().toISOString(),
-    resume,
+    resume: redactResumeSecrets(resume),
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: "application/json",
@@ -88,5 +90,5 @@ export async function importResumeJSON(file: File): Promise<Resume> {
   ) {
     throw new Error("文件格式不正确：无法识别的简历数据");
   }
-  return candidate;
+  return redactResumeSecrets(migrateResume(candidate));
 }

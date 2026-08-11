@@ -1,9 +1,37 @@
 # Easy Resume · Nginx 反代（生产 https://resume.esaylab.com）
 
+# 本文件由 sites-enabled 在 http 上下文中 include，因此可在 server 外声明 map/format。
+# 仅固定公开页分类 beacon 写入最小 JSON 日志；不记录 URI、查询串或 Referer。
+map $uri $easy_resume_page_view_key {
+    default "";
+    /api/page-view/home home;
+    /api/page-view/privacy privacy;
+    /api/page-view/resume-builder resume-builder;
+    /api/page-view/ats-resume-check ats-resume-check;
+    /api/page-view/ai-resume-review ai-resume-review;
+    /api/page-view/resume-templates resume-templates;
+    /api/page-view/resume-template resume-template;
+    /api/page-view/resume-examples resume-examples;
+    /api/page-view/resume-example resume-example;
+    /api/page-view/guide guide;
+    /api/page-view/methodology methodology;
+}
+
+map $easy_resume_page_view_key $easy_resume_page_view_loggable {
+    default 1;
+    "" 0;
+}
+
+log_format easy_resume_public escape=json
+    '{"time":"$time_iso8601","key":"$easy_resume_page_view_key",'
+    '"status":$status,"requestTime":$request_time,'
+    '"ip":"$remote_addr","userAgent":"$http_user_agent"}';
+
 server {
     listen 80;
     listen [::]:80;
     server_name resume.esaylab.com;
+    access_log off;
 
     location /.well-known/acme-challenge/ {
         root /var/www/certbot;
@@ -23,10 +51,24 @@ server {
     ssl_certificate     /etc/letsencrypt/live/resume.esaylab.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/resume.esaylab.com/privkey.pem;
 
-    access_log /var/log/nginx/resume.esaylab.com.access.log;
+    access_log off;
     error_log  /var/log/nginx/resume.esaylab.com.error.log;
 
-    client_max_body_size 10m;
+    # PDF/OCR 均在浏览器本地完成；服务端 API 不接受大文件。
+    client_max_body_size 1m;
+
+    location ^~ /api/page-view/ {
+        access_log /var/log/nginx/resume.esaylab.com.access.log easy_resume_public
+            if=$easy_resume_page_view_loggable;
+        proxy_pass http://127.0.0.1:3010;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 120s;
+    }
 
     location / {
         proxy_pass http://127.0.0.1:3010;
@@ -35,6 +77,7 @@ server {
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_read_timeout 120s;

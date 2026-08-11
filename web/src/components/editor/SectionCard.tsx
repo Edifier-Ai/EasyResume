@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ItemEditor } from "./ItemEditor";
 import { CertificatesEditor } from "./CertificatesEditor";
+import { ReviewSuggestionRail } from "./ReviewSuggestionRail";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useEditor } from "@/lib/store";
 import type { ContentItem, Section } from "@/lib/types";
@@ -118,6 +119,7 @@ export function SectionCard({ section }: { section: Section }) {
   const removeSection = useEditor((s) => s.removeSection);
   const addItem = useEditor((s) => s.addItem);
   const toggleSectionVisible = useEditor((s) => s.toggleSectionVisible);
+  const resumeId = useEditor((s) => s.resume?.id);
   const showDates = SHOW_DATES.has(section.type);
   const visible = section.visible ?? true;
 
@@ -148,6 +150,8 @@ export function SectionCard({ section }: { section: Section }) {
           }}
         />
       </div>
+
+      <ReviewSuggestionRail resumeId={resumeId} sectionId={section.id} />
 
       {section.type === "custom" && (
         <p className="mb-2 text-[11px] text-muted-foreground">

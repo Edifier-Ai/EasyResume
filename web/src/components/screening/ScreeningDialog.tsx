@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { motion } from "motion/react";
 import {
@@ -31,20 +31,23 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
 import { HrAvatar } from "./HrAvatar";
 import {
   useScreening,
+  cancelScreening,
   isReportStale,
   computeTrend,
   type AgentSlot,
   type ScreeningTrend,
 } from "@/lib/screening";
-import { useSettings } from "@/lib/settings";
 import { useEditor } from "@/lib/store";
 import { listReportsForResume, deleteReport } from "@/lib/db";
 import { locateSection } from "@/lib/locate";
+import { htmlToText } from "@/lib/richtext";
+import { useReviewSuggestions } from "@/lib/reviewSuggestions";
 import type { AgentPersona, Resume, ScreeningReport } from "@/lib/types";
 import { ShareDialog } from "./ShareDialog";
 import { HrFollowupPanel } from "./HrFollowupPanel";
@@ -110,6 +113,27 @@ function fmtDateTime(iso: string): string {
   return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+function screeningRewriteWarnings(original: string, suggested: string): string[] {
+  const warnings: string[] = [];
+  const factPattern = /\d[\d,.]*(?:%|％|万|亿|元|个月|年|人|倍|家|次|项|个)?/g;
+  const originalFacts = new Set(original.match(factPattern) ?? []);
+  const newFacts = [...new Set(suggested.match(factPattern) ?? [])].filter(
+    (fact) => !originalFacts.has(fact)
+  );
+  if (newFacts.length > 0) {
+    warnings.push(`建议中出现原文没有的数据：${newFacts.join("、")}，采纳前请核实。`);
+  }
+
+  const ownershipClaims = ["主导", "独立负责", "带领", "从0到1", "从 0 到 1"];
+  const upgradedClaims = ownershipClaims.filter(
+    (claim) => suggested.includes(claim) && !original.includes(claim)
+  );
+  if (upgradedClaims.length > 0) {
+    warnings.push(`建议增强了职责归属（${upgradedClaims.join("、")}），请确认与事实一致。`);
+  }
+  return warnings;
+}
+
 function AgentCard({
   agent,
   slot,
@@ -120,7 +144,10 @@ function AgentCard({
   slot: AgentSlot;
   onRetry: (agentId: string) => void;
   /** I2-2：建议行定位前先关弹窗（由父级统一处理关闭 + 切编辑页签 + 定位） */
-  onLocateSuggestion: (targetSectionId: string | undefined) => void;
+  onLocateSuggestion: (
+    targetSectionId: string | undefined,
+    targetItemId: string | undefined
+  ) => void;
 }) {
   const rotatingLine = useRotatingLine(agent.id);
   if (slot.state === "pending") {
@@ -156,7 +183,7 @@ function AgentCard({
             <p className="text-xs text-destructive">{slot.message}</p>
           </div>
         </div>
-        {/* F4-2：单 Agent 重试，不重复消耗配额 */}
+        {/* F4-2：单 Agent 重试，不必重跑其他已完成视角 */}
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => onRetry(agent.id)}>
             <RefreshCw className="size-3.5" /> 重试这一位
@@ -168,7 +195,7 @@ function AgentCard({
               </Link>
             </Button>
           )}
-          <span className="text-[11px] text-muted-foreground">不额外消耗配额</span>
+          <span className="text-[11px] text-muted-foreground">只重试这一位</span>
         </div>
       </div>
     );
@@ -234,12 +261,24 @@ function AgentCard({
 
       <button
         type="button"
-        onClick={() => onLocateSuggestion(r.suggestion.targetSectionId)}
+        onClick={() =>
+          onLocateSuggestion(
+            r.suggestion.targetSectionId,
+            r.suggestion.targetItemId
+          )
+        }
         className="mt-2 flex w-full items-start gap-1.5 rounded-md bg-muted/60 px-2 py-1.5 text-left text-xs hover:bg-muted"
         title="点击定位到对应段落"
       >
         <MapPin className="mt-0.5 size-3.5 shrink-0 text-primary" />
-        <span className="leading-relaxed text-foreground/90">{r.suggestion.text}</span>
+        <span className="leading-relaxed text-foreground/90">
+          {r.suggestion.text}
+          {r.suggestion.targetSectionId && (
+            <span className="mt-1 block font-medium text-primary">
+              已标到原文 → 点击前往审阅{r.suggestion.suggested ? "并采纳" : ""}
+            </span>
+          )}
+        </span>
       </button>
     </motion.div>
   );
@@ -446,15 +485,82 @@ export function ScreeningDialog({
   const startScreening = useScreening((s) => s.startScreening);
   const retryAgent = useScreening((s) => s.retryAgent);
   const previousReport = useScreening((s) => s.previousReport);
-  const byokActive = useSettings((s) => s.byokEnabled && s.apiKey.trim().length > 0);
+  const replaceReviewSource = useReviewSuggestions((s) => s.replaceSource);
 
   const [shareOpen, setShareOpen] = useState(false);
   const [view, setView] = useState<"screen" | "history">("screen");
   const [exporting, setExporting] = useState(false);
   const [generatingCard, setGeneratingCard] = useState(false);
+  const [followupBusy, setFollowupBusy] = useState(false);
+  const handleFollowupBusyChange = useCallback((next: boolean) => {
+    setFollowupBusy(next);
+  }, []);
+  // 单 Agent 重试时 status 可能仍是 done，因此也要检查 pending slot。
+  const hasPendingAgent = AGENTS.some((agent) => slots[agent.id]?.state === "pending");
+  const settledAgents = AGENTS.filter((agent) => {
+    const slot = slots[agent.id];
+    return slot && slot.state !== "pending";
+  }).length;
+  const busy =
+    status === "running" ||
+    hasPendingAgent ||
+    exporting ||
+    generatingCard ||
+    followupBusy;
+
+  useEffect(() => {
+    if (!open) cancelScreening();
+  }, [open]);
+
+  useEffect(() => () => cancelScreening(), [resume.id]);
+
+  useEffect(() => {
+    if (!report) {
+      replaceReviewSource(resume.id, "screening", []);
+      return;
+    }
+
+    const sourceResume = useEditor.getState().resume;
+    if (!sourceResume || sourceResume.id !== resume.id) return;
+
+    const suggestions = report.results.flatMap((result) => {
+      const suggestion = result.suggestion;
+      const section = sourceResume.sections.find(
+        (candidate) => candidate.id === suggestion.targetSectionId
+      );
+      if (!section) return [];
+
+      const item = suggestion.targetItemId
+        ? section.items.find((candidate) => candidate.id === suggestion.targetItemId)
+        : undefined;
+      const baseItemText = item ? htmlToText(item.text) : "";
+      const suggested = item ? suggestion.suggested?.trim() || undefined : undefined;
+      const agentName =
+        AGENTS.find((candidate) => candidate.id === result.agentId)?.displayName ?? "面试官";
+
+      return [
+        {
+          id: result.agentId,
+          sectionId: section.id,
+          itemId: item?.id,
+          evidence: item ? suggestion.evidence?.trim() || "" : "",
+          message: `${agentName}：${suggestion.text}`,
+          suggested,
+          warnings: suggested
+            ? screeningRewriteWarnings(baseItemText, suggested)
+            : [],
+          isPreview: isDemo,
+          baseItemText,
+        },
+      ];
+    });
+
+    replaceReviewSource(resume.id, "screening", suggestions);
+  }, [isDemo, replaceReviewSource, report, resume.id]);
 
   // 关闭时复位视图：下次打开默认回到本轮首筛（初始值即 "screen"）
   const handleOpenChange = (v: boolean) => {
+    if (!v && busy) return;
     if (!v) setView("screen");
     onOpenChange(v);
   };
@@ -478,8 +584,14 @@ export function ScreeningDialog({
     try {
       setExporting(true);
       const { exportResumePDF } = await import("@/lib/pdf");
-      await exportResumePDF(resume);
-      toast.success("PDF 已出炉，拿去投吧");
+      const result = await exportResumePDF(resume);
+      if (!result.fittedToOnePage) {
+        toast.warning(`PDF 已导出为 ${result.pageCount} 页`, {
+          description: "内容在 60% 可读性下限仍无法压进一页，未截断任何内容。",
+        });
+      } else {
+        toast.success("PDF 已出炉，拿去投吧");
+      }
     } catch (err) {
       console.error(err);
       toast.error("PDF 导出失败，请重试");
@@ -517,7 +629,7 @@ export function ScreeningDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent busy={busy} className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <div className="flex items-start justify-between gap-2 pr-6">
             <DialogTitle className="flex flex-wrap items-center gap-2">
@@ -562,7 +674,7 @@ export function ScreeningDialog({
                 </Button>
               </div>
             )}
-            {/* F4-1：前置失败（配额用尽 / 门槛未过）→ 失败空态，不渲染骨架 */}
+            {/* F4-1：前置失败（如简历门槛未过）→ 失败空态，不渲染骨架 */}
             {status === "error" && !hasSlots ? (
               <div className="rounded-xl border border-border bg-muted/40 px-4 py-8 text-center">
                 <XCircle className="mx-auto size-6 text-muted-foreground" />
@@ -573,14 +685,6 @@ export function ScreeningDialog({
                     <Button variant="outline" asChild>
                       <Link href="/settings">
                         <KeyRound className="size-4" /> 去设置检查
-                      </Link>
-                    </Button>
-                  )}
-                  {/* G1-3（设置包 crossNeeds）：配额用尽 → BYOK 自救从文字升级为跳设置页的按钮 */}
-                  {typeof error === "string" && error.includes("今日首筛次数已用完") && (
-                    <Button variant="outline" asChild>
-                      <Link href="/settings">
-                        <KeyRound className="size-4" /> 去开启 BYOK 不限次
                       </Link>
                     </Button>
                   )}
@@ -607,6 +711,38 @@ export function ScreeningDialog({
                   </div>
                 )}
 
+                {(status === "running" || hasPendingAgent) && (
+                  <div
+                    className="rounded-lg border border-primary/20 bg-primary/[0.04] p-3"
+                    role="status"
+                    aria-live="polite"
+                  >
+                    <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+                      <span className="font-medium">5 位面试官正在并行初筛</span>
+                      <span className="tabular-nums text-muted-foreground">
+                        已完成 {settledAgents}/{AGENTS.length} 位
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <Progress
+                        value={(settledAgents / AGENTS.length) * 100}
+                        aria-label={`面试官初筛已完成 ${settledAgents}/${AGENTS.length} 位`}
+                        className="flex-1"
+                      />
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          cancelScreening();
+                          toast.info("已取消本轮首筛");
+                        }}
+                      >
+                        取消本轮
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
                 {/* F2-1：缓存命中透明化 + 强制重跑 */}
                 {status === "done" && fromCache && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
@@ -619,7 +755,7 @@ export function ScreeningDialog({
                       onClick={() => startScreening(resume, { force: true })}
                     >
                       <RefreshCw className="size-3.5" />
-                      强制重跑{byokActive ? "" : "（消耗 1 次配额）"}
+                      强制重跑
                     </Button>
                   </div>
                 )}
@@ -636,14 +772,14 @@ export function ScreeningDialog({
                         agent={agent}
                         slot={slots[agent.id] ?? { state: "pending" }}
                         onRetry={retryAgent}
-                        onLocateSuggestion={(sectionId) => {
+                        onLocateSuggestion={(sectionId, itemId) => {
                           if (!sectionId) return;
                           // I2-2：先关遮罩再定位——高亮 3.5s 从滚动发起计时，
                           // locate 对刚关闭的弹窗/隐藏页签自带轮询兜底；
                           // 移动端先切回编辑页签（与 CheckupPanel.locateIssue 同模式）
                           onOpenChange(false);
                           useEditor.getState().setMobileView("edit");
-                          requestAnimationFrame(() => locateSection(sectionId));
+                          requestAnimationFrame(() => locateSection(sectionId, itemId));
                         }}
                       />
                     </motion.div>
@@ -654,7 +790,11 @@ export function ScreeningDialog({
 
             {status === "done" && report && (
               <>
-              <HrFollowupPanel resume={resume} report={report} />
+              <HrFollowupPanel
+                resume={resume}
+                report={report}
+                onBusyChange={handleFollowupBusyChange}
+              />
               <div className="sticky bottom-0 -mx-1 mt-2 rounded-xl border border-border bg-background/95 p-3 backdrop-blur">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <p className="text-sm">

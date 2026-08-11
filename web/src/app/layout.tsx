@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Script from "next/script";
 import "./globals.css";
+import { PublicPageViewBeacon } from "@/components/analytics/PublicPageViewBeacon";
 import { Providers } from "@/components/providers";
 import { OfflineBanner } from "@/components/shared/OfflineBanner";
 import { JsonLd, organizationJsonLd, websiteJsonLd } from "@/lib/jsonld";
@@ -131,17 +131,7 @@ export default function RootLayout({
           <OfflineBanner />
           {children}
         </Providers>
-        <Script id="baidu-analytics" strategy="afterInteractive">
-          {`
-            var _hmt = _hmt || [];
-            (function() {
-              var hm = document.createElement("script");
-              hm.src = "https://hm.baidu.com/hm.js?18a36571df3afce699ade1dab6d3b8c1";
-              var s = document.getElementsByTagName("script")[0];
-              s.parentNode.insertBefore(hm, s);
-            })();
-          `}
-        </Script>
+        <PublicPageViewBeacon />
       </body>
     </html>
   );

@@ -290,6 +290,11 @@
    CSS @keyframes 由 compositor 线程驱动，不经主线程 rAF，无焦点也能正常播放。
    尊重系统「减弱动态效果」：reduce 时这些动画直接跳到终态（时长压到 ~0）。 */
 
+@keyframes progress-indeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(250%); }
+}
+
 @keyframes enter-fade-up {
   from { opacity: 0; transform: translateY(8px); }
   to   { opacity: 1; transform: translateY(0); }
@@ -322,6 +327,11 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  [data-slot="progress"][data-indeterminate="true"] [data-slot="progress-indicator"] {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transform: translateX(75%);
+  }
   .animate-enter-fade-up,
   .animate-enter-fade-up-lg,
   .animate-enter-slide-x,

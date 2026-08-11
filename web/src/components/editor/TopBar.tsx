@@ -178,8 +178,14 @@ export function TopBar() {
     try {
       setExporting(true);
       const { exportResumePDF } = await import("@/lib/pdf");
-      await exportResumePDF(resume);
-      toast.success(TOAST_COPY.pdfOk);
+      const result = await exportResumePDF(resume);
+      if (!result.fittedToOnePage) {
+        toast.warning(`PDF 已导出为 ${result.pageCount} 页`, {
+          description: "内容在 60% 可读性下限仍无法压进一页，未截断任何内容。",
+        });
+      } else {
+        toast.success(TOAST_COPY.pdfOk);
+      }
     } catch (err) {
       console.error(err);
       toast.error(TOAST_COPY.pdfFail);

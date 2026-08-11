@@ -37,6 +37,10 @@ export interface ParsedResume {
   mode: "llm" | "rules";
 }
 
+export interface ResumeEnhanceOptions {
+  signal?: AbortSignal;
+}
+
 // ---------------------------------------------------------------------------
 // 文本归一化（演示规则解析 + LLM 输入前共用）
 // ---------------------------------------------------------------------------
@@ -450,11 +454,23 @@ function mapLlmJsonToResume(obj: Record<string, unknown>): { partial: Partial<Re
  * LLM 解析路径。返回 null 表示「该走本地规则解析」（未配置 Key），
  * 抛出 LlmError 表示「调用了但失败」（网络/HTTP/解析），由调用侧提示。
  */
-async function parseResumeByLlm(rawText: string): Promise<ParsedResume | null> {
+export function isResumeLlmEnabled(): boolean {
+  const s = useSettings.getState();
+  return s.byokEnabled && s.apiKey.trim().length > 0;
+}
+
+/**
+ * 可取消的模型结构增强。导入 UI 会先同步展示 parseResumeByRules 的结果，
+ * 再在后台调用这里；null 仅表示当前没有启用可用的 BYOK 配置。
+ */
+export async function enhanceResumeWithLlm(
+  rawText: string,
+  options: ResumeEnhanceOptions = {}
+): Promise<ParsedResume | null> {
   const s = useSettings.getState();
   const useByok = s.byokEnabled && s.apiKey.trim().length > 0;
-  const prompt = buildParsePrompt(normalizeText(rawText));
   if (!useByok) return null;
+  const prompt = buildParsePrompt(normalizeText(rawText));
 
   let raw: string;
   try {
@@ -468,6 +484,7 @@ async function parseResumeByLlm(rawText: string): Promise<ParsedResume | null> {
       prompt,
       maxTokens: 4000,
       temperature: 0.2,
+      signal: options.signal,
     });
   } catch (error) {
     if (error instanceof ModelError) {
@@ -493,6 +510,71 @@ async function parseResumeByLlm(rawText: string): Promise<ParsedResume | null> {
   return { resume: partial, confidence, missing, mode: "llm" };
 }
 
+/**
+ * 用模型结果增强本地规则结果，同时保留模型漏掉的基础字段和分区类型。
+ * 这样后台增强成功后可以直接替换预览，不会把已经识别出的内容清空。
+ */
+export function mergeParsedResumeResults(
+  fallback: ParsedResume,
+  enhanced: ParsedResume
+): ParsedResume {
+  const fallbackBasics = fallback.resume.basics;
+  const enhancedBasics = enhanced.resume.basics;
+  const basics: Basics | undefined = fallbackBasics || enhancedBasics
+    ? ({ ...fallbackBasics, ...enhancedBasics } as Basics)
+    : undefined;
+
+  if (basics) {
+    const stringKeys = [
+      "name",
+      "label",
+      "email",
+      "phone",
+      "location",
+      "url",
+      "summary",
+    ] as const;
+    for (const key of stringKeys) {
+      if (!enhancedBasics?.[key]?.trim() && fallbackBasics?.[key]?.trim()) {
+        basics[key] = fallbackBasics[key];
+      }
+    }
+  }
+
+  const fallbackSections = fallback.resume.sections ?? [];
+  const enhancedSections = enhanced.resume.sections ?? [];
+  const enhancedTypes = new Set(enhancedSections.map((section) => section.type));
+  const sections = enhancedSections.length > 0
+    ? [
+        ...enhancedSections,
+        ...fallbackSections.filter((section) => !enhancedTypes.has(section.type)),
+      ]
+    : fallbackSections;
+
+  const missing = new Set(enhanced.missing);
+  if (basics?.name) missing.delete("姓名");
+  if (basics?.email || basics?.phone) missing.delete("联系方式（邮箱/电话）");
+  if (basics?.label) missing.delete("求职意向");
+  if (sections.some((section) => section.type === "work" || section.type === "project")) {
+    missing.delete("工作/项目经历");
+  }
+  if (sections.some((section) => section.type === "education")) {
+    missing.delete("教育经历");
+  }
+
+  return {
+    ...enhanced,
+    resume: {
+      ...fallback.resume,
+      ...enhanced.resume,
+      ...(basics ? { basics } : {}),
+      sections,
+    },
+    confidence: Math.max(fallback.confidence, enhanced.confidence),
+    missing: Array.from(missing),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // 统一出口
 // ---------------------------------------------------------------------------
@@ -511,7 +593,7 @@ export async function parseResumeText(rawText: string): Promise<ParsedResume> {
       mode: "rules",
     };
   }
-  const llm = await parseResumeByLlm(rawText);
+  const llm = await enhanceResumeWithLlm(rawText);
   if (llm) return llm;
   return parseResumeByRules(rawText);
 }

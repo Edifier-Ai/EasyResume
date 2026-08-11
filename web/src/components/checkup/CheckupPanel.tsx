@@ -47,13 +47,12 @@ import { locateSection } from "@/lib/locate";
 import { RewriteButton } from "./RewriteButton";
 import { saveCheckupSnapshot } from "@/lib/db";
 import { hashResumeContent } from "@/lib/schema";
+import { htmlToText } from "@/lib/richtext";
+import { useReviewSuggestions } from "@/lib/reviewSuggestions";
 import { cn } from "@/lib/utils";
 import {
-  AnimatedNumber,
-  AnimatedBar,
   AgentAvatarGroup,
   ScoreRing,
-  scoreTextColor,
 } from "@/components/shared/Animated";
 import type {
   CheckupDimensionId,
@@ -63,6 +62,7 @@ import type {
 } from "@/lib/types";
 import { ScreeningDialog } from "@/components/screening/ScreeningDialog";
 import { AiCoachDialog } from "./AiCoachDialog";
+import { AnalysisProfileCard } from "./AnalysisProfileCard";
 
 /** I7-4：error 用红色 CircleAlert，与 warn 的三角拉开层级 */
 function IssueIcon({ severity }: { severity: CheckupIssue["severity"] }) {
@@ -84,6 +84,7 @@ const MILESTONE_GREAT = 80;
 
 export function CheckupPanel() {
   const resume = useEditor((s) => s.resume);
+  const setLayout = useEditor((s) => s.setLayout);
   const collapsed = useSettings((s) => s.checkupCollapsed);
   const setCollapsed = useSettings((s) => s.setCheckupCollapsed);
   const byokEnabled = useSettings((s) => s.byokEnabled);
@@ -91,6 +92,7 @@ export function CheckupPanel() {
   const startScreening = useScreening((s) => s.startScreening);
   const screeningStatus = useScreening((s) => s.status);
   const screeningReport = useScreening((s) => s.report);
+  const replaceReviewSource = useReviewSuggestions((s) => s.replaceSource);
 
   const [report, setReport] = useState<CheckupReport | null>(null);
   /** 当前 report 是基于哪份 resume 计算的；reviewing 由引用对比派生（resume 一变即"复核中"） */
@@ -99,6 +101,8 @@ export function CheckupPanel() {
   const [gateOpen, setGateOpen] = useState(false);
   const [aiCoachOpen, setAiCoachOpen] = useState(false);
   const [delta, setDelta] = useState<number | null>(null);
+  const [focusedDimension, setFocusedDimension] =
+    useState<CheckupDimensionId | null>(null);
   // 紧凑化：问题清单/正向提示/全绿态收进「展开详情」，默认只露摘要条
   const [issuesExpanded, setIssuesExpanded] = useState(false);
   // AI 首筛卡（高阶/低频）默认收成一行，点击展开完整卡
@@ -140,6 +144,7 @@ export function CheckupPanel() {
       issueCount,
       computedAt: Date.now(),
       contentHash,
+      methodologyVersion: rep.methodologyVersion,
     }).catch(() => {});
   }, []);
 
@@ -152,6 +157,7 @@ export function CheckupPanel() {
       if (lastResumeIdRef.current !== resume.id) {
         lastResumeIdRef.current = resume.id;
         prevReportRef.current = null;
+        setFocusedDimension(null);
         snapMetaRef.current = null;
         snapLastWriteRef.current = 0;
       }
@@ -162,7 +168,9 @@ export function CheckupPanel() {
       // I7-5：仅总分上升时浮「+N ↑」；里程碑只在编辑过程中上穿 60/80 触发，
       // 首次加载（prev 为空）即高分不庆祝
       const prev = prevReportRef.current;
-      if (prev && next.total > prev.total) {
+      const comparable =
+        prev && prev.methodologyVersion === next.methodologyVersion;
+      if (comparable && next.total > prev.total) {
         setDelta(next.total - prev.total);
         if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
         deltaTimerRef.current = setTimeout(() => setDelta(null), 2500);
@@ -172,6 +180,9 @@ export function CheckupPanel() {
         if (prev.total < MILESTONE_GREAT && next.total >= MILESTONE_GREAT) {
           toast.success("体检分冲上 80：可以放心送去首筛了");
         }
+      } else if (prev && !comparable) {
+        setDelta(null);
+        if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
       }
       prevReportRef.current = next;
 
@@ -224,6 +235,37 @@ export function CheckupPanel() {
     []
   );
 
+  // 体检结论同步标到对应原文；这里只挂瞬时建议与证据，绝不修改简历内容。
+  useEffect(() => {
+    if (!computedFor || !report) return;
+    const suggestions = report.dimensions.flatMap((dimension) =>
+      dimension.issues.flatMap((issue) => {
+        if (isPositiveNote(issue) || !issue.targetSectionId) return [];
+        const item = issue.targetItemId
+          ? computedFor.sections
+              .find((section) => section.id === issue.targetSectionId)
+              ?.items.find((candidate) => candidate.id === issue.targetItemId)
+          : undefined;
+        return [
+          {
+            id: issue.id,
+            sectionId: issue.targetSectionId,
+            itemId: issue.targetItemId,
+            evidence: issue.highlight ?? "",
+            message: issue.message,
+            warnings: [],
+            isPreview: false,
+            baseItemText: item
+              ? htmlToText(item.text).replace(/\s+/g, " ").trim()
+              : "",
+            issue,
+          },
+        ];
+      })
+    );
+    replaceReviewSource(computedFor.id, "checkup", suggestions);
+  }, [computedFor, report, replaceReviewSource]);
+
   if (!resume) return null;
 
   // resume 引用新于上次计算即视为"复核中"（含首次计算前），无需 effect 内同步 setState
@@ -251,6 +293,9 @@ export function CheckupPanel() {
   // I7-3：正向/中性提示（「经典单栏对 ATS 最友好」「内容偏少」）单独一行，不凑数
   const positiveNotes = allIssues.filter(isPositiveNote);
   const actionableIssues = allIssues.filter((i) => !isPositiveNote(i));
+  const visibleActionableIssues = focusedDimension
+    ? actionableIssues.filter((issue) => issue.dimension === focusedDimension)
+    : actionableIssues;
   const errorIssues = actionableIssues.filter((i) => i.severity === "error");
   const allGreen = Boolean(report) && actionableIssues.length === 0;
 
@@ -349,6 +394,12 @@ export function CheckupPanel() {
     launchScreening();
   };
 
+  const applyQuickFix = (issue: CheckupIssue) => {
+    if (!issue.quickFix || issue.quickFix.kind !== "layout") return;
+    setLayout(issue.quickFix.patch);
+    toast.success(`${issue.quickFix.label}，正在重新体检…`);
+  };
+
   return (
     <div className="overflow-hidden rounded-xl border border-border bg-card/60">
       {/* Header */}
@@ -359,10 +410,9 @@ export function CheckupPanel() {
       >
         <ShieldCheck className="size-4 text-primary" />
         <span className="text-sm font-semibold">简历体检</span>
-        <AgentAvatarGroup active={busy} size={24} />
-        <span className="ml-1 hidden text-[11px] text-muted-foreground sm:inline">
-          {busy ? "5 位 HR 复核中…" : "5 位 HR 参与体检"}
-        </span>
+        <Badge variant="outline" className="h-5 px-1.5 text-[9px] text-muted-foreground">
+          {reviewing ? "本地复核中…" : "本地实时"}
+        </Badge>
         <span className="flex-1" />
         {report && (
           <>
@@ -402,62 +452,55 @@ export function CheckupPanel() {
       {!collapsed && (
         <div className="animate-enter-fade">
           <div className="overflow-hidden">
-            {/* 紧凑化：体检结果（本地/即时/高频）为主，AI 首筛（高阶/耗配额/低频）收成可展开小卡置底 */}
+            {/* 紧凑化：体检结果（本地/即时/高频）为主，AI 首筛收成可展开小卡置底 */}
             <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
-              {/* 维度分项：单行（标签固定左 | 全宽进度条自适应 | badge | 分数右），
-                  面板约 470px 宽，bar 用 flex-1 填满中间，消除两端空隙 */}
               {report && (
-                <div className="space-y-1.5">
-                  {report.dimensions.map((d, i) => (
-                    <div
-                      key={d.dimension}
-                      className="animate-enter-fade flex h-6 items-center gap-3 text-xs"
-                      style={{ animationDelay: `${i * 60}ms` }}
-                    >
-                      <span className="shrink-0 text-foreground/90">
-                        {DIMENSION_LABELS[d.dimension as CheckupDimensionId]}
-                        <span className="ml-1 text-[10px] text-muted-foreground">
-                          {Math.round(d.weight * 100)}%
-                        </span>
-                      </span>
-                      <AnimatedBar value={d.score} className="h-1.5 min-w-0 flex-1" />
-                      {d.issues.length > 0 && (
-                        <Badge variant="outline" className="h-4 shrink-0 px-1 text-[10px]">
-                          {d.issues.length}
-                        </Badge>
-                      )}
-                      <span
-                        className="w-7 shrink-0 text-right tabular-nums"
-                        style={{ color: `var(${scoreTextColor(d.score)})` }}
-                      >
-                        <AnimatedNumber value={d.score} className="font-semibold" />
-                      </span>
-                    </div>
-                  ))}
-                </div>
+                <AnalysisProfileCard
+                  report={report}
+                  focusedDimension={focusedDimension}
+                  onFocusDimension={(dimension) => {
+                    setFocusedDimension(dimension);
+                    if (dimension) setIssuesExpanded(true);
+                  }}
+                  onLocateIssue={locateIssue}
+                  onApplyQuickFix={applyQuickFix}
+                />
               )}
 
               {/* 问题清单：默认只露摘要条，点击就地展开；正向提示/全绿态一并归入展开区 */}
               {report && actionableIssues.length > 0 && (
                 <div className="border-t border-border/60 pt-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setIssuesExpanded((v) => !v)}
-                    aria-expanded={issuesExpanded}
-                    className="flex w-full items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    <AlertTriangle className="size-3.5 text-warning" />
-                    发现 {actionableIssues.length} 处可优化
-                    {issuesExpanded ? (
-                      <ChevronUp className="ml-auto size-3.5" />
-                    ) : (
-                      <ChevronDown className="ml-auto size-3.5" />
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setIssuesExpanded((v) => !v)}
+                      aria-expanded={issuesExpanded}
+                      className="flex min-h-7 min-w-0 flex-1 items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
+                    >
+                      <AlertTriangle className="size-3.5 text-warning" />
+                      {focusedDimension
+                        ? `${DIMENSION_LABELS[focusedDimension]} · ${visibleActionableIssues.length} 处建议`
+                        : `全部 ${actionableIssues.length} 处可优化`}
+                      {issuesExpanded ? (
+                        <ChevronUp className="ml-auto size-3.5" />
+                      ) : (
+                        <ChevronDown className="ml-auto size-3.5" />
+                      )}
+                    </button>
+                    {focusedDimension && (
+                      <button
+                        type="button"
+                        onClick={() => setFocusedDimension(null)}
+                        className="min-h-7 shrink-0 rounded px-1.5 text-[9px] text-primary hover:bg-primary/10"
+                      >
+                        清除筛选
+                      </button>
                     )}
-                  </button>
+                  </div>
                   {issuesExpanded && (
                     <div className="animate-enter-fade mt-1.5 max-h-48 space-y-1 overflow-y-auto pr-1">
                       <AnimatePresence initial={false}>
-                        {actionableIssues.map((issue, i) => (
+                        {visibleActionableIssues.map((issue, i) => (
                           <motion.div
                             key={issue.id}
                             initial={{ opacity: 0, y: 6 }}
@@ -485,9 +528,18 @@ export function CheckupPanel() {
                                 <MapPin className="mt-0.5 size-3 shrink-0 text-primary/70" />
                               )}
                             </button>
-                            {issue.rewriteKind && (
+                            {issue.quickFix ? (
+                              <button
+                                type="button"
+                                onClick={() => applyQuickFix(issue)}
+                                className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md bg-primary px-2 text-[9px] font-medium text-primary-foreground"
+                              >
+                                <CheckCircle2 className="size-3" />
+                                {issue.quickFix.label}
+                              </button>
+                            ) : issue.rewriteKind ? (
                               <RewriteButton issue={issue} />
-                            )}
+                            ) : null}
                           </motion.div>
                         ))}
                       </AnimatePresence>
@@ -625,7 +677,7 @@ export function CheckupPanel() {
                 <ChevronDown className="size-3.5 -rotate-90 text-muted-foreground" />
               </button>
 
-              {/* JD 关键词匹配：本地确定性分析，零配额；默认收成一行，展开后粘贴 JD */}
+              {/* JD 关键词匹配：本地确定性分析；默认收成一行，展开后粘贴 JD */}
               <div
                 className={cn(
                   "animate-enter-fade-up rounded-xl border border-border/80 bg-muted/30",
@@ -799,11 +851,11 @@ export function CheckupPanel() {
             <DialogDescription>
               建议先修复
               {gateIssues.length > 0 ? ` ${gateIssues.length} 处问题` : "以下问题"}
-              再首筛（省一次配额）
+              再首筛
               {belowGate && report
                 ? `——当前总分 ${report.total}，低于建议线 ${SCREENING_GATE_MIN_TOTAL}`
                 : ""}
-              。配额珍贵，HR 们又不会跑。
+              。先补足证据，评估结果会更有参考价值。
             </DialogDescription>
           </DialogHeader>
           {gateIssues.length > 0 && (
@@ -854,6 +906,7 @@ export function CheckupPanel() {
       />
       {report && (
         <AiCoachDialog
+          key={resume.id}
           resume={resume}
           report={report}
           jdText={jdText}

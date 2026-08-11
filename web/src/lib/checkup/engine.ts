@@ -9,6 +9,12 @@ import type {
 import { htmlToText, countChars } from "../richtext";
 import config from "./config.json";
 import {
+  evaluateCompleteness,
+  evaluateReadability,
+  type ObjectiveDimensionResult,
+  type ObjectiveResumeFacts,
+} from "./objectiveDimensions";
+import {
   ANCHOR_PATTERN,
   BUZZWORDS,
   OVER_ADJECTIVES,
@@ -51,6 +57,70 @@ function flatten(resume: Resume): FlatItem[] {
     }
   }
   return out;
+}
+
+function buildObjectiveFacts(resume: Resume): ObjectiveResumeFacts {
+  const visibleSections = resume.sections.filter((section) => section.visible ?? true);
+  const fieldVisible = (key: "email" | "phone") =>
+    resume.basics.fieldOrder.find((field) => field.key === key)?.visible ?? true;
+
+  return {
+    basics: {
+      name: resume.basics.name,
+      label: resume.basics.label,
+      email: resume.basics.email,
+      phone: resume.basics.phone,
+      emailVisible: fieldVisible("email"),
+      phoneVisible: fieldVisible("phone"),
+    },
+    layout: {
+      fontSize: resume.meta.layout.fontSize,
+      lineHeight: resume.meta.layout.lineHeight,
+      pageMargin: resume.meta.layout.pageMargin,
+      headerSize: resume.meta.layout.headerSize,
+      subheaderSize: resume.meta.layout.subheaderSize,
+      sectionSpacing: resume.meta.layout.sectionSpacing,
+      paragraphSpacing: resume.meta.layout.paragraphSpacing,
+    },
+    sections: visibleSections.map((section) => ({
+      id: section.id,
+      type: section.type,
+      title: section.title,
+      visibleItemCount: section.items.filter((item) => item.visible ?? true).length,
+    })),
+    items: visibleSections.flatMap((section) =>
+      section.items
+        .filter((item) => item.visible ?? true)
+        .map((item) => ({
+          sectionId: section.id,
+          sectionType: section.type,
+          sectionTitle: section.title,
+          itemId: item.id,
+          text: htmlToText(item.text),
+          heading: item.heading,
+          subheading: item.subheading,
+          start: item.dates?.start,
+          major: item.major,
+          degree: item.degree,
+        }))
+    ),
+  };
+}
+
+function materializeObjectiveResult(
+  dimension: "completeness" | "readability",
+  result: ObjectiveDimensionResult
+) {
+  return {
+    score: result.score,
+    summary: result.summary,
+    facets: result.facets,
+    issues: result.issues.map((issue) => ({
+      ...issue,
+      id: nextIssueId(),
+      dimension,
+    })),
+  };
 }
 
 function clampScore(n: number): number {
@@ -426,12 +496,41 @@ function detectLength(resume: Resume, items: FlatItem[]) {
 
 // ---------------------------------------------------------------------------
 
+function detectCompleteness(facts: ObjectiveResumeFacts) {
+  return materializeObjectiveResult(
+    "completeness",
+    evaluateCompleteness(facts, config.completeness)
+  );
+}
+
+function detectReadability(facts: ObjectiveResumeFacts) {
+  return materializeObjectiveResult(
+    "readability",
+    evaluateReadability(facts, config.readability)
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+export const CHECKUP_METHODOLOGY_VERSION = config.methodologyVersion;
+
 export function runCheckup(resume: Resume): CheckupReport {
   const items = flatten(resume);
+  const objectiveFacts = buildObjectiveFacts(resume);
 
-  const dims: Record<CheckupDimensionId, { score: number; issues: CheckupIssue[] }> = {
+  const dims: Record<
+    CheckupDimensionId,
+    {
+      score: number;
+      issues: CheckupIssue[];
+      summary?: string;
+      facets?: DimensionScore["facets"];
+    }
+  > = {
     aiTaste: detectAiTaste(resume, items),
     quantification: detectQuantification(items),
+    completeness: detectCompleteness(objectiveFacts),
+    readability: detectReadability(objectiveFacts),
     ats: detectAts(resume),
     timeline: detectTimeline(resume, items),
     length: detectLength(resume, items),
@@ -441,6 +540,8 @@ export function runCheckup(resume: Resume): CheckupReport {
   const order: CheckupDimensionId[] = [
     "aiTaste",
     "quantification",
+    "completeness",
+    "readability",
     "ats",
     "timeline",
     "length",
@@ -451,18 +552,27 @@ export function runCheckup(resume: Resume): CheckupReport {
     score: dims[d].score,
     weight: weights[d],
     issues: dims[d].issues,
+    summary: dims[d].summary,
+    facets: dims[d].facets,
   }));
 
   const total = clampScore(
     dimensions.reduce((acc, d) => acc + d.score * d.weight, 0)
   );
 
-  return { total, dimensions, computedAt: new Date().toISOString() };
+  return {
+    total,
+    dimensions,
+    computedAt: new Date().toISOString(),
+    methodologyVersion: CHECKUP_METHODOLOGY_VERSION,
+  };
 }
 
 export const DIMENSION_LABELS: Record<CheckupDimensionId, string> = {
   aiTaste: "表达可信度",
   quantification: "成果证据",
+  completeness: "信息完整度",
+  readability: "阅读效率",
   ats: "ATS 兼容",
   timeline: "时间线",
   length: "篇幅",

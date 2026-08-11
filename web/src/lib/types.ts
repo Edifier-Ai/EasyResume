@@ -244,9 +244,16 @@ export interface ResumeSummary {
 // ---------------------------------------------------------------------------
 
 export interface ScreeningSuggestion {
+  /** 面试官给用户看的可执行建议 */
   text: string;
-  /** 关联简历段落，用于一键定位 */
+  /** 关联简历分区，用于定位与原文标记 */
   targetSectionId?: string;
+  /** 关联到具体条目时，建议直接挂到该条原文旁 */
+  targetItemId?: string;
+  /** 必须逐字来自目标条目的证据片段；只用于瞬时高亮，不写入简历 */
+  evidence?: string;
+  /** 仅当现有事实足够时返回完整候选正文；用户采纳前绝不写回 */
+  suggested?: string;
 }
 
 export interface ScreeningResult {
@@ -260,6 +267,19 @@ export interface ScreeningResult {
   /** 一句话毒舌理由（≤ 80 字） */
   roast: string;
   suggestion: ScreeningSuggestion;
+}
+
+/**
+ * Public-share DTO. Keep this deliberately separate from ScreeningResult so
+ * review-only suggestion/evidence fields cannot cross the public boundary by
+ * accident when the private screening model grows new fields.
+ */
+export interface PublicShareResult {
+  agentId: string;
+  rememberedKeywords: string[];
+  firstImpressionScore: number;
+  passed: boolean;
+  roast: string;
 }
 
 export interface AgentWeights {
@@ -310,9 +330,9 @@ export interface ScreeningReport {
 // ---------------------------------------------------------------------------
 
 export interface ShareSnapshot {
-  code: string; // 短链码
-  /** 脱敏后的各 Agent 结果（不含简历正文） */
-  results: ScreeningResult[];
+  code: string; // 服务端生成的 12 位公开读码（不是撤回凭证）
+  /** 公开分享最小结果：不含 suggestion / evidence / 简历正文。 */
+  results: PublicShareResult[];
   /** 默认隐藏姓名等基础信息 */
   resumeName?: string;
   passCount: number;
@@ -329,7 +349,7 @@ export interface ShareSnapshot {
  * 存 IndexedDB `share:<code>`。
  */
 export interface LocalShareRecord {
-  /** 6 位短链码（即 /r/[code] 的凭证） */
+  /** 12 位公开读码（即 /r/[code]）；撤回能力仅保存在 HttpOnly Cookie */
   code: string;
   resumeId: string;
   /** 报告标识（report.id 或内容哈希），同一份报告复用同一 code 的查询键 */
@@ -347,12 +367,35 @@ export interface LocalShareRecord {
 export type CheckupDimensionId =
   | "aiTaste"
   | "quantification"
+  | "completeness"
+  | "readability"
   | "ats"
   | "timeline"
   | "length";
 
 /** 可 AI 改写的文本问题类型（引擎命中时标记，UI 据此挂「AI 改写」按钮） */
 export type RewriteKind = "buzz" | "vague" | "weakVerb" | "adjective";
+
+/** 体检允许直接应用的确定性排版补丁；禁止承载正文或个人事实。 */
+export type CheckupLayoutPatch = Partial<
+  Pick<
+    LayoutSettings,
+    | "fontSize"
+    | "lineHeight"
+    | "pageMargin"
+    | "headerSize"
+    | "subheaderSize"
+    | "sectionSpacing"
+    | "paragraphSpacing"
+  >
+>;
+
+export interface CheckupQuickFix {
+  kind: "layout";
+  /** 按钮上展示给用户的具体动作。 */
+  label: string;
+  patch: CheckupLayoutPatch;
+}
 
 export interface CheckupIssue {
   id: string;
@@ -367,6 +410,8 @@ export interface CheckupIssue {
   highlight?: string;
   /** 可 AI 改写标记：仅正文文本类问题（黑话/空泛成就/弱动词/形容词） */
   rewriteKind?: RewriteKind;
+  /** 仅用于无需补充事实的确定性排版修复；旧报告没有该字段时保持原行为。 */
+  quickFix?: CheckupQuickFix;
   /**
    * 该问题对总分的扣分归因（I7-2 扣分透明化，UI 显示「-N 分」）。
    * 维度级封顶场景（如 Math.min(30, …)）填单 hit 的贡献值即可。
@@ -381,12 +426,25 @@ export interface DimensionScore {
   /** 权重（来自外置 JSON） */
   weight: number;
   issues: CheckupIssue[];
+  /** 一句话解释当前维度表现；旧报告没有该字段时仍可正常读取。 */
+  summary?: string;
+  /** 维度内的客观子指标，用于图表和详情拆解；不参与旧报告反序列化。 */
+  facets?: DimensionFacet[];
+}
+
+export interface DimensionFacet {
+  id: string;
+  label: string;
+  /** 0-100 分；与所属维度使用同一分数方向（越高越好）。 */
+  score: number;
 }
 
 export interface CheckupReport {
   total: number; // 0-100 加权总分
   dimensions: DimensionScore[];
   computedAt: string;
+  /** 评分规则版本；旧报告无此字段，跨版本时不得直接比较分数趋势。 */
+  methodologyVersion?: string;
 }
 
 /**
@@ -406,4 +464,6 @@ export interface CheckupSnapshot {
   computedAt: number;
   /** 计算时的简历内容哈希（hashResumeContent） */
   contentHash: string;
+  /** 旧快照无此字段；只有版本相同的快照才应比较分数趋势。 */
+  methodologyVersion?: string;
 }

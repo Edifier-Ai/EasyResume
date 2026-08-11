@@ -1,3 +1,13 @@
+import {
+  acquireResourceWithAbort,
+  assertPdfFileSize,
+  assertPdfPageCount,
+  bindAbortCleanup,
+  onceAsyncCleanup,
+  throwIfAborted,
+  waitForAbort,
+} from "./pdfPolicy";
+
 export interface OcrProgress {
   page: number;
   totalPages: number;
@@ -12,18 +22,36 @@ export interface OcrPdfResult {
   lowConfidencePages: number[];
 }
 
-let pdfWorkerReady = false;
+type PdfJsModule = typeof import("pdfjs-dist");
 
-async function ensurePdfWorker(): Promise<void> {
-  if (pdfWorkerReady) return;
-  const pdfjs = await import("pdfjs-dist");
-  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
-    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-      "pdfjs-dist/build/pdf.worker.min.mjs",
-      import.meta.url
-    ).toString();
+let pdfJsPromise: Promise<PdfJsModule> | null = null;
+let pdfWorkerReadyPromise: Promise<void> | null = null;
+
+function loadPdfJs(): Promise<PdfJsModule> {
+  if (!pdfJsPromise) {
+    pdfJsPromise = import("pdfjs-dist").catch((error) => {
+      pdfJsPromise = null;
+      throw error;
+    });
   }
-  pdfWorkerReady = true;
+  return pdfJsPromise;
+}
+
+async function ensurePdfWorker(pdfjs: PdfJsModule): Promise<void> {
+  if (!pdfWorkerReadyPromise) {
+    pdfWorkerReadyPromise = Promise.resolve().then(() => {
+      if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+          "pdfjs-dist/build/pdf.worker.min.mjs",
+          import.meta.url
+        ).toString();
+      }
+    }).catch((error) => {
+      pdfWorkerReadyPromise = null;
+      throw error;
+    });
+  }
+  await pdfWorkerReadyPromise;
 }
 
 const STATUS_LABELS: Record<string, string> = {
@@ -54,80 +82,193 @@ export function normalizeOcrText(raw: string): string {
  */
 export async function ocrPdf(
   file: File,
-  onProgress?: (progress: OcrProgress) => void
+  onProgress?: (progress: OcrProgress) => void,
+  signal?: AbortSignal
 ): Promise<OcrPdfResult> {
-  const pdfjs = await import("pdfjs-dist");
-  await ensurePdfWorker();
-  const { createWorker } = await import("tesseract.js");
+  assertPdfFileSize(file);
+  throwIfAborted(signal);
+  const pdfjs = await loadPdfJs();
+  throwIfAborted(signal);
+  const [tesseract, data] = await waitForAbort(
+    Promise.all([
+      import("tesseract.js"),
+      file.arrayBuffer(),
+      ensurePdfWorker(pdfjs),
+    ]),
+    signal
+  );
+  throwIfAborted(signal);
+  const { createWorker } = tesseract;
 
-  const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
-  const doc = await task.promise;
-  let activePage = 1;
-  const worker = await createWorker(["chi_sim", "eng"], undefined, {
-    logger: (message) => {
-      const local = Math.max(0, Math.min(1, Number(message.progress) || 0));
-      onProgress?.({
-        page: activePage,
-        totalPages: doc.numPages,
-        progress: ((activePage - 1) + local) / doc.numPages,
-        status: STATUS_LABELS[message.status] ?? message.status ?? "处理中",
-      });
-    },
-  });
-  await worker.setParameters({ preserve_interword_spaces: "1" });
+  const task = pdfjs.getDocument({ data });
+  const destroyTask = onceAsyncCleanup(() => task.destroy());
+  const unbindTaskAbort = bindAbortCleanup(signal, destroyTask);
 
   try {
-    const pages: string[] = [];
-    const confidences: number[] = [];
-    const lowConfidencePages: number[] = [];
-    for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
-      activePage = pageNumber;
-      onProgress?.({
-        page: pageNumber,
-        totalPages: doc.numPages,
-        progress: (pageNumber - 1) / doc.numPages,
-        status: "渲染扫描页",
-      });
-      const page = await doc.getPage(pageNumber);
-      try {
+    throwIfAborted(signal);
+    const doc = await waitForAbort(task.promise, signal);
+    throwIfAborted(signal);
+    assertPdfPageCount(doc.numPages);
+    let activePage = 1;
+    const workerPromise = createWorker(["chi_sim", "eng"], undefined, {
+      logger: (message) => {
+        const local = Math.max(0, Math.min(1, Number(message.progress) || 0));
+        onProgress?.({
+          page: activePage,
+          totalPages: doc.numPages,
+          progress: ((activePage - 1) + local) / doc.numPages,
+          status: STATUS_LABELS[message.status] ?? message.status ?? "处理中",
+        });
+      },
+    });
+    const activeWorker = await acquireResourceWithAbort(
+      workerPromise,
+      signal,
+      (lateWorker) => lateWorker.terminate()
+    );
+    const terminateWorker = onceAsyncCleanup(() => activeWorker.terminate());
+    const unbindWorkerAbort = bindAbortCleanup(signal, terminateWorker);
+
+    try {
+      throwIfAborted(signal);
+      await waitForAbort(
+        activeWorker.setParameters({ preserve_interword_spaces: "1" }),
+        signal
+      );
+      throwIfAborted(signal);
+      const pages: string[] = [];
+      const confidences: number[] = [];
+      const lowConfidencePages: number[] = [];
+      type RenderedPage = {
+        canvas: HTMLCanvasElement;
+        cleanup: () => void;
+      };
+      type RenderOutcome =
+        | { ok: true; value: RenderedPage }
+        | { ok: false; error: unknown };
+
+      const renderPage = async (pageNumber: number): Promise<RenderedPage> => {
+        throwIfAborted(signal);
+        const page = await acquireResourceWithAbort(
+          doc.getPage(pageNumber),
+          signal,
+          (latePage) => latePage.cleanup()
+        );
+        throwIfAborted(signal);
         const baseViewport = page.getViewport({ scale: 1 });
         const scale = Math.max(2, Math.min(3, 2200 / baseViewport.width));
         const viewport = page.getViewport({ scale });
         const canvas = document.createElement("canvas");
-        canvas.width = Math.ceil(viewport.width);
-        canvas.height = Math.ceil(viewport.height);
-        const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("当前浏览器无法创建 OCR 画布");
-        context.fillStyle = "#ffffff";
-        context.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvas, canvasContext: context, viewport }).promise;
-        const result = await worker.recognize(canvas);
-        const confidence = Math.max(0, Math.min(100, Number(result.data.confidence) || 0));
-        confidences.push(confidence);
-        if (confidence < 60) lowConfidencePages.push(pageNumber);
-        pages.push(normalizeOcrText(result.data.text));
-        canvas.width = 1;
-        canvas.height = 1;
+        let cleaned = false;
+        const cleanup = () => {
+          if (cleaned) return;
+          cleaned = true;
+          canvas.width = 1;
+          canvas.height = 1;
+          page.cleanup();
+        };
+
+        try {
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          const context = canvas.getContext("2d", { alpha: false });
+          if (!context) throw new Error("当前浏览器无法创建 OCR 画布");
+          context.fillStyle = "#ffffff";
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          throwIfAborted(signal);
+          const renderTask = page.render({ canvas, canvasContext: context, viewport });
+          const cancelRender = onceAsyncCleanup(() => renderTask.cancel());
+          const unbindRenderAbort = bindAbortCleanup(signal, cancelRender);
+          try {
+            throwIfAborted(signal);
+            await waitForAbort(renderTask.promise, signal);
+            throwIfAborted(signal);
+          } finally {
+            unbindRenderAbort();
+          }
+          return { canvas, cleanup };
+        } catch (error) {
+          cleanup();
+          throw error;
+        }
+      };
+
+      const settleRender = (promise: Promise<RenderedPage>): Promise<RenderOutcome> =>
+        promise.then(
+          (value) => ({ ok: true, value }),
+          (error: unknown) => ({ ok: false, error })
+        );
+
+      // 单个 Tesseract worker 的 recognize 不能安全并发；这里仅把“下一页渲染”
+      // 与“当前页识别”流水重叠，既缩短等待又只常驻两张画布。
+      let pendingRender: Promise<RenderOutcome> | null = doc.numPages > 0
+        ? settleRender(renderPage(1))
+        : null;
+      try {
+        for (let pageNumber = 1; pageNumber <= doc.numPages; pageNumber += 1) {
+          throwIfAborted(signal);
+          activePage = pageNumber;
+          onProgress?.({
+            page: pageNumber,
+            totalPages: doc.numPages,
+            progress: (pageNumber - 1) / doc.numPages,
+            status: "渲染扫描页",
+          });
+          if (!pendingRender) throw new Error("OCR 页面渲染任务缺失");
+          const rendered = await waitForAbort(pendingRender, signal);
+          throwIfAborted(signal);
+          pendingRender = null;
+          if (!rendered.ok) throw rendered.error;
+
+          if (pageNumber < doc.numPages) {
+            pendingRender = settleRender(renderPage(pageNumber + 1));
+          }
+
+          try {
+            throwIfAborted(signal);
+            const result = await waitForAbort(
+              activeWorker.recognize(rendered.value.canvas),
+              signal
+            );
+            throwIfAborted(signal);
+            const confidence = Math.max(0, Math.min(100, Number(result.data.confidence) || 0));
+            confidences.push(confidence);
+            if (confidence < 60) lowConfidencePages.push(pageNumber);
+            pages.push(normalizeOcrText(result.data.text));
+          } finally {
+            rendered.value.cleanup();
+          }
+        }
+        onProgress?.({
+          page: doc.numPages,
+          totalPages: doc.numPages,
+          progress: 1,
+          status: "识别完成",
+        });
+        const averageConfidence = confidences.length
+          ? Math.round(confidences.reduce((sum, value) => sum + value, 0) / confidences.length)
+          : 0;
+        return {
+          text: pages.filter(Boolean).join("\n\n").trim(),
+          averageConfidence,
+          lowConfidencePages,
+        };
       } finally {
-        page.cleanup();
+        if (pendingRender) {
+          const rendered = await pendingRender;
+          if (rendered.ok) rendered.value.cleanup();
+        }
       }
+    } finally {
+      unbindWorkerAbort();
+      await terminateWorker().catch((error) => {
+        if (!signal?.aborted) throw error;
+      });
     }
-    onProgress?.({
-      page: doc.numPages,
-      totalPages: doc.numPages,
-      progress: 1,
-      status: "识别完成",
-    });
-    const averageConfidence = confidences.length
-      ? Math.round(confidences.reduce((sum, value) => sum + value, 0) / confidences.length)
-      : 0;
-    return {
-      text: pages.filter(Boolean).join("\n\n").trim(),
-      averageConfidence,
-      lowConfidencePages,
-    };
   } finally {
-    await worker.terminate();
-    await task.destroy();
+    unbindTaskAbort();
+    await destroyTask().catch((error) => {
+      if (!signal?.aborted) throw error;
+    });
   }
 }

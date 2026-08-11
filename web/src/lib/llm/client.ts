@@ -5,9 +5,9 @@ import { callModelText, ModelError, type ModelConfig } from "./provider";
 
 /**
  * LLM 客户端（Epic 5 隐私架构）。
- * - 默认模式：经 Easy Resume `/api/screening` 无状态转发，不留存正文；
- *   当前服务端鉴权、IP 限流与日总量熔断尚未实现
- * - BYOK 模式：预设模型经无状态代理，自定义兼容接口浏览器直连
+ * - 默认模式：确定性演示结果，不伪装成真实模型输出；
+ * - BYOK 模式：预设模型经无状态代理，自定义兼容接口浏览器直连；
+ * - 旧 `/api/screening` 服务端付费代理已关闭，避免匿名滥用和成本放大。
  * 输出强约束为 ScreeningResult JSON（temperature 0.3-0.5 在调用侧控制）。
  */
 
@@ -104,16 +104,17 @@ const SCREENING_PROTOCOL = `
 3. 先按四项打分再汇总：岗位与经历相关性 35、成果/范围证据 30、信息清晰度 20、可信度与时间线风险 15；再按当前 HR 人格权重做不超过 10 分的侧重调整。
 4. firstImpressionScore 必须是整数；passed 必须等于 firstImpressionScore >= ${SCREENING_PASS_SCORE}，不能与分数矛盾。
 5. rememberedKeywords 只能填写简历原文实际出现的 2-3 个短词或短语，不能写模型概括词。
-6. suggestion.targetSectionId 必须从输入的 sectionId 中选择；建议只改善表达或要求补证据，不得把“参与”升级为“主导”，不得新增技能、职责、团队规模或数字。
+6. suggestion.targetSectionId / targetItemId 必须从输入中选择且属于同一条经历；evidence 必须逐字复制该条原文中 4-80 字。建议只改善表达或要求补证据，不得把“参与”升级为“主导”，不得新增技能、职责、团队规模或数字。
 7. 同一事实不要重复扣分；缺数字不是原罪，可用规模、频次、范围、产出、前后对比或可核验案例中的任一种作为证据。
 8. 同一简历、同一人格应基于相同核心证据稳定评分；不要为了“换角度”强行改变通过结论。
 9. 必须通读简介、结构化日期与所有经历后再判断；已有时间、性能、业务结果时，不得声称“只有时间数字”或“没有任何指标”。
 10. “某公司/某学校”可能是演示或隐私脱敏，只能提醒投递前恢复真实名称，不能据此推断造假、稳定性或能力风险。
-11. sectionId/itemId 仅用于 suggestion.targetSectionId 定位，绝不能出现在 roast 或 suggestion.text 的用户可见文案中；正文请使用模块标题。
+11. sectionId/itemId 仅用于 suggestion 定位，绝不能出现在 roast、suggestion.text 或 suggested 的用户可见文案中；正文请使用模块标题。
 12. 不得说“哪怕一个数字”“必须量化”；没有可靠数字时应建议补充交付物、影响范围、验证方式或可复现案例。“参与”也不等于 ownership 不足，只能追问实际职责边界。
+13. 如果现有条目事实已经足够修复表达，suggested 给出该条目的完整候选正文；只能重组该条已有事实。若必须让用户补充事实，suggested 必须为空字符串，不能编造一个看似完整的版本。
 
 严格输出一个 JSON 对象：
-{"rememberedKeywords":["原文词"],"firstImpressionScore":0,"passed":false,"roast":"证据「原文」→ 判断","suggestion":{"text":"证据「原文」→ 可执行建议","targetSectionId":"输入中的 sectionId"}}
+{"rememberedKeywords":["原文词"],"firstImpressionScore":0,"passed":false,"roast":"证据「原文」→ 判断","suggestion":{"text":"证据「原文」→ 可执行建议","targetSectionId":"输入中的 sectionId","targetItemId":"输入中的 itemId","evidence":"目标条目逐字原文","suggested":"完整候选正文；需补事实则为空"}}
 `;
 
 function buildUserPrompt(
@@ -144,6 +145,31 @@ function validSectionIds(resumeText?: string): Set<string> {
   return new Set(
     [...resumeText.matchAll(/sectionId:([^】\n]+)/g)].map((match) => match[1].trim())
   );
+}
+
+function validItemTargets(resumeText?: string): Map<string, string> {
+  const targets = new Map<string, string>();
+  if (!resumeText) return targets;
+  let sectionId = "";
+  for (const line of resumeText.split("\n")) {
+    const section = line.match(/sectionId:([^】\n]+)/);
+    if (section) sectionId = section[1].trim();
+    const item = line.match(/\[itemId:([^\]\n]+)\]/);
+    if (sectionId && item) targets.set(item[1].trim(), sectionId);
+  }
+  return targets;
+}
+
+function itemSourceText(resumeText: string | undefined, itemId: string): string {
+  if (!resumeText || !itemId) return "";
+  const marker = `[itemId:${itemId}]`;
+  const start = resumeText.indexOf(marker);
+  if (start < 0) return "";
+  const after = resumeText.slice(start + marker.length);
+  const boundaries = [after.indexOf("\n- [itemId:"), after.indexOf("\n【sectionId:")]
+    .filter((index) => index >= 0);
+  const end = boundaries.length > 0 ? Math.min(...boundaries) : after.length;
+  return after.slice(0, end).replace(/\s+/g, " ").trim();
 }
 
 function hasVerifiableEvidence(text: string, resumeText?: string): boolean {
@@ -179,11 +205,20 @@ export function parseScreeningResult(
   }
   const score = Math.max(0, Math.min(100, Math.round(Number(obj.firstImpressionScore) || 0)));
   const sections = validSectionIds(resumeText);
+  const itemTargets = validItemTargets(resumeText);
   const requestedSectionId = String(obj.suggestion?.targetSectionId ?? "").trim();
-  const targetSectionId =
+  let targetSectionId =
     requestedSectionId && (sections.size === 0 || sections.has(requestedSectionId))
       ? requestedSectionId
       : undefined;
+  const requestedItemId = String(obj.suggestion?.targetItemId ?? "").trim();
+  const itemSectionId = itemTargets.get(requestedItemId);
+  const targetItemId =
+    requestedItemId &&
+    (itemTargets.size === 0 || (itemSectionId && (!targetSectionId || itemSectionId === targetSectionId)))
+      ? requestedItemId
+      : undefined;
+  if (!targetSectionId && targetItemId) targetSectionId = itemSectionId;
   const seenKeywords = new Set<string>();
   const rememberedKeywords = Array.isArray(obj.rememberedKeywords)
     ? obj.rememberedKeywords
@@ -198,6 +233,17 @@ export function parseScreeningResult(
     : [];
   const roast = String(obj.roast ?? "").slice(0, 120);
   const suggestionText = String(obj.suggestion?.text ?? "").slice(0, 240);
+  const targetSource = itemSourceText(resumeText, targetItemId ?? "");
+  const requestedEvidence = String(obj.suggestion?.evidence ?? "").replace(/\s+/g, " ").trim().slice(0, 100);
+  const evidence =
+    requestedEvidence &&
+    targetSource &&
+    targetSource.replace(/\s+/g, "").includes(requestedEvidence.replace(/\s+/g, ""))
+      ? requestedEvidence
+      : undefined;
+  const requestedSuggested = String(obj.suggestion?.suggested ?? "").trim().slice(0, 1600);
+  // 没有精确条目与逐字证据时，建议仍可展示，但绝不提供一键写回候选。
+  const suggested = targetItemId && evidence && requestedSuggested ? requestedSuggested : undefined;
   if (
     resumeText &&
     (!hasVerifiableEvidence(roast, resumeText) ||
@@ -215,6 +261,9 @@ export function parseScreeningResult(
     suggestion: {
       text: suggestionText,
       targetSectionId,
+      targetItemId,
+      evidence,
+      suggested,
     },
   };
 }
@@ -229,7 +278,8 @@ export async function callByok(
   agent: AgentPersona,
   resumeText: string,
   roastLevel: RoastLevel,
-  override?: Pick<ModelConfig, "baseUrl" | "model">
+  override?: Pick<ModelConfig, "baseUrl" | "model">,
+  signal?: AbortSignal
 ): Promise<ScreeningResult> {
   const prompt = buildUserPrompt(agent, resumeText, roastLevel);
   try {
@@ -244,13 +294,14 @@ export async function callByok(
         prompt: attemptPrompt,
         maxTokens: 700,
         temperature: attempt === 0 ? 0.4 : 0.2,
+        signal,
         timeoutMs: 90_000,
       });
       try {
         return parseScreeningResult(raw, agent.id, resumeText);
       } catch (error) {
         if (attempt === 0 && error instanceof LlmError && error.kind === "parse") {
-          attemptPrompt = `${prompt}\n\n上一次输出未通过程序校验：JSON 格式、引用原文或 sectionId 至少有一项不合格。请重新阅读简历，只引用逐字存在的原文，不要在可见文案中写任何 ID，并重新输出完整 JSON。`;
+          attemptPrompt = `${prompt}\n\n上一次输出未通过程序校验：JSON 格式、逐字证据、sectionId 或 itemId 至少有一项不合格。请重新阅读目标条目，evidence 只复制该条逐字原文，不要在可见文案中写任何 ID，并重新输出完整 JSON。`;
           continue;
         }
         throw error;
@@ -266,39 +317,4 @@ export async function callByok(
     }
     throw error;
   }
-}
-
-// ---------------------------------------------------------------------------
-// 无状态代理（默认模式）
-// ---------------------------------------------------------------------------
-
-export async function callProxy(
-  agent: AgentPersona,
-  resumeText: string,
-  roastLevel: RoastLevel
-): Promise<ScreeningResult> {
-  const prompt = buildUserPrompt(agent, resumeText, roastLevel);
-  let res: Response;
-  try {
-    res = await fetch("/api/screening", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ prompt }),
-    });
-  } catch (err) {
-    throw new LlmError("network", "网络请求未发出", { cause: err });
-  }
-  if (!res.ok) {
-    const msg = await res.text().catch(() => "");
-    throw new LlmError("http", `代理调用失败：${res.status} ${msg}`.trim(), {
-      status: res.status,
-    });
-  }
-  let data: { text?: string } | undefined;
-  try {
-    data = await res.json();
-  } catch (err) {
-    throw new LlmError("parse", "代理响应无法解析", { cause: err });
-  }
-  return parseScreeningResult(data?.text ?? "", agent.id, resumeText);
 }

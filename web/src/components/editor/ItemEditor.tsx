@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { RichTextEditor } from "./RichTextEditor";
+import { ReviewSuggestionRail } from "./ReviewSuggestionRail";
 import { useEditor } from "@/lib/store";
 import { validateDateRange } from "@/lib/validate";
 import { cn } from "@/lib/utils";
@@ -23,6 +24,7 @@ interface ItemEditorProps {
 export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps) {
   const updateItem = useEditor((s) => s.updateItem);
   const updateItemText = useEditor((s) => s.updateItemText);
+  const resumeId = useEditor((s) => s.resume?.id);
   const [dateError, setDateError] = useState<string | null>(null);
 
   const checkDates = () => setDateError(validateDateRange(item.dates?.start, item.dates?.end));
@@ -136,9 +138,18 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
         </div>
       )}
 
+      <ReviewSuggestionRail
+        resumeId={resumeId}
+        sectionId={sectionId}
+        itemId={item.id}
+        currentItemHtml={item.text}
+      />
       <RichTextEditor
         content={item.text}
         onChange={(html) => updateItemText(sectionId, item.id, html)}
+        resumeId={resumeId}
+        sectionId={sectionId}
+        itemId={item.id}
         placeholder={
           type === "education"
             ? "在校经历 / 荣誉，例如：GPA 3.7/4.0，获校级奖学金两次"

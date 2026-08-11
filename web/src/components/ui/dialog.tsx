@@ -51,9 +51,13 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  busy = false,
+  onInteractOutside,
+  onEscapeKeyDown,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
+  busy?: boolean
 }) {
   return (
     <DialogPortal>
@@ -65,9 +69,24 @@ function DialogContent({
           className
         )}
         {...props}
+        aria-busy={busy || undefined}
+        onInteractOutside={(event) => {
+          if (busy) {
+            event.preventDefault()
+            return
+          }
+          onInteractOutside?.(event)
+        }}
+        onEscapeKeyDown={(event) => {
+          if (busy) {
+            event.preventDefault()
+            return
+          }
+          onEscapeKeyDown?.(event)
+        }}
       >
         {children}
-        {showCloseButton && (
+        {showCloseButton && !busy && (
           <DialogPrimitive.Close data-slot="dialog-close" asChild>
             <Button
               variant="ghost"

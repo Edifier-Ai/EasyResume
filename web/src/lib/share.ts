@@ -1,7 +1,7 @@
 import QRCode from "qrcode";
-import { customAlphabet } from "nanoid";
 import type { Resume, ScreeningReport, ShareSnapshot } from "./types";
 import { AGENTS } from "./agents";
+import { sanitizeScreeningResultForShare } from "./share-safety";
 import {
   BRAND_ICON_SRC,
   hrAvatarPngSrc,
@@ -18,13 +18,6 @@ import {
  * 撤回走 DELETE /api/share/[code]（revokeShare）。
  */
 
-const codeAlphabet = "abcdefghijkmnpqrstuvwxyz23456789";
-const makeCode = customAlphabet(codeAlphabet, 6);
-
-export function createShareCode(): string {
-  return makeCode();
-}
-
 export interface BuildSnapshotOptions {
   /** S1-3：预览阶段被逐条隐藏的 Agent（按 agentId 过滤，不公开） */
   excludeAgentIds?: string[];
@@ -33,43 +26,6 @@ export interface BuildSnapshotOptions {
    * 未提供时回退报告持久化字段 report.isDemo（S3-1 首筛包写入）。
    */
   isDemo?: boolean;
-}
-
-/**
- * P0 隐私：清洗 rememberedKeywords 里的个人识别词。
- * 关键词随快照进分享页，绝不能带出姓名/岗位/地点/邮箱/电话/公司名。
- * 演示生成器已规避（demo.ts 只取技能），此处兜底真实 LLM 输出。
- */
-function sanitizeKeywords(keywords: string[], resume?: Resume): string[] {
-  if (!resume) return keywords;
-  const b = resume.basics;
-  const identity: string[] = [];
-  if (b.name) identity.push(b.name);
-  if (b.label) identity.push(b.label);
-  if (b.location) identity.push(b.location);
-  if (b.email) identity.push(b.email);
-  if (b.phone) identity.push(b.phone);
-  // 公司/组织候选：工作/项目条目标题
-  for (const s of resume.sections) {
-    for (const it of s.items) {
-      if (it.heading) identity.push(it.heading);
-    }
-  }
-  const norm = (v: string) => v.replace(/\s+/g, "").toLowerCase();
-  const ids = identity.map(norm).filter((v) => v.length >= 2 && v.length <= 24);
-  return keywords.filter((k) => {
-    const nk = norm(k);
-    if (!nk || nk.length < 1) return false;
-    if (nk.length >= 2) {
-      // 双向包含匹配仅对 ≥2 字生效，避免 1 字符技能词误伤
-      if (ids.some((id) => nk === id || nk.includes(id) || id.includes(nk))) return false;
-    } else if (ids.some((id) => id === nk)) {
-      return false;
-    }
-    // 纯号码（电话/工号）与邮箱形态
-    if (/^\d{6,}$/.test(nk) || nk.includes("@")) return false;
-    return true;
-  });
 }
 
 export function buildShareSnapshot(
@@ -83,13 +39,11 @@ export function buildShareSnapshot(
   const results = (exclude.size
     ? report.results.filter((r) => !exclude.has(r.agentId))
     : report.results
-  ).map((r) => ({
-    ...r,
-    rememberedKeywords: sanitizeKeywords(r.rememberedKeywords, resume),
-  }));
+  ).map((result) => sanitizeScreeningResultForShare(result, resume));
   const isDemo = Boolean(options?.isDemo ?? report.isDemo);
   return {
-    code: createShareCode(),
+    // 只读 code 由服务端生成；空值只用于满足本地 ShareSnapshot 展示结构。
+    code: "",
     results, // 仅评语/关键词/分数/通过结果，无简历正文
     // 默认隐藏姓名（E4.2）
     resumeName: undefined,
@@ -107,22 +61,50 @@ export async function publishShare(snapshot: ShareSnapshot): Promise<string> {
   const res = await fetch("/api/share", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify(snapshot),
+    credentials: "same-origin",
+    // code、汇总和时间均由服务端生成；这里只提交公开结果与演示标记。
+    body: JSON.stringify({ results: snapshot.results, isDemo: snapshot.isDemo }),
   });
   if (!res.ok) throw new Error(`分享失败：${res.status}`);
-  const data = await res.json();
+  const data = (await res.json()) as {
+    code?: unknown;
+    createdAt?: unknown;
+    expiresAt?: unknown;
+  };
+  if (
+    typeof data.code !== "string" ||
+    typeof data.createdAt !== "string" ||
+    typeof data.expiresAt !== "string"
+  ) {
+    throw new Error("分享失败：服务端响应无效");
+  }
+  snapshot.code = data.code;
+  snapshot.createdAt = data.createdAt;
+  snapshot.expiresAt = data.expiresAt;
   return data.code as string;
 }
 
 /**
- * 撤回分享（S1-4）：删除服务端快照。code 即 6 位短链凭证，
- * 接口幂等（记录已不存在也算撤回成功）。本地记录另删 deleteLocalShare。
+ * 撤回分享（S1-4）：公开 code 只负责读取，独立撤回能力由发布时设置的
+ * HttpOnly / SameSite cookie 自动携带。本地记录另删 deleteLocalShare。
  */
-export async function revokeShare(code: string): Promise<void> {
-  const res = await fetch(`/api/share/${encodeURIComponent(code)}`, {
-    method: "DELETE",
-  });
-  if (!res.ok) throw new Error(`撤回失败：${res.status}`);
+export async function revokeShare(code: string, signal?: AbortSignal): Promise<void> {
+  const controller = new AbortController();
+  const timeout = globalThis.setTimeout(() => controller.abort(), 8_000);
+  const forwardAbort = () => controller.abort();
+  if (signal?.aborted) forwardAbort();
+  else signal?.addEventListener("abort", forwardAbort, { once: true });
+  try {
+    const res = await fetch(`/api/share/${encodeURIComponent(code)}`, {
+      method: "DELETE",
+      credentials: "same-origin",
+      signal: controller.signal,
+    });
+    if (!res.ok) throw new Error(`撤回失败：${res.status}`);
+  } finally {
+    globalThis.clearTimeout(timeout);
+    signal?.removeEventListener("abort", forwardAbort);
+  }
 }
 
 /**

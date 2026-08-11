@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, Loader2, MessageCircleQuestion, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
+import { ModelTaskProgress } from "@/components/shared/ModelTaskProgress";
 import { AGENTS } from "@/lib/agents";
 import { useSettings } from "@/lib/settings";
 import { runHrFollowup, type HrFollowup } from "@/lib/llm/advanced";
@@ -16,7 +17,15 @@ function agentName(id: string): string {
   return AGENTS.find((agent) => agent.id === id)?.displayName ?? "HR";
 }
 
-export function HrFollowupPanel({ resume, report }: { resume: Resume; report: ScreeningReport }) {
+export function HrFollowupPanel({
+  resume,
+  report,
+  onBusyChange,
+}: {
+  resume: Resume;
+  report: ScreeningReport;
+  onBusyChange?: (busy: boolean) => void;
+}) {
   const configured = useSettings((state) => state.byokEnabled && Boolean(state.apiKey.trim()));
   const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState<2 | 3 | null>(null);
@@ -24,12 +33,35 @@ export function HrFollowupPanel({ resume, report }: { resume: Resume; report: Sc
   const [round3, setRound3] = useState<HrFollowup[]>([]);
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    onBusyChange?.(Boolean(loading));
+  }, [loading, onBusyChange]);
+
+  useEffect(
+    () => () => {
+      requestRef.current?.abort();
+      onBusyChange?.(false);
+    },
+    [onBusyChange]
+  );
 
   const runRound = async (round: 2 | 3) => {
+    const controller = new AbortController();
+    requestRef.current?.abort();
+    requestRef.current = controller;
     setLoading(round);
     setError(null);
     try {
-      const result = await runHrFollowup({ resume, report, round, answers });
+      const result = await runHrFollowup({
+        resume,
+        report,
+        round,
+        answers,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted) return;
       if (round === 2) {
         setRound2(result);
         setRound3([]);
@@ -37,10 +69,21 @@ export function HrFollowupPanel({ resume, report }: { resume: Resume; report: Sc
         setRound3(result);
       }
     } catch (reason) {
+      if (controller.signal.aborted) return;
       setError(reason instanceof Error ? reason.message : "追问生成失败，请检查模型配置");
     } finally {
-      setLoading(null);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(null);
+      }
     }
+  };
+
+  const cancelRun = () => {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setLoading(null);
+    setError(null);
   };
 
   return (
@@ -54,6 +97,12 @@ export function HrFollowupPanel({ resume, report }: { resume: Resume; report: Sc
 
       {expanded && (
         <div className="mt-3 space-y-3">
+          {loading && (
+            <ModelTaskProgress
+              label={`正在生成 HR 第 ${loading} 轮追问`}
+              onCancel={cancelRun}
+            />
+          )}
           {!configured ? (
             <div className="rounded-lg border border-warning/30 bg-warning/10 p-3">
               <Badge variant="outline" className="text-warning">效果预览 · 未运行 AI</Badge>
@@ -108,4 +157,3 @@ export function HrFollowupPanel({ resume, report }: { resume: Resume; report: Sc
     </div>
   );
 }
-

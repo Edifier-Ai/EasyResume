@@ -11,6 +11,7 @@ WorkingDirectory=/opt/easy-resume/current
 Environment=NODE_ENV=production
 Environment=PORT=3010
 Environment=HOSTNAME=127.0.0.1
+# 构建产物要求 Node 24.x；升级前先在本地完整跑 lint/typecheck/test/build/e2e。
 # 分享快照 SQLite 落点（lib/share-store.ts）。放数据卷，重装/换版本不丢；
 # 未配置时默认 ./data/shares.db（相对 WorkingDirectory，会随 current 切换被覆盖，故显式注入）。
 Environment=SHARE_DB_PATH=/opt/easy-resume/data/shares.db
@@ -20,11 +21,12 @@ ExecStart=/opt/easy-resume/runtime/bin/node /opt/easy-resume/current/server.js
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=20
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
+ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/easy-resume
+ReadWritePaths=/opt/easy-resume/data
 
 [Install]
 WantedBy=multi-user.target

@@ -2,18 +2,16 @@
 /**
  * 百度搜索资源平台 · 主动推送（普通收录）脚手架
  *
- * 现状：**默认未启用**。等域名完成 ICP 备案、在百度站长平台验证站点并拿到
- * 推送 token 后，把 token 配进环境变量 BAIDU_ZZ_TOKEN 即可用（见
- * docs/deploy/baidu-seo.md）。代码里不写死任何密钥。
+ * 安全现状：百度官方普通收录 API 目前只公布 HTTP 地址，且 token 位于 query。
+ * 本脚本因此只保留 URL 清单验证，不发送 token 或推送请求。
  *
  * 用法：
- *   node scripts/baidu-push.mjs              # 实际推送（需要 BAIDU_ZZ_TOKEN）
+ *   node scripts/baidu-push.mjs              # 安全阻止不加密的 token 传输
  *   node scripts/baidu-push.mjs --dry-run    # 只列出将推送的 URL，不发请求
  *   node scripts/baidu-push.mjs --sitemap ./sitemap.xml   # 用本地/自定义 sitemap
  *
  * 环境变量：
- *   BAIDU_ZZ_TOKEN   百度站长平台「普通收录-主动推送」的 token（必填，未启用时留空）
- *   BAIDU_ZZ_SITE    推送接口的 site 参数（可选，默认 https://resume.esaylab.com，
+ *   BAIDU_ZZ_SITE    清单校验的 site 参数（可选，默认 https://resume.esaylab.com，
  *                    必须与 token 绑定的站点一致，且与 sitemap URL 同源）
  *
  * URL 清单来源（与 sitemap.ts 同一份 SSOT 的产物）：
@@ -29,13 +27,10 @@
  *      （HTML 标签验证对应根 layout 的 BAIDU_SITE_VERIFICATION 占位）；
  *   4. 拿到的 token 与 --site 的域名对应（换域名要重新验证、换 token）。
  *
- * 接口：POST http://data.zz.baidu.com/urls?site=SITE&token=TOKEN
- *   body 为纯文本、每行一个 URL；返回 JSON：{"success":N,"remain":M}
- *   或 {"error":code,"message":"..."}。配额为天级，remain 为当日剩余条数。
+ * 不实现官方 HTTP 推送接口；避免网络路径上的 token 泄露。
  */
 
 const DEFAULT_SITE = "https://resume.esaylab.com";
-const PUSH_API = "http://data.zz.baidu.com/urls";
 
 /** @returns {{dryRun: boolean, sitemapSource: string, help: boolean}} */
 function parseArgs(argv) {
@@ -85,55 +80,21 @@ async function loadUrls(source) {
   return urls;
 }
 
-/** 主动推送：body 每行一个 URL，打印回执。 */
-async function push(urls, site, token) {
-  const endpoint = `${PUSH_API}?site=${encodeURIComponent(site)}&token=${encodeURIComponent(token)}`;
-  const res = await fetch(endpoint, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain; charset=utf-8" },
-    body: urls.join("\n"),
-    signal: AbortSignal.timeout(30_000),
-  });
-  const text = await res.text();
-  let receipt;
-  try {
-    receipt = JSON.parse(text);
-  } catch {
-    receipt = { raw: text };
-  }
-  if (typeof receipt.success === "number") {
-    console.log(`推送成功：${receipt.success} 条，当日剩余配额 remain=${receipt.remain}`);
-    return 0;
-  }
-  console.error(`推送失败（HTTP ${res.status}）：`, receipt);
-  console.error("常见原因：token 与 site 不匹配 / 站点未验证 / 域名未备案 / 当天配额已用完。");
-  return 1;
-}
-
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
     console.log("用法: node scripts/baidu-push.mjs [--dry-run] [--sitemap <path|url>]");
-    console.log("环境变量: BAIDU_ZZ_TOKEN（必填，未启用留空） BAIDU_ZZ_SITE（可选）");
+    console.log("环境变量: BAIDU_ZZ_SITE（可选，仅用于校验 URL 同源）");
     return 0;
   }
 
   const site = (process.env.BAIDU_ZZ_SITE ?? "").trim() || DEFAULT_SITE;
-  const token = (process.env.BAIDU_ZZ_TOKEN ?? "").trim();
-
   const urls = await loadUrls(args.sitemapSource);
   console.log(`待推送 URL 共 ${urls.length} 条（site=${site}）：`);
   for (const u of urls) console.log(`  ${u}`);
 
   if (args.dryRun) {
     console.log("\n--dry-run：未发送任何请求。");
-    return 0;
-  }
-
-  if (!token) {
-    // 脚手架默认不启用：缺 token 时提示并正常退出，不当错误处理。
-    console.log("\n未配置 BAIDU_ZZ_TOKEN，跳过推送（功能默认未启用）。");
-    console.log("备案 + 站长平台验证通过后，按 docs/deploy/baidu-seo.md 配置 token 再运行。");
     return 0;
   }
 
@@ -146,7 +107,9 @@ async function main() {
     return 1;
   }
 
-  return push(urls, site, token);
+  console.error("\n已安全中止：百度官方普通收录 API 当前只公布 HTTP token 接口。");
+  console.error("为避免明文泄露站点凭证，本仓库不自动调用该接口；请使用站长平台的网页提交能力。");
+  return 1;
 }
 
 main().then(

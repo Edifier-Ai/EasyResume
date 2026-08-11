@@ -1,4 +1,14 @@
-import { createStore, del, get, keys, set, type UseStore } from "idb-keyval";
+import {
+  clear,
+  createStore,
+  del,
+  get,
+  getMany,
+  keys,
+  promisifyRequest,
+  set,
+  type UseStore,
+} from "idb-keyval";
 import type {
   CheckupSnapshot,
   LocalShareRecord,
@@ -13,9 +23,9 @@ import { migrateResume } from "./schema";
  * 简历与首筛报告只存本地，服务端零持久化（除用户主动生成的分享快照）。
  *
  * 容错契约（F8-1），区分两类失败：
- * 1. 「库不可用」——IndexedDB 本身打开/读写失败（隐私模式、配额、事务中止等）。
- *    所有函数都会 console.warn 并以 DbError(kind:"unavailable") 拒绝，
- *    由调用方决定降级策略（store saveStatus:"error"、列表错误态等）。
+ * 1. 「库不可用」——IndexedDB API 缺失，或打开/事务被浏览器策略拒绝时，
+ *    当前标签页熔断到内存存储并通知 UI；其他未知存储错误仍包装为
+ *    DbError(kind:"unavailable") 交给调用方处理。
  * 2. 「单条损坏」——某条记录形状不对（非对象、缺字段）。一律隔离 +
  *    console.warn，绝不向上抛：get 返回 undefined，列表跳过该条，
  *    保证一条坏数据不打崩整页/整列表。
@@ -47,8 +57,158 @@ const db: UseStore = createStore("easy-resume", "kv");
 
 const RESUME_PREFIX = "resume:";
 const REPORT_PREFIX = "report:";
+const REPORT_INDEX_PREFIX = "report-index:";
 const SHARE_PREFIX = "share:";
 const CHECKUP_PREFIX = "checkup:";
+
+/**
+ * 少数受限浏览器（内嵌 WebView、禁用站点存储的隐私窗口）没有可用的
+ * IndexedDB。API 可能完全缺失，也可能存在但 open/transaction 被策略拒绝。
+ * 首次确认不可用后，本标签页熔断到内存模式，避免每个操作反复触发失败。
+ */
+const ephemeralStore = new Map<string, unknown>();
+
+export type StorageMode = "persistent" | "ephemeral";
+
+let storageMode: StorageMode =
+  typeof indexedDB === "undefined" ? "ephemeral" : "persistent";
+const storageModeListeners = new Set<() => void>();
+
+export function getStorageMode(): StorageMode {
+  return storageMode;
+}
+
+/** useSyncExternalStore-compatible subscription for a runtime storage fallback. */
+export function subscribeStorageMode(listener: () => void): () => void {
+  storageModeListeners.add(listener);
+  return () => storageModeListeners.delete(listener);
+}
+
+const INDEXED_DB_UNAVAILABLE_NAMES = new Set([
+  "AbortError",
+  "InvalidStateError",
+  "NotAllowedError",
+  "NotReadableError",
+  "QuotaExceededError",
+  "SecurityError",
+  "TimeoutError",
+  "UnknownError",
+  "VersionError",
+]);
+
+function isIndexedDbUnavailable(error: unknown): boolean {
+  if (!error || typeof error !== "object" || !("name" in error)) return false;
+  return INDEXED_DB_UNAVAILABLE_NAMES.has(String(error.name));
+}
+
+function tripEphemeralMode(error: unknown): void {
+  if (storageMode === "ephemeral") return;
+  storageMode = "ephemeral";
+  console.warn("[db] IndexedDB 不可用，已切换到当前标签页内存模式", error);
+  for (const listener of storageModeListeners) listener();
+}
+
+async function withStorageFallback<T>(
+  persistent: () => Promise<T>,
+  ephemeral: () => T | Promise<T>
+): Promise<T> {
+  if (storageMode === "ephemeral") return ephemeral();
+  try {
+    return await persistent();
+  } catch (error) {
+    if (!isIndexedDbUnavailable(error)) throw error;
+    tripEphemeralMode(error);
+    return ephemeral();
+  }
+}
+
+async function withDestructiveStorage<T>(
+  persistent: () => Promise<T>,
+  ephemeral: () => T | Promise<T>
+): Promise<T> {
+  if (storageMode === "ephemeral") return ephemeral();
+  try {
+    return await persistent();
+  } catch (error) {
+    if (isIndexedDbUnavailable(error)) tripEphemeralMode(error);
+    // Falling back can keep creation/editing usable, but a destructive action
+    // must not report success while an inaccessible persistent record survives.
+    throw error;
+  }
+}
+
+function cloneValue<T>(value: T): T {
+  if (value === undefined) return value;
+  return typeof structuredClone === "function" ? structuredClone(value) : value;
+}
+
+async function storageGet<T>(key: string): Promise<T | undefined> {
+  return withStorageFallback(
+    () => get<T>(key, db),
+    () => cloneValue(ephemeralStore.get(key) as T | undefined)
+  );
+}
+
+async function storageGetMany<T>(recordKeys: string[]): Promise<(T | undefined)[]> {
+  return withStorageFallback(
+    () => getMany<T>(recordKeys, db),
+    () => recordKeys.map((key) => cloneValue(ephemeralStore.get(key) as T | undefined))
+  );
+}
+
+async function storageSet<T>(key: string, value: T): Promise<void> {
+  await withStorageFallback(
+    () => set(key, value, db),
+    () => {
+      ephemeralStore.set(key, cloneValue(value));
+    }
+  );
+}
+
+async function storageDelete(key: string): Promise<void> {
+  await withDestructiveStorage(
+    () => del(key, db),
+    () => {
+      ephemeralStore.delete(key);
+    }
+  );
+}
+
+async function storageKeys(): Promise<string[]> {
+  return withStorageFallback(
+    async () =>
+      (await keys<string>(db)).filter((key): key is string => typeof key === "string"),
+    () => [...ephemeralStore.keys()]
+  );
+}
+
+/** 隐私页“一键清除”共用，确保内存降级模式也能真正清空。 */
+export async function clearLocalDatabase(): Promise<void> {
+  if (storageMode === "ephemeral") {
+    ephemeralStore.clear();
+    return;
+  }
+  try {
+    await clear(db);
+  } catch (error) {
+    if (isIndexedDbUnavailable(error)) {
+      tripEphemeralMode(error);
+      ephemeralStore.clear();
+    }
+    // A blocked database may still contain records that become visible again
+    // after permissions change. Never report a successful privacy wipe unless
+    // the persistent transaction actually committed.
+    throw unavailable("清空本地数据库", error);
+  }
+}
+
+export async function countLocalDatabaseRecords(): Promise<number> {
+  return (await storageKeys()).length;
+}
+
+export async function listLocalDatabaseKeys(): Promise<string[]> {
+  return storageKeys();
+}
 
 // ---------------------------------------------------------------------------
 // 内部工具
@@ -56,6 +216,70 @@ const CHECKUP_PREFIX = "checkup:";
 
 function isObject(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null;
+}
+
+function isScreeningReport(raw: unknown): raw is ScreeningReport {
+  return (
+    isObject(raw) &&
+    typeof raw.id === "string" &&
+    raw.id !== "" &&
+    typeof raw.resumeId === "string" &&
+    raw.resumeId !== "" &&
+    typeof raw.createdAt === "string" &&
+    Array.isArray(raw.results)
+  );
+}
+
+async function readAllStoreEntries(
+  store: IDBObjectStore
+): Promise<Array<[string, unknown]>> {
+  const [rawKeys, values] = await Promise.all([
+    promisifyRequest<IDBValidKey[]>(store.getAllKeys()),
+    promisifyRequest<unknown[]>(store.getAll()),
+  ]);
+  const result: Array<[string, unknown]> = [];
+  for (let index = 0; index < rawKeys.length; index += 1) {
+    const key = rawKeys[index];
+    if (typeof key === "string") result.push([key, values[index]]);
+  }
+  return result;
+}
+
+function reportIdsForResume(
+  entries: Array<[string, unknown]>,
+  resumeId: string
+): string[] {
+  return entries
+    .filter(
+      ([key, value]) =>
+        key.startsWith(REPORT_PREFIX) &&
+        isScreeningReport(value) &&
+        value.resumeId === resumeId
+    )
+    .map(([, value]) => value as ScreeningReport)
+    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+    .map((report) => report.id);
+}
+
+async function initializeReportIndexIfMissing(
+  resumeId: string,
+  reportIds: string[]
+): Promise<void> {
+  const indexKey = REPORT_INDEX_PREFIX + resumeId;
+  const initial = reportIds.slice(0, 50);
+  await withStorageFallback(
+    () =>
+      db("readwrite", async (store) => {
+        const current = await promisifyRequest<unknown>(store.get(indexKey));
+        if (!Array.isArray(current)) store.put(initial, indexKey);
+        await promisifyRequest(store.transaction);
+      }),
+    () => {
+      if (!Array.isArray(ephemeralStore.get(indexKey))) {
+        ephemeralStore.set(indexKey, initial);
+      }
+    }
+  );
 }
 
 /** 「库不可用」：warn 并包装成 DbError 交给调用方 */
@@ -73,7 +297,7 @@ function corrupt(label: string, key: string, err?: unknown): undefined {
 /** 列表场景逐条读取：任何异常都隔离为该条 undefined */
 async function readRecord<T>(key: string, label: string): Promise<T | undefined> {
   try {
-    return await get<T>(key, db);
+    return await storageGet<T>(key);
   } catch (err) {
     return corrupt(label, key, err);
   }
@@ -85,7 +309,7 @@ async function readRecord<T>(key: string, label: string): Promise<T | undefined>
 
 export async function listResumeIds(): Promise<string[]> {
   try {
-    const all = await keys<string>(db);
+    const all = await storageKeys();
     return all
       .filter((k) => typeof k === "string" && k.startsWith(RESUME_PREFIX))
       .map((k) => k.slice(RESUME_PREFIX.length));
@@ -97,7 +321,7 @@ export async function listResumeIds(): Promise<string[]> {
 export async function getResume(id: string): Promise<Resume | undefined> {
   let raw: unknown;
   try {
-    raw = await get<unknown>(RESUME_PREFIX + id, db);
+    raw = await storageGet<unknown>(RESUME_PREFIX + id);
   } catch (err) {
     throw unavailable("读取简历", err);
   }
@@ -112,7 +336,7 @@ export async function saveResume(resume: Resume): Promise<void> {
   }
   try {
     resume.meta.updatedAt = new Date().toISOString();
-    await set(RESUME_PREFIX + resume.id, resume, db);
+    await storageSet(RESUME_PREFIX + resume.id, resume);
   } catch (err) {
     throw unavailable("保存简历", err);
   }
@@ -120,7 +344,7 @@ export async function saveResume(resume: Resume): Promise<void> {
 
 export async function deleteResume(id: string): Promise<void> {
   try {
-    await del(RESUME_PREFIX + id, db);
+    await storageDelete(RESUME_PREFIX + id);
   } catch (err) {
     throw unavailable("删除简历", err);
   }
@@ -159,7 +383,7 @@ export async function listResumeSummaries(): Promise<ResumeSummary[]> {
 
 export async function listReportIds(): Promise<string[]> {
   try {
-    const all = await keys<string>(db);
+    const all = await storageKeys();
     return all
       .filter((k) => typeof k === "string" && k.startsWith(REPORT_PREFIX))
       .map((k) => k.slice(REPORT_PREFIX.length));
@@ -171,7 +395,7 @@ export async function listReportIds(): Promise<string[]> {
 export async function getReport(id: string): Promise<ScreeningReport | undefined> {
   let raw: unknown;
   try {
-    raw = await get<unknown>(REPORT_PREFIX + id, db);
+    raw = await storageGet<unknown>(REPORT_PREFIX + id);
   } catch (err) {
     throw unavailable("读取首筛报告", err);
   }
@@ -186,12 +410,60 @@ export async function getReport(id: string): Promise<ScreeningReport | undefined
   return raw as unknown as ScreeningReport;
 }
 
-export async function saveReport(report: ScreeningReport): Promise<void> {
-  if (!isObject(report) || typeof report.id !== "string" || report.id === "") {
+/**
+ * Save a report and its per-resume index in one readwrite transaction.
+ * The optional guard runs after the transaction owns the store and has read the
+ * current index, immediately before writes are issued. That is the commit
+ * linearization point used by the screening run/cancel state machine.
+ */
+export async function saveReport(
+  report: ScreeningReport,
+  commitGuard?: () => boolean
+): Promise<boolean> {
+  if (!isScreeningReport(report)) {
     throw new DbError("corrupt", "saveReport：报告对象非法（缺少 id）");
   }
   try {
-    await set(REPORT_PREFIX + report.id, report, db);
+    const indexKey = REPORT_INDEX_PREFIX + report.resumeId;
+    return await withStorageFallback(
+      () =>
+        db("readwrite", async (store) => {
+          const current = await promisifyRequest<unknown>(store.get(indexKey));
+          const existingIds = Array.isArray(current)
+            ? current.filter((id): id is string => typeof id === "string")
+            : reportIdsForResume(await readAllStoreEntries(store), report.resumeId);
+
+          // Keep this check immediately before writes: cancelling a run before
+          // this point guarantees that neither the report nor its index commits.
+          if (commitGuard && !commitGuard()) {
+            await promisifyRequest(store.transaction);
+            return false;
+          }
+
+          const next = [report.id, ...existingIds.filter((id) => id !== report.id)];
+          const kept = next.slice(0, 50);
+          const dropped = next.slice(50);
+          store.put(report, REPORT_PREFIX + report.id);
+          store.put(kept, indexKey);
+          for (const id of dropped) store.delete(REPORT_PREFIX + id);
+          await promisifyRequest(store.transaction);
+          return true;
+        }),
+      () => {
+        const rawIndex = ephemeralStore.get(indexKey);
+        const existingIds = Array.isArray(rawIndex)
+          ? rawIndex.filter((id): id is string => typeof id === "string")
+          : reportIdsForResume([...ephemeralStore.entries()], report.resumeId);
+        if (commitGuard && !commitGuard()) return false;
+
+        const next = [report.id, ...existingIds.filter((id) => id !== report.id)];
+        const kept = next.slice(0, 50);
+        for (const id of next.slice(50)) ephemeralStore.delete(REPORT_PREFIX + id);
+        ephemeralStore.set(REPORT_PREFIX + report.id, cloneValue(report));
+        ephemeralStore.set(indexKey, kept);
+        return true;
+      }
+    );
   } catch (err) {
     throw unavailable("保存首筛报告", err);
   }
@@ -199,7 +471,35 @@ export async function saveReport(report: ScreeningReport): Promise<void> {
 
 export async function deleteReport(id: string): Promise<void> {
   try {
-    await del(REPORT_PREFIX + id, db);
+    await withDestructiveStorage(
+      () =>
+        db("readwrite", async (store) => {
+          const entries = await readAllStoreEntries(store);
+          for (const [key, value] of entries) {
+            if (!key.startsWith(REPORT_INDEX_PREFIX) || !Array.isArray(value)) continue;
+            const current = value.filter(
+              (reportId): reportId is string => typeof reportId === "string"
+            );
+            if (current.includes(id)) {
+              store.put(current.filter((reportId) => reportId !== id), key);
+            }
+          }
+          store.delete(REPORT_PREFIX + id);
+          await promisifyRequest(store.transaction);
+        }),
+      () => {
+        for (const [key, value] of ephemeralStore) {
+          if (!key.startsWith(REPORT_INDEX_PREFIX) || !Array.isArray(value)) continue;
+          if (value.includes(id)) {
+            ephemeralStore.set(
+              key,
+              value.filter((reportId) => reportId !== id)
+            );
+          }
+        }
+        ephemeralStore.delete(REPORT_PREFIX + id);
+      }
+    );
   } catch (err) {
     throw unavailable("删除首筛报告", err);
   }
@@ -208,12 +508,12 @@ export async function deleteReport(id: string): Promise<void> {
 export async function listReportsForResume(
   resumeId: string
 ): Promise<ScreeningReport[]> {
-  const ids = await listReportIds();
+  const indexKey = REPORT_INDEX_PREFIX + resumeId;
+  const indexedIds = await storageGet<string[]>(indexKey);
+  const ids = Array.isArray(indexedIds) ? indexedIds : await listReportIds();
   // 逐条防御：单条损坏只隔离该条
-  const reports = await Promise.all(
-    ids.map((id) => readRecord<unknown>(REPORT_PREFIX + id, "首筛报告"))
-  );
-  return reports
+  const reports = await storageGetMany<unknown>(ids.map((id) => REPORT_PREFIX + id));
+  const valid = reports
     .filter((r): r is ScreeningReport => {
       if (r == null) return false;
       if (!isObject(r) || typeof r.resumeId !== "string" || !Array.isArray(r.results)) {
@@ -222,6 +522,168 @@ export async function listReportsForResume(
       return r.resumeId === resumeId;
     })
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+  if (!Array.isArray(indexedIds)) {
+    // One-time legacy migration (including an empty index). The conditional
+    // transaction never overwrites a concurrent saveReport update.
+    await initializeReportIndexIfMissing(
+      resumeId,
+      valid.map((report) => report.id)
+    );
+    // A concurrent save may have won the initialization transaction; re-read
+    // through the now-stable index so this caller also sees that report.
+    return listReportsForResume(resumeId);
+  }
+  return valid;
+}
+
+export interface RestoreLocalBackupInput {
+  resumes: Resume[];
+  reports: ScreeningReport[];
+  shares: LocalShareRecord[];
+}
+
+export interface RestoreLocalBackupResult {
+  resumes: number;
+  reports: number;
+  shares: number;
+  skipped: number;
+}
+
+interface RestorePlan {
+  writes: Array<[string, unknown]>;
+  deletes: string[];
+  result: RestoreLocalBackupResult;
+}
+
+function buildRestorePlan(
+  existingEntries: Array<[string, unknown]>,
+  resumes: Map<string, Resume>,
+  reports: Map<string, ScreeningReport>,
+  input: RestoreLocalBackupInput
+): RestorePlan {
+  const allReports = new Map<string, ScreeningReport>();
+  for (const [key, value] of existingEntries) {
+    if (key.startsWith(REPORT_PREFIX) && isScreeningReport(value)) {
+      allReports.set(value.id, value);
+    }
+  }
+
+  const affectedResumeIds = new Set<string>();
+  for (const report of reports.values()) {
+    const overwritten = allReports.get(report.id);
+    if (overwritten) affectedResumeIds.add(overwritten.resumeId);
+    affectedResumeIds.add(report.resumeId);
+    allReports.set(report.id, report);
+  }
+
+  const writes: Array<[string, unknown]> = [];
+  const deletes = new Set<string>();
+  const keptIncoming = new Set<string>();
+  for (const resume of resumes.values()) writes.push([RESUME_PREFIX + resume.id, resume]);
+
+  for (const resumeId of affectedResumeIds) {
+    const ordered = [...allReports.values()]
+      .filter((report) => report.resumeId === resumeId)
+      .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+    const kept = ordered.slice(0, 50);
+    const keptIds = new Set(kept.map((report) => report.id));
+    writes.push([REPORT_INDEX_PREFIX + resumeId, [...keptIds]]);
+
+    for (const report of reports.values()) {
+      if (report.resumeId === resumeId && keptIds.has(report.id)) {
+        keptIncoming.add(report.id);
+      }
+    }
+    for (const report of ordered.slice(50)) deletes.add(REPORT_PREFIX + report.id);
+  }
+
+  for (const reportId of keptIncoming) {
+    writes.push([REPORT_PREFIX + reportId, reports.get(reportId)!]);
+  }
+
+  return {
+    writes,
+    deletes: [...deletes],
+    result: {
+      resumes: resumes.size,
+      reports: keptIncoming.size,
+      // Share revocation is bound to a non-exportable HttpOnly capability cookie.
+      // Treat legacy share pointers as skipped instead of restoring misleading rows.
+      shares: 0,
+      skipped:
+        input.resumes.length - resumes.size +
+        input.reports.length - reports.size +
+        input.shares.length +
+        (reports.size - keptIncoming.size),
+    },
+  };
+}
+
+/**
+ * Validate and stage a portable backup, then commit all accepted records in one
+ * IndexedDB transaction. A storage failure cannot leave a half-restored backup.
+ */
+export async function restoreLocalBackup(
+  input: RestoreLocalBackupInput
+): Promise<RestoreLocalBackupResult> {
+  try {
+    const resumes = new Map<string, Resume>();
+    for (const raw of input.resumes) {
+      if (!isObject(raw) || !isObject(raw.basics) || !Array.isArray(raw.sections)) continue;
+      const migrated = migrateResume(raw);
+      migrated.basics.githubKey = "";
+      if (migrated.id) resumes.set(migrated.id, migrated);
+    }
+
+    const reports = new Map<string, ScreeningReport>();
+    for (const report of input.reports) {
+      if (
+        !isObject(report) ||
+        typeof report.id !== "string" ||
+        report.id === "" ||
+        typeof report.resumeId !== "string" ||
+        report.resumeId === "" ||
+        typeof report.createdAt !== "string" ||
+        !Array.isArray(report.results)
+      ) {
+        continue;
+      }
+      reports.set(report.id, report);
+    }
+
+    return await withStorageFallback(
+      () =>
+        db("readwrite", async (store) => {
+          const plan = buildRestorePlan(
+            await readAllStoreEntries(store),
+            resumes,
+            reports,
+            input
+          );
+          for (const key of plan.deletes) store.delete(key);
+          for (const [key, value] of plan.writes) store.put(value, key);
+          await promisifyRequest(store.transaction);
+          return plan.result;
+        }),
+      () => {
+        const plan = buildRestorePlan(
+          [...ephemeralStore.entries()],
+          resumes,
+          reports,
+          input
+        );
+        const staged = new Map(ephemeralStore);
+        for (const key of plan.deletes) staged.delete(key);
+        for (const [key, value] of plan.writes) staged.set(key, cloneValue(value));
+        ephemeralStore.clear();
+        for (const [key, value] of staged) ephemeralStore.set(key, value);
+        return plan.result;
+      }
+    );
+  } catch (error) {
+    if (error instanceof DbError) throw error;
+    throw unavailable("还原本地备份", error);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +706,7 @@ export async function saveCheckupSnapshot(
     throw new DbError("corrupt", "saveCheckupSnapshot：快照对象非法");
   }
   try {
-    await set(CHECKUP_PREFIX + resumeId, snap, db);
+    await storageSet(CHECKUP_PREFIX + resumeId, snap);
   } catch (err) {
     throw unavailable("保存体检快照", err);
   }
@@ -255,7 +717,7 @@ export async function getCheckupSnapshot(
 ): Promise<CheckupSnapshot | undefined> {
   let raw: unknown;
   try {
-    raw = await get<unknown>(CHECKUP_PREFIX + resumeId, db);
+    raw = await storageGet<unknown>(CHECKUP_PREFIX + resumeId);
   } catch (err) {
     throw unavailable("读取体检快照", err);
   }
@@ -279,7 +741,7 @@ export async function deleteCheckupSnapshot(resumeId: string): Promise<void> {
     throw new DbError("corrupt", "deleteCheckupSnapshot：resumeId 非法");
   }
   try {
-    await del(CHECKUP_PREFIX + resumeId, db);
+    await storageDelete(CHECKUP_PREFIX + resumeId);
   } catch (err) {
     throw unavailable("删除体检快照", err);
   }
@@ -307,7 +769,7 @@ export async function saveLocalShare(record: LocalShareRecord): Promise<void> {
     throw new DbError("corrupt", "saveLocalShare：分享记录非法");
   }
   try {
-    await set(SHARE_PREFIX + record.code, record, db);
+    await storageSet(SHARE_PREFIX + record.code, record);
   } catch (err) {
     throw unavailable("保存分享记录", err);
   }
@@ -317,7 +779,7 @@ export async function saveLocalShare(record: LocalShareRecord): Promise<void> {
 export async function getLocalShares(): Promise<LocalShareRecord[]> {
   let all: string[];
   try {
-    all = (await keys<string>(db)).filter(
+    all = (await storageKeys()).filter(
       (k): k is string => typeof k === "string" && k.startsWith(SHARE_PREFIX)
     );
   } catch (err) {
@@ -354,8 +816,85 @@ export async function findLocalShare(
 /** 撤回后删除本地分享记录（服务端快照删除走 DELETE /api/share/[code]） */
 export async function deleteLocalShare(code: string): Promise<void> {
   try {
-    await del(SHARE_PREFIX + code, db);
+    await storageDelete(SHARE_PREFIX + code);
   } catch (err) {
     throw unavailable("删除分享记录", err);
+  }
+}
+
+/**
+ * 物理删除一份简历时，原子清掉所有本地派生数据。
+ * 这里全表扫描而不依赖 report index，旧版遗留的孤儿报告也会被清掉。
+ * 远端分享撤回是调用方在本地提交后的有界 best-effort，不参与本事务。
+ */
+export async function deleteResumeLocalBundle(resumeId: string): Promise<{
+  reportCount: number;
+  shareCount: number;
+}> {
+  if (!resumeId) throw new DbError("corrupt", "deleteResumeLocalBundle：resumeId 非法");
+  try {
+    return await withDestructiveStorage(
+      () =>
+        db("readwrite", async (store) => {
+          const entries = await readAllStoreEntries(store);
+          const deleteKeys = new Set([
+            RESUME_PREFIX + resumeId,
+            CHECKUP_PREFIX + resumeId,
+            REPORT_INDEX_PREFIX + resumeId,
+          ]);
+          let reportCount = 0;
+          let shareCount = 0;
+          for (const [key, value] of entries) {
+            if (
+              key.startsWith(REPORT_PREFIX) &&
+              isObject(value) &&
+              value.resumeId === resumeId
+            ) {
+              deleteKeys.add(key);
+              reportCount += 1;
+            } else if (
+              key.startsWith(SHARE_PREFIX) &&
+              isObject(value) &&
+              value.resumeId === resumeId
+            ) {
+              deleteKeys.add(key);
+              shareCount += 1;
+            }
+          }
+          for (const key of deleteKeys) store.delete(key);
+          await promisifyRequest(store.transaction);
+          return { reportCount, shareCount };
+        }),
+      () => {
+        const deleteKeys = new Set([
+          RESUME_PREFIX + resumeId,
+          CHECKUP_PREFIX + resumeId,
+          REPORT_INDEX_PREFIX + resumeId,
+        ]);
+        let reportCount = 0;
+        let shareCount = 0;
+        for (const [key, value] of ephemeralStore) {
+          if (
+            key.startsWith(REPORT_PREFIX) &&
+            isObject(value) &&
+            value.resumeId === resumeId
+          ) {
+            deleteKeys.add(key);
+            reportCount += 1;
+          } else if (
+            key.startsWith(SHARE_PREFIX) &&
+            isObject(value) &&
+            value.resumeId === resumeId
+          ) {
+            deleteKeys.add(key);
+            shareCount += 1;
+          }
+        }
+        for (const key of deleteKeys) ephemeralStore.delete(key);
+        return { reportCount, shareCount };
+      }
+    );
+  } catch (err) {
+    throw unavailable("删除简历关联数据", err);
   }
 }

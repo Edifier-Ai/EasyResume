@@ -62,7 +62,7 @@ const PROMISES = [
 function modeLabel(r: AiRequestRecord): string {
   if (r.mode === "byok") return `BYOK（${r.provider}）`;
   if (r.mode === "demo") return "演示模式（未发送）";
-  return "经无状态代理";
+  return "旧版代理记录（入口已关闭）";
 }
 
 /** 下载一条调用记录为 JSON 文件（本地自证导出） */

@@ -10,15 +10,16 @@
  * 审计数据本身也只存本地（localStorage / IndexedDB），绝不上传。
  */
 
-import { clear as idbClear, createStore, keys as idbKeys } from "idb-keyval";
+import { clearLocalDatabase, listLocalDatabaseKeys } from "./db";
 
 export interface AiRequestRecord {
   at: string;
+  /** `proxy` is retained only so old local audit records remain readable. */
   mode: "proxy" | "byok" | "demo";
   provider?: string;
   agentCount: number;
   /**
-   * 目标端点（S5）：proxy → /api/screening；BYOK 预设 → /api/llm 无状态转发；
+   * 目标端点（S5）：legacy proxy → 已关闭的 /api/screening；BYOK 预设 → /api/llm 无状态转发；
    * 自定义 OpenAI 兼容接口 → 浏览器直连；
    * demo → ""（未向任何服务发送）。recordLastAiRequest 未显式提供时按
    * mode/provider 推导，调用方（screening.ts）无需改动。
@@ -45,7 +46,7 @@ function endpointFor(
   provider?: string
 ): string {
   if (mode === "demo") return "";
-  if (mode === "proxy") return "/api/screening";
+  if (mode === "proxy") return "旧版 /api/screening（已关闭）";
   return provider === "openai-compatible"
     ? "自定义 OpenAI 兼容接口（浏览器直连）"
     : `/api/llm → ${provider ?? "模型商"}（无状态转发）`;
@@ -160,23 +161,14 @@ export interface LocalInventory {
 }
 
 /**
- * 与 lib/db.ts 同一个 IndexedDB 库（easy-resume/kv）。
- * 此处只做只读枚举与整库清除，不改动 db.ts 的任何行为。
- */
-function auditStore() {
-  return createStore("easy-resume", "kv");
-}
-
-/**
  * 一键列出本机存储清单。
- * IndexedDB 不可用（隐私模式等）时抛错，由调用方展示错误态——
- * 「列不出清单」本身就是用户需要知道的信号，不静默降级。
+ * 不支持 IndexedDB 的浏览器会列出当前标签页的内存临时数据。
  */
 export async function getLocalInventory(): Promise<LocalInventory> {
   if (typeof window === "undefined") {
     throw new Error("仅浏览器环境可查看本机存储清单");
   }
-  const all = await idbKeys<string>(auditStore());
+  const all = await listLocalDatabaseKeys();
   const count = (prefix: string) =>
     all.filter((k) => typeof k === "string" && k.startsWith(prefix)).length;
   const lsKeys: string[] = [];
@@ -196,15 +188,23 @@ export async function getLocalInventory(): Promise<LocalInventory> {
 /**
  * 一键清除全部本地数据：IndexedDB 整库 + 全部 easy-resume* localStorage 键
  * （含设置与 BYOK Key）。对隐私产品是极强信任动作——清完即无可出示。
- * IndexedDB 不可用时抛错，由调用方提示。
+ * IndexedDB 不可用时清除当前标签页内存 store。
  */
 export async function wipeAllLocalData(): Promise<void> {
   if (typeof window === "undefined") return;
-  await idbClear(auditStore());
+  let databaseError: unknown;
+  try {
+    await clearLocalDatabase();
+  } catch (error) {
+    databaseError = error;
+  }
   const doomed: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
     if (k && k.startsWith(LS_PREFIX)) doomed.push(k);
   }
   for (const k of doomed) localStorage.removeItem(k);
+  // Clear every reachable localStorage secret even when IndexedDB is blocked,
+  // then surface the partial failure so the UI cannot claim a complete wipe.
+  if (databaseError) throw databaseError;
 }

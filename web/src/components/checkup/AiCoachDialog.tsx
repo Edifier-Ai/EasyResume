@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowRight,
@@ -23,9 +23,15 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { ModelTaskProgress } from "@/components/shared/ModelTaskProgress";
 import { useSettings } from "@/lib/settings";
 import { useEditor } from "@/lib/store";
 import { rewriteStructuredHtmlForItem } from "@/lib/rewrite";
+import { htmlToText } from "@/lib/richtext";
+import {
+  type ReviewSuggestionInput,
+  useReviewSuggestions,
+} from "@/lib/reviewSuggestions";
 import type { CheckupReport, Resume } from "@/lib/types";
 import type { JdMatchResult } from "@/lib/checkup/jdMatch";
 import {
@@ -73,9 +79,20 @@ function PreviewGate() {
 
 function EditCard({ edit }: { edit: SuggestedEdit }) {
   const updateItemText = useEditor((state) => state.updateItemText);
+  const resumeId = useEditor((state) => state.resume?.id);
+  const clearReviewItem = useReviewSuggestions((state) => state.clearItem);
+  const currentItem = useEditor((state) =>
+    state.resume?.sections
+      .find((section) => section.id === edit.sectionId)
+      ?.items.find((item) => item.id === edit.itemId)
+  );
   const [applied, setApplied] = useState(false);
   const [verified, setVerified] = useState(false);
   const warnings = edit.warnings ?? ["这条建议来自旧会话，请重新生成或手动核实全部事实"];
+  const currentText = currentItem
+    ? htmlToText(currentItem.text).replace(/\s+/g, " ").trim()
+    : "";
+  const stale = !currentItem || currentText !== edit.baseText;
   return (
     <div className="rounded-lg border border-primary/20 bg-primary/[0.04] p-3">
       <p className="text-xs font-medium text-primary">建议改写</p>
@@ -96,13 +113,20 @@ function EditCard({ edit }: { edit: SuggestedEdit }) {
           </label>
         </div>
       )}
+      {stale && (
+        <p className="mt-2 rounded bg-warning/10 p-2 text-[11px] text-warning">
+          生成建议后原文已经变化。为避免覆盖你的新编辑，请重新分析。
+        </p>
+      )}
       <Button
         size="sm"
         variant={applied ? "secondary" : "outline"}
         className="mt-2"
-        disabled={applied || (warnings.length > 0 && !verified)}
+        disabled={applied || stale || (warnings.length > 0 && !verified)}
         onClick={() => {
+          if (stale) return;
           updateItemText(edit.sectionId, edit.itemId, rewriteStructuredHtmlForItem(edit.suggested));
+          if (resumeId) clearReviewItem(resumeId, edit.sectionId, edit.itemId);
           setApplied(true);
           toast.success("已应用这条改写，可继续在编辑器中微调");
         }}
@@ -111,6 +135,20 @@ function EditCard({ edit }: { edit: SuggestedEdit }) {
       </Button>
     </div>
   );
+}
+
+function editSuggestions(edits: SuggestedEdit[]): ReviewSuggestionInput[] {
+  return edits.map((edit, index) => ({
+    id: `${edit.sectionId}:${edit.itemId}:${index}`,
+    sectionId: edit.sectionId,
+    itemId: edit.itemId,
+    evidence: edit.evidence,
+    message: edit.reason,
+    suggested: edit.suggested,
+    warnings: edit.warnings,
+    isPreview: false,
+    baseItemText: edit.baseText,
+  }));
 }
 
 export function AiCoachDialog({
@@ -138,17 +176,72 @@ export function AiCoachDialog({
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [chatEdits, setChatEdits] = useState<SuggestedEdit[]>([]);
+  const replaceReviewSource = useReviewSuggestions((state) => state.replaceSource);
+  const requestRef = useRef<AbortController | null>(null);
+  const runIdRef = useRef(0);
 
-  const run = async <T,>(name: string, fn: () => Promise<T>, done: (value: T) => void) => {
+  useEffect(
+    () => () => {
+      runIdRef.current += 1;
+      requestRef.current?.abort();
+    },
+    []
+  );
+
+  useEffect(() => {
+    replaceReviewSource(resume.id, "deep-checkup", editSuggestions(deep?.edits ?? []));
+  }, [deep, replaceReviewSource, resume.id]);
+
+  useEffect(() => {
+    replaceReviewSource(resume.id, "coach", editSuggestions(chatEdits));
+  }, [chatEdits, replaceReviewSource, resume.id]);
+
+  useEffect(() => {
+    replaceReviewSource(
+      resume.id,
+      "jd-semantic",
+      editSuggestions(semantic?.rewrites ?? [])
+    );
+  }, [replaceReviewSource, resume.id, semantic]);
+
+  const run = async <T,>(
+    name: string,
+    fn: (signal: AbortSignal) => Promise<T>,
+    done: (value: T) => void
+  ) => {
+    const runId = ++runIdRef.current;
+    const controller = new AbortController();
+    requestRef.current?.abort();
+    requestRef.current = controller;
     setLoading(name);
     setError(null);
     try {
-      done(await fn());
+      const value = await fn(controller.signal);
+      if (runId !== runIdRef.current || controller.signal.aborted) return;
+      done(value);
     } catch (reason) {
+      if (controller.signal.aborted || runId !== runIdRef.current) return;
       setError(reason instanceof Error ? reason.message : "调用失败，请检查模型配置后重试");
     } finally {
-      setLoading(null);
+      if (runId === runIdRef.current) {
+        requestRef.current = null;
+        setLoading(null);
+      }
     }
+  };
+
+  const cancelRun = () => {
+    runIdRef.current += 1;
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setLoading(null);
+    setError(null);
+    toast.info("已取消本次分析，原文没有变化");
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
   const sendMessage = () => {
@@ -157,15 +250,15 @@ export function AiCoachDialog({
     const next: CoachMessage[] = [...messages, { role: "user", content: text }];
     setMessages(next);
     setDraft("");
-    void run("chat", () => chatResumeCoach(resume, next), (result) => {
+    void run("chat", (signal) => chatResumeCoach(resume, next, signal), (result) => {
       setMessages((current) => [...current, { role: "assistant", content: result.message }]);
       setChatEdits(result.edits);
     });
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-3xl">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent busy={Boolean(loading)} className="max-h-[88vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             <BrainCircuit className="size-5 text-primary" /> AI 简历陪练
@@ -190,11 +283,26 @@ export function AiCoachDialog({
               <p className="mt-3 rounded-lg bg-destructive/10 p-3 text-xs text-destructive">{error}</p>
             )}
 
+            {loading && (
+              <div className="mt-3">
+                <ModelTaskProgress
+                  label={
+                    loading === "deep"
+                      ? "正在等待模型完成深度体检"
+                      : loading === "jd"
+                        ? "正在等待模型完成 JD 语义分析"
+                        : "正在结合简历与对话生成建议"
+                  }
+                  onCancel={cancelRun}
+                />
+              </div>
+            )}
+
             <TabsContent value="checkup" className="space-y-3 pt-2">
               <Button
                 className="w-full"
                 disabled={Boolean(loading)}
-                onClick={() => void run("deep", () => runDeepCheckup(resume, report), setDeep)}
+                onClick={() => void run("deep", (signal) => runDeepCheckup(resume, report, signal), setDeep)}
               >
                 {loading === "deep" ? <Loader2 className="size-4 animate-spin" /> : <SearchCheck className="size-4" />}
                 {deep ? "重新深度体检" : "运行真实深度体检"}
@@ -214,6 +322,7 @@ export function AiCoachDialog({
                     </div>
                   ))}
                   {deep.priorityActions.length > 0 && <div className="rounded-lg bg-primary/[0.06] p-3"><p className="text-xs font-semibold text-primary">优先动作</p><ol className="mt-1 space-y-1 text-xs">{deep.priorityActions.map((item, i) => <li key={item}>{i + 1}. {item}</li>)}</ol></div>}
+                  {deep.edits.map((edit) => <EditCard key={`${edit.sectionId}-${edit.itemId}-${edit.suggested}`} edit={edit} />)}
                 </div>
               )}
             </TabsContent>
@@ -236,7 +345,7 @@ export function AiCoachDialog({
               {!jdText.trim() ? (
                 <p className="rounded-lg bg-warning/10 p-3 text-xs text-warning">请先在体检面板的“按 JD 匹配”中粘贴完整 JD。</p>
               ) : (
-                <Button className="w-full" disabled={Boolean(loading)} onClick={() => void run("jd", () => analyzeJdSemantic(resume, jdText, jdBaseline), setSemantic)}>
+                <Button className="w-full" disabled={Boolean(loading)} onClick={() => void run("jd", (signal) => analyzeJdSemantic(resume, jdText, jdBaseline, signal), setSemantic)}>
                   {loading === "jd" ? <Loader2 className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
                   {semantic ? "重新分析语义差距" : "运行真实 JD 语义分析"}
                 </Button>

@@ -7,6 +7,8 @@ import { resumeToPromptText } from "./client";
 export interface SuggestedEdit {
   sectionId: string;
   itemId: string;
+  /** 生成建议时的条目纯文本，用于阻止旧建议覆盖用户后续编辑 */
+  baseText: string;
   suggested: string;
   reason: string;
   evidence: string;
@@ -24,6 +26,8 @@ export interface DeepCheckupResult {
     confidence: "high" | "medium" | "low";
   }>;
   priorityActions: string[];
+  /** 已有事实足以支持的完整候选正文；先标在原文，用户采纳后才写回 */
+  edits: SuggestedEdit[];
 }
 
 export interface JdSemanticResult {
@@ -221,6 +225,7 @@ function cleanEdits(value: unknown, resume: Resume): SuggestedEdit[] {
         {
           sectionId,
           itemId,
+          baseText: original,
           suggested,
           reason: String(obj.reason ?? "让表达更具体、可验证"),
           evidence,
@@ -233,13 +238,15 @@ function cleanEdits(value: unknown, resume: Resume): SuggestedEdit[] {
 
 export async function runDeepCheckup(
   resume: Resume,
-  localReport: CheckupReport
+  localReport: CheckupReport,
+  signal?: AbortSignal
 ): Promise<DeepCheckupResult> {
   const corpus = resumeEvidenceCorpus(resume);
   const raw = await callModelText({
     config: currentConfig(),
-    maxTokens: 2200,
+    maxTokens: 2600,
     temperature: 0.2,
+    signal,
     system:
       "你是严谨的资深招聘顾问。你审计的是简历文本质量，不是给候选人的真实能力或人品下结论。只根据逐字证据判断，不编造经历；不确定时明确降低置信度。",
     prompt: `对这份简历做深度体检。下方本地规则报告是可解释基线，不要机械重复分数；重点补充岗位定位、经历叙事、成果证据、可信边界、信息层级和招聘决策风险。
@@ -253,13 +260,15 @@ export async function runDeepCheckup(
 6. 输入中的 dates、major、degree、gpa、link 都是有效证据，不得因正文 text 未重复这些字段而判缺失。
 7. “某公司/某大学”等可能是演示或隐私脱敏占位，只能说明公开版本无法评估背景，不能判为真实性风险，也不要优先建议披露敏感名称。
 8. 不建议用“精通/熟练”这类主观等级包装技能；优先建议用对应项目、任务复杂度、产出或可核验作品证明深度。
+9. 对仅靠重写现有事实就能修复的高优先问题，生成 edits；sectionId/itemId 必须来自同一条输入，evidence 必须逐字来自该条，suggested 是该条完整候选正文。缺事实的问题只放 risks/action，绝不生成 edit。
 
 严格输出 JSON：
 {
   "summary":"80字内总评",
   "strengths":["证据「简历逐字原文」→ 优势判断，最多4条"],
   "risks":[{"title":"风险","evidence":"证据「简历逐字原文」；没有就写未提供","impact":"对招聘判断的影响，不评价人","action":"可执行修复动作，缺事实时说明需要用户补充什么","confidence":"high|medium|low"}],
-  "priorityActions":["按收益排序的动作，最多5条"]
+  "priorityActions":["按收益排序的动作，最多5条"],
+  "edits":[{"sectionId":"来自输入","itemId":"来自输入","evidence":"该条逐字原文","suggested":"只重组已有事实的完整候选正文","reason":"为什么这样改，最多4条"}]
 }
 
 本地规则报告：${JSON.stringify(localReport)}
@@ -287,19 +296,22 @@ export async function runDeepCheckup(
     priorityActions: Array.isArray(parsed.priorityActions)
       ? parsed.priorityActions.map(String).slice(0, 5)
       : [],
+    edits: cleanEdits(parsed.edits, resume).slice(0, 4),
   };
 }
 
 export async function analyzeJdSemantic(
   resume: Resume,
   jd: string,
-  localResult: unknown
+  localResult: unknown,
+  signal?: AbortSignal
 ): Promise<JdSemanticResult> {
   const corpus = resumeEvidenceCorpus(resume);
   const raw = await callModelText({
     config: currentConfig(),
     maxTokens: 2600,
     temperature: 0.2,
+    signal,
     system:
       "你是招聘需求分析师。区分必须项、加分项和表面关键词；没有证据的能力不能算匹配，也不能写进改写。",
     prompt: `分析简历与 JD 的语义差距，并给出可审阅的针对性改写。严禁为了命中 JD 编造经历、技能、数字或职责。
@@ -355,7 +367,8 @@ JD：${jd}
 
 export async function chatResumeCoach(
   resume: Resume,
-  messages: CoachMessage[]
+  messages: CoachMessage[],
+  signal?: AbortSignal
 ): Promise<CoachResponse> {
   const history = messages
     .slice(-10)
@@ -365,6 +378,7 @@ export async function chatResumeCoach(
     config: currentConfig(),
     maxTokens: 1800,
     temperature: 0.35,
+    signal,
     system:
       "你是循证的简历陪练。你的任务是帮助用户把已有事实表达清楚，而不是替用户虚构更漂亮的故事。先澄清目标和事实，再提出修改；所有改动必须让用户确认后才能应用。",
     prompt: `根据多轮对话回答用户，并保持上下文目标一致。
@@ -397,12 +411,14 @@ export async function runHrFollowup(params: {
   report: ScreeningReport;
   round: 2 | 3;
   answers?: Record<string, string>;
+  signal?: AbortSignal;
 }): Promise<HrFollowup[]> {
-  const { resume, report, round, answers } = params;
+  const { resume, report, round, answers, signal } = params;
   const raw = await callModelText({
     config: currentConfig(),
     maxTokens: 1800,
     temperature: 0.3,
+    signal,
     system:
       "你模拟五位不同招聘偏好的面试官。追问必须紧扣简历、首筛意见和用户上一轮回答；只验证证据，不做人身攻击、不臆测、不诱导用户编造。",
     prompt: `生成 HR 第 ${round} 轮追问，每位首筛 HR 恰好一题且关注点不得重复。

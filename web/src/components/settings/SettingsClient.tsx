@@ -52,18 +52,19 @@ import {
   PROVIDER_PRESETS,
 } from "@/lib/llm/provider";
 import {
-  getLocalShares,
   getReport,
   getResume,
   isDbUnavailable,
   listReportIds,
   listResumeIds,
-  saveLocalShare,
-  saveReport,
-  saveResume,
+  restoreLocalBackup,
 } from "@/lib/db";
-import { migrateResume } from "@/lib/schema";
-import type { LocalShareRecord, Resume, ScreeningReport } from "@/lib/types";
+import {
+  buildBackupPayload,
+  parseBackup,
+  type ParsedBackup,
+} from "@/lib/backup";
+import type { Resume, ScreeningReport } from "@/lib/types";
 
 // ---------------------------------------------------------------------------
 // S6：BYOK Key 格式校验（按 provider 前缀，行内提示）
@@ -86,39 +87,6 @@ type TestState =
   | { status: "running" }
   | { status: "ok"; detail: string }
   | { status: "fail"; detail: string };
-
-// ---------------------------------------------------------------------------
-// F7-1：备份解析（「导出全部 / 导入还原」，恢复备份语义，独立于编辑器导入）
-// ---------------------------------------------------------------------------
-
-interface ParsedBackup {
-  resumes: Resume[];
-  reports: ScreeningReport[];
-  shares: LocalShareRecord[];
-}
-
-function parseBackup(raw: unknown): ParsedBackup | null {
-  if (!raw || typeof raw !== "object") return null;
-  const obj = raw as Record<string, unknown>;
-  const isObj = (v: unknown) => Boolean(v) && typeof v === "object";
-
-  // 全量备份格式（本页「导出全部」产物）
-  if (Array.isArray(obj.resumes)) {
-    return {
-      resumes: obj.resumes.filter(isObj) as Resume[],
-      reports: (Array.isArray(obj.reports) ? obj.reports.filter(isObj) : []) as ScreeningReport[],
-      shares: (Array.isArray(obj.shares) ? obj.shares.filter(isObj) : []) as LocalShareRecord[],
-    };
-  }
-
-  // 兼容编辑器单份导出：{ $schema, resume } 包裹或裸简历对象
-  const inner = obj.resume && typeof obj.resume === "object" ? obj.resume : obj;
-  const c = inner as Record<string, unknown>;
-  if ("basics" in c && Array.isArray(c.sections)) {
-    return { resumes: [inner as Resume], reports: [], shares: [] };
-  }
-  return null;
-}
 
 export function SettingsClient() {
   const byokEnabled = useSettings((s) => s.byokEnabled);
@@ -146,7 +114,7 @@ export function SettingsClient() {
   const [importing, setImporting] = useState(false);
   const [pendingImport, setPendingImport] = useState<ParsedBackup | null>(null);
 
-  // --- Q6：配额三态 ---
+  // --- AI 运行状态 ---
   const hasKey = apiKey.trim().length > 0;
   const byokValid = byokEnabled && hasKey;
 
@@ -218,7 +186,7 @@ export function SettingsClient() {
     }
   }
 
-  // --- F7-1：导出全部 JSON 备份 ---
+  // --- F7-1：导出简历与报告 JSON 备份 ---
   async function handleExportAll() {
     setExporting(true);
     try {
@@ -232,16 +200,7 @@ export function SettingsClient() {
       ]);
       const resumes = resumesRaw.filter((r): r is Resume => Boolean(r));
       const reports = reportsRaw.filter((r): r is ScreeningReport => Boolean(r));
-      const shares = await getLocalShares().catch(() => []);
-      const payload = {
-        $schema: "https://resume.esaylab.com/schema/backup-v1.json",
-        app: "easy-resume",
-        version: 1,
-        exportedAt: new Date().toISOString(),
-        resumes,
-        reports,
-        shares,
-      };
+      const payload = buildBackupPayload({ resumes, reports, shares: [] });
       const blob = new Blob([JSON.stringify(payload, null, 2)], {
         type: "application/json",
       });
@@ -253,7 +212,9 @@ export function SettingsClient() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      toast.success(`备份已导出：${resumes.length} 份简历、${reports.length} 份首筛报告，存好别丢`);
+      toast.success(`备份已导出：${resumes.length} 份简历、${reports.length} 份首筛报告`, {
+        description: "不含设置、体检快照、分享撤回凭证、API Key 与 GitHub Token。",
+      });
     } catch (err) {
       toast.error(
         isDbUnavailable(err) ? "本地存储暂不可用，无法导出备份" : "导出备份失败，请重试"
@@ -283,48 +244,11 @@ export function SettingsClient() {
 
   async function applyImport(b: ParsedBackup) {
     setImporting(true);
-    let okResumes = 0;
-    let okReports = 0;
-    let okShares = 0;
-    let skipped = 0;
     try {
-      for (const r of b.resumes) {
-        try {
-          await saveResume(migrateResume(r)); // migrateResume 兜底损坏数据、保留原 id
-          okResumes++;
-        } catch {
-          skipped++;
-        }
-      }
-      for (const p of b.reports) {
-        const valid =
-          typeof p.id === "string" &&
-          p.id !== "" &&
-          typeof p.resumeId === "string" &&
-          Array.isArray(p.results);
-        if (!valid) {
-          skipped++;
-          continue;
-        }
-        try {
-          await saveReport(p);
-          okReports++;
-        } catch {
-          skipped++;
-        }
-      }
-      for (const s of b.shares) {
-        try {
-          await saveLocalShare(s);
-          okShares++;
-        } catch {
-          skipped++;
-        }
-      }
-      const parts = [`${okResumes} 份简历`, `${okReports} 份首筛报告`];
-      if (b.shares.length > 0) parts.push(`${okShares} 条分享记录`);
+      const restored = await restoreLocalBackup(b);
+      const parts = [`${restored.resumes} 份简历`, `${restored.reports} 份首筛报告`];
       toast.success(
-        `还原完成：${parts.join("、")}${skipped > 0 ? `（${skipped} 条损坏数据已跳过）` : ""}`
+        `还原完成：${parts.join("、")}${restored.skipped > 0 ? `（${restored.skipped} 条损坏数据已跳过）` : ""}`
       );
     } catch (err) {
       toast.error(isDbUnavailable(err) ? "本地存储暂不可用，无法还原" : "还原失败，请重试");
@@ -343,7 +267,7 @@ export function SettingsClient() {
               <ArrowLeft className="size-4" />
             </Link>
           </Button>
-          <span className="font-semibold">设置</span>
+          <h1 className="font-semibold">设置</h1>
           <div className="ml-auto">
             <ThemeToggle />
           </div>
@@ -363,14 +287,18 @@ export function SettingsClient() {
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between">
-              <Label>启用 BYOK</Label>
-              <Switch checked={byokEnabled} onCheckedChange={handleByokToggle} />
+              <Label htmlFor="byok-enabled">启用 BYOK</Label>
+              <Switch
+                id="byok-enabled"
+                checked={byokEnabled}
+                onCheckedChange={handleByokToggle}
+              />
             </div>
 
             {byokEnabled && (
               <>
                 <div className="space-y-1.5">
-                  <Label>模型商</Label>
+                  <Label htmlFor="byok-provider">模型商</Label>
                   <Select
                     value={provider}
                     onValueChange={(v) => {
@@ -381,7 +309,7 @@ export function SettingsClient() {
                       if (apiKey.trim()) setFormatHint(keyFormatHint(apiKey, p));
                     }}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="byok-provider" aria-label="模型商">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -549,7 +477,7 @@ export function SettingsClient() {
               value={roastLevel}
               onValueChange={(v) => setRoastLevel(v as "mild" | "sharp")}
             >
-              <SelectTrigger>
+              <SelectTrigger aria-label="点评犀利度">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -595,8 +523,8 @@ export function SettingsClient() {
               <DatabaseBackup className="size-4 text-primary" /> 数据与备份
             </CardTitle>
             <CardDescription>
-              Easy Resume 不把你的数据传上云：简历和报告只存在这个浏览器里。
-              清理浏览器缓存、无痕模式、换浏览器或换设备，都会让它们消失。
+              简历、报告和设置默认只存在这个浏览器里；只有你主动发布的脱敏分享会在服务端保留 30 天。
+              清理浏览器缓存、无痕模式、换浏览器或换设备，都会让本地数据消失。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -611,7 +539,7 @@ export function SettingsClient() {
                 ) : (
                   <Download className="size-4" />
                 )}
-                导出全部 JSON 备份
+                导出简历与报告备份
               </Button>
               <Button
                 variant="outline"
@@ -631,8 +559,9 @@ export function SettingsClient() {
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              换设备了？在旧设备上「导出全部」，再到本页「导入还原」。
+              换设备了？在旧设备上导出，再到本页「导入还原」。
               还原按备份语义工作：同 id 的简历与报告会被备份内容覆盖，其余新增。
+              备份不含设置、体检快照、分享撤回凭证、API Key 与 GitHub Token；这些内容不会在新设备恢复。
             </p>
           </CardContent>
         </Card>
@@ -640,7 +569,7 @@ export function SettingsClient() {
         <div className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           <span>
-            所有简历数据只存在你的浏览器本地。查看我们的数据流向承诺，请见{" "}
+            简历正文默认只存在浏览器本地；主动发布的脱敏分享是唯一服务端持久化例外。查看完整数据流向，请见{" "}
             <Link href="/privacy" className="text-primary underline">
               隐私说明
             </Link>
@@ -688,21 +617,23 @@ export function SettingsClient() {
       </Dialog>
 
       {/* F7-1：导入还原确认（解析完成后二次确认） */}
-      <Dialog open={pendingImport !== null} onOpenChange={(o) => !o && setPendingImport(null)}>
-        <DialogContent className="sm:max-w-md">
+      <Dialog
+        open={pendingImport !== null}
+        onOpenChange={(next) => {
+          if (!next && importing) return;
+          if (!next) setPendingImport(null);
+        }}
+      >
+        <DialogContent busy={importing} className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>确认还原这份备份？</DialogTitle>
             <DialogDescription>
               {pendingImport &&
-                `备份里有 ${pendingImport.resumes.length} 份简历、${pendingImport.reports.length} 份首筛报告${
-                  pendingImport.shares.length > 0
-                    ? `、${pendingImport.shares.length} 条分享记录`
-                    : ""
-                }。与本机 id 相同的简历和报告会被备份内容覆盖（还原语义），其余新增。`}
+                `备份里有 ${pendingImport.resumes.length} 份简历、${pendingImport.reports.length} 份首筛报告。与本机 id 相同的简历和报告会被备份内容覆盖（还原语义），其余新增。`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setPendingImport(null)}>
+            <Button variant="ghost" disabled={importing} onClick={() => setPendingImport(null)}>
               取消
             </Button>
             <Button

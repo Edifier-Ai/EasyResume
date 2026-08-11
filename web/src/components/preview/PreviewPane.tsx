@@ -151,6 +151,9 @@ export function PreviewPane({ resume }: { resume: Resume }) {
   // 开启自动一页纸：缩放触底（k≤0.6）仍超页
   const clamped =
     autoOnePage && measure != null && measure.k <= 0.6 + 1e-6 && measure.h * measure.k > A4_HEIGHT + 1;
+  // 原始内容超过一页时，即使最终能缩进单页，也给出缩放比例与直接关闭入口。
+  // 这样内容很长、字号被压得过小时，不必再去设计面板里寻找开关。
+  const compressed = autoOnePage && measure != null && pages > 1;
   // 关闭一页纸时把画布扩展到完整页数；开启时仍保持单页缩放语义。
   const visiblePages = multiPage ? pages : 1;
   const previewHeight = visiblePages * A4_HEIGHT;
@@ -191,7 +194,7 @@ export function PreviewPane({ resume }: { resume: Resume }) {
   return (
     <div ref={containerRef} className="w-full">
       {/* 多页提示放在纸张外，不再覆盖第一页底部正文。 */}
-      {(multiPage || clamped) && (
+      {(multiPage || compressed) && (
         <div className="mx-auto mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/95 px-3 py-2 text-xs shadow-sm">
           {multiPage ? (
             <>
@@ -206,7 +209,21 @@ export function PreviewPane({ resume }: { resume: Resume }) {
               </Button>
             </>
           ) : (
-            <span>缩放已达上限，仍有内容超出——可精简内容或调小字号 / 间距</span>
+            <>
+              <span>
+                {clamped
+                  ? `已缩放至 ${Math.round((measure?.k ?? 1) * 100)}%，仍有内容超出；原始内容约 ${pages} 页`
+                  : `自动一页纸已缩放至 ${Math.round((measure?.k ?? 1) * 100)}%，原始内容约 ${pages} 页`}
+              </span>
+              <Button
+                size="sm"
+                variant={clamped ? "default" : "outline"}
+                className="h-6 shrink-0 px-2 text-xs"
+                onClick={() => setLayout({ autoOnePage: false })}
+              >
+                关闭一页纸，按 {pages} 页展示
+              </Button>
+            </>
           )}
         </div>
       )}

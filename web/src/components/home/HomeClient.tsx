@@ -1,6 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ChangeEvent,
+  type MouseEvent,
+} from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { motion } from "motion/react";
@@ -47,11 +56,14 @@ import {
   listResumeSummaries,
   getResume,
   saveResume,
-  deleteResume,
-  deleteCheckupSnapshot,
+  deleteResumeLocalBundle,
+  getLocalShares,
+  getStorageMode,
+  subscribeStorageMode,
   getCheckupSnapshot,
   listReportsForResume,
   isDbUnavailable,
+  restoreLocalBackup,
 } from "@/lib/db";
 import {
   createResume,
@@ -60,7 +72,9 @@ import {
   migrateResume,
   hashResumeContent,
 } from "@/lib/schema";
-import { exportResumeJSON, importResumeJSON } from "@/lib/export";
+import { exportResumeJSON } from "@/lib/export";
+import { isFullBackupEnvelope, parseBackup } from "@/lib/backup";
+import { revokeShare } from "@/lib/share";
 import { ImportResumeDialog } from "@/components/editor/ImportResumeDialog";
 import type {
   CheckupSnapshot,
@@ -192,6 +206,12 @@ export function HomeClient() {
   const [deleting, setDeleting] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const importRef = useRef<HTMLInputElement>(null);
+  const createOpenerRef = useRef<HTMLButtonElement | null>(null);
+  const storageMode = useSyncExternalStore(
+    subscribeStorageMode,
+    getStorageMode,
+    () => "persistent"
+  );
   // F5：新建弹窗里 4 张真实缩略的内容样本（TemplateThumb 会覆盖 templateId，
   // 样本只出内容不出版式）；纯展示，不落库
   const sampleResume = useMemo(() => createSampleResume(), []);
@@ -200,6 +220,10 @@ export function HomeClient() {
    *  实际拉取写在 useEffect 的 .then/.catch 回调里（订阅式），
    *  避免 react-hooks/set-state-in-effect 误伤。 */
   const bumpReload = useCallback(() => setAttempt((n) => n + 1), []);
+  const openCreateDialog = (event: MouseEvent<HTMLButtonElement>) => {
+    createOpenerRef.current = event.currentTarget;
+    setCreateOpen(true);
+  };
 
   // F8-7：列表加载失败不再静默——错误态 + 重试按钮
   useEffect(() => {
@@ -303,7 +327,25 @@ export function HomeClient() {
     e.target.value = ""; // 允许再次选择同一文件
     if (!file) return;
     try {
-      const candidate = await importResumeJSON(file);
+      const raw: unknown = JSON.parse(await file.text());
+      const backup = parseBackup(raw);
+      if (!backup || backup.resumes.length + backup.reports.length === 0) {
+        throw new Error("无法识别的 Easy Resume JSON");
+      }
+
+      if (isFullBackupEnvelope(raw)) {
+        const restored = await restoreLocalBackup(backup);
+        toast.success(
+          `已还原 ${restored.resumes} 份简历、${restored.reports} 份首筛报告`,
+          restored.skipped > 0
+            ? { description: `${restored.skipped} 条无效或不可迁移的数据已跳过` }
+            : undefined
+        );
+        bumpReload();
+        return;
+      }
+
+      const candidate = backup.resumes[0];
       const migrated = migrateResume(candidate); // 缺损/旧版数据兜底
       const fresh: Resume = { ...migrated, id: createId() }; // 新 id，绝不覆盖现有简历
       await saveResume(fresh);
@@ -341,14 +383,39 @@ export function HomeClient() {
       setSummaries((prev) => prev.filter((x) => x.id !== target.id)); // 立即从列表移除
       const timer = setTimeout(() => {
         pendingDeletes.delete(target.id);
-        // 窗口结束才真正删除
-        deleteResume(target.id).catch((err) => {
-          console.warn("[dashboard] 物理删除失败", err);
-          toast.error("删除没有完成", { description: "本地存储写入失败，回到列表再删一次" });
-          bumpReload();
-        });
-        // F6 闭环（集成阶段）：清理孤儿体检快照——派生数据，尽力即可，不影响删除结果
-        deleteCheckupSnapshot(target.id).catch(() => {});
+        // 窗口结束才真正删除；本地原子清理提交后，再有界尽力撤回公开分享。
+        void (async () => {
+          try {
+            let ownedShares: Awaited<ReturnType<typeof getLocalShares>> = [];
+            try {
+              ownedShares = (await getLocalShares()).filter(
+                (share) => share.resumeId === target.id
+              );
+            } catch (err) {
+              console.warn("[dashboard] 删除前读取分享记录失败，将继续删除本地数据", err);
+            }
+
+            // 本地提交是删除的主成功条件；先级联删除，远端撤回随后有界尽力执行。
+            await deleteResumeLocalBundle(target.id);
+            const revokeResults = await Promise.allSettled(
+              ownedShares.map((share) => revokeShare(share.code))
+            );
+            const revokeFailures = revokeResults.filter(
+              (result) => result.status === "rejected"
+            ).length;
+            if (revokeFailures > 0) {
+              toast.warning("本地数据已删除，但有分享未能撤回", {
+                description: `${revokeFailures} 条旧链接可能仍可访问，最迟会在原到期时间自动失效。`,
+              });
+            }
+          } catch (err) {
+            console.warn("[dashboard] 物理删除失败", err);
+            toast.error("删除没有完成", {
+              description: "本地存储写入失败，回到列表再删一次",
+            });
+            bumpReload();
+          }
+        })();
       }, UNDO_WINDOW_MS);
       pendingDeletes.set(target.id, { resume: snapshot, timer });
       const tid = toast.success(`已删除「${target.name}」`, {
@@ -456,7 +523,7 @@ export function HomeClient() {
           </p>
           {summaries.length > 0 && (
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-              <Button size="lg" onClick={() => setCreateOpen(true)}>
+              <Button size="lg" onClick={openCreateDialog}>
                 <Plus className="size-4" /> 新建简历
               </Button>
               <Button size="lg" variant="outline" onClick={() => setImportOpen(true)}>
@@ -468,9 +535,21 @@ export function HomeClient() {
             </div>
           )}
           <p className="mt-3 text-xs text-muted-foreground">
-            数据全部存在你的浏览器本地，服务端零持久化
+            简历与设置保存在浏览器本地；只有你主动发布的脱敏分享会在服务端保留 30 天
           </p>
         </FadeIn>
+
+        {storageMode === "ephemeral" && (
+          <div
+            className="mb-6 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+            role="status"
+          >
+            <p className="font-medium text-warning-foreground">当前为临时体验模式</p>
+            <p className="mt-1 text-muted-foreground">
+              这个浏览器未提供或阻止了 IndexedDB。你仍可新建和体验，但刷新或关闭页面后数据会丢失；请换用允许站点存储的浏览器完成正式简历。
+            </p>
+          </div>
+        )}
 
         {/* 简历列表（E1.10） */}
         {loading ? (
@@ -490,7 +569,7 @@ export function HomeClient() {
               新建一份，或先用示例看看他们怎么毒舌。
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-              <Button onClick={() => setCreateOpen(true)}>
+              <Button onClick={openCreateDialog}>
                 <Plus className="size-4" /> 新建简历
               </Button>
               <Button variant="outline" onClick={() => setImportOpen(true)}>
@@ -640,7 +719,13 @@ export function HomeClient() {
       {/* F5：新建前模板选择——复用 shared/TemplateGallery（I1 抽出的共享组件），
           真实缩略而非骨架示意；columns=4 为该组件面向新建弹窗的宽场景预设 */}
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent className="sm:max-w-2xl">
+        <DialogContent
+          className="sm:max-w-2xl"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            createOpenerRef.current?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>先挑个模板</DialogTitle>
             <DialogDescription>
@@ -661,8 +746,13 @@ export function HomeClient() {
       <ImportResumeDialog open={importOpen} onOpenChange={setImportOpen} />
 
       {/* F6：删除确认（受控 Dialog；ConfirmDialog 为 trigger-based 不适配菜单项，此处受控自建） */}
-      <Dialog open={Boolean(deleteTarget)} onOpenChange={(v) => !v && setDeleteTarget(null)}>
-        <DialogContent className="sm:max-w-sm">
+      <Dialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(v) => {
+          if (!v && !deleting) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent busy={deleting} className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>删除这份简历？</DialogTitle>
             <DialogDescription>
@@ -676,13 +766,14 @@ export function HomeClient() {
             <Button
               variant="ghost"
               size="sm"
+              disabled={deleting}
               onClick={() => deleteTarget && exportBackup(deleteTarget.id)}
             >
               <Download className="size-4" /> 导出 JSON 备份
             </Button>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteTarget(null)}>
+            <Button variant="outline" disabled={deleting} onClick={() => setDeleteTarget(null)}>
               取消
             </Button>
             <Button variant="destructive" disabled={deleting} onClick={confirmDelete}>
@@ -699,8 +790,9 @@ export function HomeClient() {
             <DialogTitle>重命名简历</DialogTitle>
           </DialogHeader>
           <div className="space-y-2">
-            <Label>姓名 / 标题</Label>
+            <Label htmlFor="resume-rename">姓名 / 标题</Label>
             <Input
+              id="resume-rename"
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && submitRename()}

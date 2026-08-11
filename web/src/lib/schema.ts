@@ -1,4 +1,5 @@
 import { nanoid } from "nanoid";
+import { sanitizeRichTextHtml } from "./sanitizeRichText";
 import type {
   BasicFieldMeta,
   Basics,
@@ -325,7 +326,9 @@ export function migrateResume(resume: Resume): Resume {
             ...createContentItem(),
             ...it,
             id: str(it.id) || createId(),
-            text: str(it.text),
+            // JSON backups and legacy IndexedDB records are untrusted at this
+            // boundary. Persist only the editor's non-executable HTML subset.
+            text: sanitizeRichTextHtml(str(it.text)),
             metrics: Array.isArray(it.metrics) ? it.metrics : [],
             visible: it.visible ?? true,
           })),

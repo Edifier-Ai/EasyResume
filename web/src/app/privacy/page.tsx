@@ -95,10 +95,10 @@ export default function PrivacyPage() {
           </div>
         </section>
 
-        {/* 服务商 */}
+        {/* 服务商与访问统计 */}
         <section className="mt-10">
           <h2 className="flex items-center gap-2 text-xl font-bold">
-            <KeyRound className="size-5 text-primary" /> 涉及的第三方服务商
+            <KeyRound className="size-5 text-primary" /> 涉及的外部服务与访问统计
           </h2>
           <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
             <li>
@@ -110,9 +110,12 @@ export default function PrivacyPage() {
               承载页面与分享快照的读写，不接触你的本地简历数据。
             </li>
             <li>
-              <strong className="text-foreground">百度统计</strong>：
-              用于统计页面访问量、来源及设备等基础访问数据；不会读取或上传你的简历正文、
-              API Key 或浏览器本地简历数据。我们不接入广告脚本。
+              <strong className="text-foreground">公开页面访问计数</strong>：
+              本站不加载第三方统计或广告脚本。仅首页和公开内容页会向本站发送一个不含正文的
+              同源计数请求；编辑器、简历列表、设置和分享链接不会发送。该请求不读取
+              localStorage、IndexedDB、API Key、查询参数或来源页。该同源请求的最小访问日志
+              只记录固定页面分类、请求时间、连接 IP 与 User-Agent，用于安全运维和聚合计数；
+              不记录具体路径、查询串或来源页。
             </li>
           </ul>
         </section>
@@ -133,7 +136,13 @@ export default function PrivacyPage() {
                 <Clock3 className="mt-0.5 size-4 shrink-0" />
                 保存期限：自发布起 30 天，到期自动删除，说删就删。
               </li>
-              <li>你可在「我的分享」中随时提前撤回，立即失效。</li>
+              <li>
+                新版分享可在原发布浏览器的「我的分享」中提前撤回，立即失效。
+              </li>
+              <li>
+                历史 6 位旧链接未生成独立撤回凭证。为了不再把公开读码当作删除凭证，
+                这类旧链接无法提前撤回，只会按原承诺在发布 30 天后自动删除。
+              </li>
               <li>分享页对搜索引擎 noindex，不作为公开页面被收录。</li>
             </ul>
           </div>
@@ -145,7 +154,10 @@ export default function PrivacyPage() {
           <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
             <li>随时导出全部数据（JSON），可重新导入。</li>
             <li>一键清除本浏览器里的全部本地数据（下方工具）。</li>
-            <li>撤回任一分享快照，使其立即失效。</li>
+            <li>
+              用原发布浏览器撤回新版分享快照，使其立即失效；历史 6 位旧链接依上述
+              30 天到期策略处理。
+            </li>
           </ul>
           <p className="mt-3 text-sm text-muted-foreground">
             本政策更新时会同步修改上方「更新于」日期。政策主体为静态声明，

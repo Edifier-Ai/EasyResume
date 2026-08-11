@@ -43,6 +43,7 @@ import {
   deleteLocalShare,
 } from "@/lib/db";
 import { cn } from "@/lib/utils";
+import { isLegacyShareCode } from "@/lib/share-request-security";
 import type { LocalShareRecord, Resume, ShareSnapshot } from "@/lib/types";
 
 /** S4-4：成功 toast 轻度人格调味，集中常量维护避免漂移 */
@@ -159,9 +160,14 @@ export function ShareDialog({
     });
   };
 
-  const visibleCount = report
-    ? report.results.filter((r) => !hiddenAgentIds.has(r.agentId)).length
-    : 0;
+  // Preview the exact minimized DTO used by publishShare, not the private
+  // ScreeningResult (which also contains suggestion/evidence fields).
+  const previewResults = report
+    ? buildShareSnapshot(report, resume, { isDemo }).results
+    : [];
+  const visibleCount = previewResults.filter(
+    (result) => !hiddenAgentIds.has(result.agentId)
+  ).length;
 
   const handlePublish = async () => {
     if (!report || phase === "publishing") return;
@@ -334,10 +340,19 @@ export function ShareDialog({
   };
 
   const inPreview = phase === "preview" || phase === "error";
+  const busy =
+    phase === "publishing" ||
+    generatingImg ||
+    generatingCard ||
+    revokingCode !== null;
+  const handleOpenChange = (next: boolean) => {
+    if (!next && busy) return;
+    onOpenChange(next);
+  };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent busy={busy} className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>分享首筛报告</DialogTitle>
         </DialogHeader>
@@ -370,7 +385,7 @@ export function ShareDialog({
             <p className="text-xs font-medium text-muted-foreground">
               即将公开的内容，不想露的条目点眼睛隐藏：
             </p>
-            {report.results.map((r) => {
+            {previewResults.map((r) => {
               const agent = AGENTS.find((a) => a.id === r.agentId);
               if (!agent) return null;
               const hidden = hiddenAgentIds.has(r.agentId);
@@ -573,6 +588,7 @@ export function ShareDialog({
               {shares.map((rec) => {
                 const left = daysLeft(rec.expiresAt);
                 const expired = left <= 0;
+                const legacy = isLegacyShareCode(rec.code);
                 return (
                   <li
                     key={rec.code}
@@ -595,29 +611,39 @@ export function ShareDialog({
                           <Link2 className="size-3.5" />
                         )}
                       </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className={cn(
-                          "h-7 px-2 text-xs",
-                          confirmCode === rec.code
-                            ? "text-destructive"
-                            : "text-muted-foreground"
-                        )}
-                        disabled={revokingCode !== null}
-                        onClick={() => handleRevoke(rec)}
-                      >
-                        {revokingCode === rec.code ? (
-                          <Loader2 className="size-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="size-3.5" />
-                        )}
-                        {confirmCode === rec.code ? "确认撤回" : "撤回"}
-                      </Button>
+                      {legacy ? (
+                        <span className="shrink-0 text-[11px] text-muted-foreground">
+                          旧版·不可提前撤回
+                        </span>
+                      ) : (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className={cn(
+                            "h-7 px-2 text-xs",
+                            confirmCode === rec.code
+                              ? "text-destructive"
+                              : "text-muted-foreground"
+                          )}
+                          disabled={revokingCode !== null}
+                          onClick={() => handleRevoke(rec)}
+                        >
+                          {revokingCode === rec.code ? (
+                            <Loader2 className="size-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="size-3.5" />
+                          )}
+                          {confirmCode === rec.code ? "确认撤回" : "撤回"}
+                        </Button>
+                      )}
                     </div>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {expired ? (
                         <span>已过期 · 快照已按 30 天承诺清理</span>
+                      ) : legacy ? (
+                        <span>
+                          历史 6 位链接未生成独立撤回凭证，只能等待 30 天到期删除
+                        </span>
                       ) : (
                         <span>
                           {new Date(rec.createdAt).toLocaleDateString("zh-CN")}{" "}

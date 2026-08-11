@@ -786,12 +786,27 @@ export function ResumePDFDocument({
 }
 
 async function countPages(blob: Blob): Promise<number> {
-  const text = await blob.text();
-  const counts = [...text.matchAll(/\/Count\s+(\d+)/g)].map((m) => Number(m[1]));
-  return counts.length ? Math.max(...counts) : 1;
+  const pdfjs = await import("pdfjs-dist");
+  if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+      "pdfjs-dist/build/pdf.worker.min.mjs",
+      import.meta.url
+    ).toString();
+  }
+  const task = pdfjs.getDocument({ data: await blob.arrayBuffer() });
+  try {
+    return (await task.promise).numPages;
+  } finally {
+    await task.destroy();
+  }
 }
 
-export async function exportResumePDF(resume: Resume): Promise<void> {
+export interface PdfExportResult {
+  pageCount: number;
+  fittedToOnePage: boolean;
+}
+
+export async function exportResumePDF(resume: Resume): Promise<PdfExportResult> {
   const b = resume.basics;
   // 确保中文字体已注册（含 WOFF2 可用性探测）后再渲染，避免 tofu 乱码
   await ensurePdfFonts();
@@ -808,13 +823,15 @@ export async function exportResumePDF(resume: Resume): Promise<void> {
     <ResumePDFDocument resume={resume} contributions={contributions} />
   ).toBlob();
 
-  // 自动一页纸：逐档缩放重试，直到单页
+  let pageCount = await countPages(blob);
+  // 自动一页纸：逐档缩放重试，直至单页或达到与 Web 预览一致的 60% 可读性下限。
   if (resume.meta.layout.autoOnePage) {
-    for (const k of [0.9, 0.8, 0.72]) {
-      if ((await countPages(blob)) <= 1) break;
+    for (const k of [0.9, 0.8, 0.72, 0.64, 0.6]) {
+      if (pageCount <= 1) break;
       blob = await pdf(
         <ResumePDFDocument resume={resume} scale={k} contributions={contributions} />
       ).toBlob();
+      pageCount = await countPages(blob);
     }
   }
 
@@ -827,4 +844,8 @@ export async function exportResumePDF(resume: Resume): Promise<void> {
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return {
+    pageCount,
+    fittedToOnePage: !resume.meta.layout.autoOnePage || pageCount <= 1,
+  };
 }

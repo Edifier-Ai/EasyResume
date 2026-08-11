@@ -78,6 +78,7 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
   };
 
   const handleOpen = (next: boolean) => {
+    if (!next && loading) return;
     setOpen(next);
     if (next && !result && !loading) {
       void runRewrite();
@@ -101,7 +102,7 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
   const originalText = item ? htmlToText(item.text) : "";
 
   return (
-    <Popover open={open} onOpenChange={handleOpen}>
+    <Popover open={open} onOpenChange={handleOpen} modal={loading}>
       <PopoverTrigger asChild>
         <button
           type="button"
@@ -124,6 +125,7 @@ export function RewriteButton({ issue, onApplied }: RewriteButtonProps) {
       <PopoverContent
         align="end"
         className="w-80 p-3"
+        busy={loading}
         onClick={(e) => e.stopPropagation()}
       >
         <p className="mb-2 flex items-center gap-1 text-xs font-semibold">

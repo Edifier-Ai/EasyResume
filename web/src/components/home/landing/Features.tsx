@@ -32,15 +32,19 @@ import { HrAvatar } from "@/components/screening/HrAvatar";
 const DEMO_SCORES: Record<CheckupDimensionId, number> = {
   aiTaste: 78,
   quantification: 88,
+  completeness: 80,
+  readability: 85,
   ats: 92,
   timeline: 74,
   length: 81,
 };
-/** 与真实引擎一致：按 config.json 权重加权后四舍五入（78/88/92/74/81 → 83.15 → 83） */
+/** 与真实引擎一致：按 config.json 的 7 个维度权重加权后四舍五入。 */
 const DEMO_TOTAL = 83;
 const DIMENSION_ORDER: CheckupDimensionId[] = [
   "aiTaste",
   "quantification",
+  "completeness",
+  "readability",
   "ats",
   "timeline",
   "length",
@@ -188,18 +192,18 @@ export function Features() {
         <div className="mt-14 space-y-20">
           <FeaturePanel
             label="本地引擎 · AI 驱动"
-            title="实时体检，五维打分"
-            desc="边写边体检，停笔即出分。0–100 总分之外，还有五个维度逐项拆解：哪里 AI 味太重、哪里缺数字、ATS 能不能读懂，全都看得见。"
+            title="实时体检，七维拆解"
+            desc="边写边体检，停笔即出分。0–100 总分之外，用七个可解释维度拆开表达、证据、完整度、阅读效率与投递兼容性。"
             points={[
               {
                 icon: <Gauge className="size-4" />,
-                title: "五个维度，逐项打分",
-                desc: "AI味 / 量化密度 / ATS 兼容 / 时间线 / 篇幅，权重公开透明。",
+                title: "七个维度，逐项打分",
+                desc: "表达可信度 / 成果证据 / 信息完整度 / 阅读效率 / ATS / 时间线 / 篇幅，权重公开透明。",
               },
               {
                 icon: <MapPin className="size-4" />,
-                title: "问题一键定位",
-                desc: "每条建议都关联到具体段落，点一下就跳到要改的地方。",
+                title: "定位、预览、再采纳",
+                desc: "每条建议关联原文；安全格式项可直接修复，内容改写先预览再写回。",
               },
             ]}
             graphic={<CheckupGraphic />}

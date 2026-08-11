@@ -21,8 +21,13 @@ function PopoverContent({
   className,
   align = "center",
   sideOffset = 4,
+  busy = false,
+  onInteractOutside,
+  onEscapeKeyDown,
   ...props
-}: React.ComponentProps<typeof PopoverPrimitive.Content>) {
+}: React.ComponentProps<typeof PopoverPrimitive.Content> & {
+  busy?: boolean
+}) {
   return (
     <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
@@ -34,6 +39,21 @@ function PopoverContent({
           className
         )}
         {...props}
+        aria-busy={busy || undefined}
+        onInteractOutside={(event) => {
+          if (busy) {
+            event.preventDefault()
+            return
+          }
+          onInteractOutside?.(event)
+        }}
+        onEscapeKeyDown={(event) => {
+          if (busy) {
+            event.preventDefault()
+            return
+          }
+          onEscapeKeyDown?.(event)
+        }}
       />
     </PopoverPrimitive.Portal>
   )

@@ -1,11 +1,14 @@
 {
   "$comment": "体检维度权重与首筛软门槛 —— 外置可配置（PRD E2.7），不写死在代码里",
+  "methodologyVersion": "2.0",
   "weights": {
-    "aiTaste": 0.25,
-    "quantification": 0.25,
-    "ats": 0.2,
-    "timeline": 0.15,
-    "length": 0.15
+    "aiTaste": 0.19,
+    "quantification": 0.19,
+    "completeness": 0.13,
+    "readability": 0.12,
+    "ats": 0.15,
+    "timeline": 0.11,
+    "length": 0.11
   },
   "screeningGate": {
     "$comment": "F1-1 首筛软门槛：总分低于 minTotal 或存在 error 级问题时，弹软提示建议先修（不硬拦截）",
@@ -26,5 +29,23 @@
   "aiTaste": {
     "symmetryWindow": 4,
     "symmetryLengthTolerance": 0.1
+  },
+  "completeness": {
+    "basicWeight": 0.3,
+    "coreWeight": 0.25,
+    "itemWeight": 0.45
+  },
+  "readability": {
+    "typographyWeight": 0.25,
+    "paragraphWeight": 0.5,
+    "hierarchyWeight": 0.25,
+    "minFontSize": 12,
+    "minLineHeight": 1.3,
+    "minPageMargin": 16,
+    "warnLineChars": 140,
+    "errorLineChars": 220,
+    "warnItemChars": 420,
+    "errorItemChars": 650,
+    "maxLinesPerItem": 8
   }
 }

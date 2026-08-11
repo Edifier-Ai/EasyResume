@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useEditor, EditorContent, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
@@ -30,6 +30,15 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { registerTiptapEditor } from "./tiptapRegistry";
+import {
+  createReviewDecorations,
+  REVIEW_DECORATION_META,
+} from "./reviewHighlight";
+import {
+  itemReviewSuggestions,
+  type ReviewSuggestion,
+  useReviewSuggestions,
+} from "@/lib/reviewSuggestions";
 import { cn } from "@/lib/utils";
 
 interface RichTextEditorProps {
@@ -37,6 +46,10 @@ interface RichTextEditorProps {
   onChange: (html: string) => void;
   placeholder?: string;
   className?: string;
+  /** 三个定位字段齐全时，原文证据会以非持久化 Decoration 高亮。 */
+  resumeId?: string;
+  sectionId?: string;
+  itemId?: string;
 }
 
 /** 文字/背景色板（对齐 Magic Resume 富文本 15 色） */
@@ -301,12 +314,27 @@ export function RichTextEditor({
   onChange,
   placeholder = "写点什么…",
   className,
+  resumeId,
+  sectionId,
+  itemId,
 }: RichTextEditorProps) {
   // Keep the latest onChange without re-creating the editor.
   const onChangeRef = useRef(onChange);
   useEffect(() => {
     onChangeRef.current = onChange; // refs 只在渲染外写入（react-hooks/refs）
   });
+
+  const allReviewSuggestions = useReviewSuggestions((state) => state.suggestions);
+  const reviewSuggestions = useMemo<ReviewSuggestion[]>(() => {
+    if (!resumeId || !sectionId || !itemId) return [];
+    return itemReviewSuggestions(
+      allReviewSuggestions,
+      resumeId,
+      sectionId,
+      itemId
+    );
+  }, [allReviewSuggestions, itemId, resumeId, sectionId]);
+  const reviewSuggestionsRef = useRef<readonly ReviewSuggestion[]>([]);
 
   const editor = useEditor({
     immediatelyRender: false,
@@ -325,6 +353,8 @@ export function RichTextEditor({
       attributes: {
         class: "tiptap min-h-[3.5rem] px-3 py-2 text-sm focus:outline-none",
       },
+      decorations: (state) =>
+        createReviewDecorations(state.doc, reviewSuggestionsRef.current),
       // 粘贴富文本自动清洗格式：Tiptap StarterKit 默认只保留语义结构
       transformPastedHTML: (fragment) => fragment,
     },
@@ -340,6 +370,18 @@ export function RichTextEditor({
       editor.commands.setContent(content || "", { emitUpdate: false });
     }
   }, [content, editor]);
+
+  // Decoration 不属于文档。建议列表变化时派发空 transaction 只刷新视图，
+  // doc/getHTML/历史均不变，因此不会触发 onChange 或污染导出。
+  useEffect(() => {
+    reviewSuggestionsRef.current = reviewSuggestions;
+    if (!editor || editor.isDestroyed) return;
+    editor.view.dispatch(
+      editor.state.tr
+        .setMeta(REVIEW_DECORATION_META, true)
+        .setMeta("addToHistory", false)
+    );
+  }, [editor, reviewSuggestions]);
 
   // Q3：注册实例，供全局撤销快捷键判断「焦点在此富文本且实例有历史时让行，
   // 实例无历史时回落 store.undo/redo」（见 EditorShell + tiptapRegistry）
