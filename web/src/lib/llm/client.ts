@@ -5,7 +5,8 @@ import { callModelText, ModelError, type ModelConfig } from "./provider";
 
 /**
  * LLM 客户端（Epic 5 隐私架构）。
- * - 默认模式：经 Easy Resume 无状态代理（仅鉴权/转发/限流，不留存正文）
+ * - 默认模式：经 Easy Resume `/api/screening` 无状态转发，不留存正文；
+ *   当前服务端鉴权、IP 限流与日总量熔断尚未实现
  * - BYOK 模式：预设模型经无状态代理，自定义兼容接口浏览器直连
  * 输出强约束为 ScreeningResult JSON（temperature 0.3-0.5 在调用侧控制）。
  */

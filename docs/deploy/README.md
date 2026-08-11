@@ -70,6 +70,19 @@ curl -fsS https://resume.esaylab.com/llms.txt >/dev/null
 
 切换失败时将 `current` 指回上一个 release 并重启即可；不要在原目录上覆盖文件。
 
+## 发布凭证
+
+每次发布必须保留“Git commit → release 目录”的映射，并在切流后记录：
+
+```bash
+git rev-parse HEAD
+readlink -f /opt/easy-resume/current
+sudo systemctl is-active easy-resume nginx
+```
+
+公网 HTTP 200 只能证明用户入口可访问，不能单独证明线上包含某个 commit。当前应用没有公开
+release marker，因此需要以服务器上的 `current` 目标、构建 commit 记录和公网验收共同闭环。
+
 ## 验证
 
 - `curl -I https://resume.esaylab.com/robots.txt` → 200，且 `Host:`/`Sitemap:` 指向正式域名。

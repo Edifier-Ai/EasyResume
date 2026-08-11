@@ -5,9 +5,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * /api/screening —— 首筛无状态代理（开发/单机版实现）。
- * 生产环境对应 Cloudflare Worker（worker/），二者行为一致：
- *   仅鉴权（配额计数）、转发、限流；请求/响应不持久化。
+ * /api/screening —— 首筛无状态代理（本地与 VPS 生产共用的 Next Route Handler）。
+ * 仅转发模型请求；请求/响应不持久化。当前配额计数仍由浏览器侧实现，
+ * 服务端 IP 限流与日总量熔断尚未落地，不能在文档中声称已经具备。
  *
  * 读取服务端环境变量里的模型商密钥；若未配置，返回 503，
  * 前端据此降级为演示模式或引导用户开启 BYOK。

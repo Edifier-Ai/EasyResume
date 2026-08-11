@@ -28,19 +28,16 @@ import {
  */
 
 /**
- * 中文字体性能优化：优先加载 WOFF2 简体中文子集（每字重 ~1.1–1.5MB，
- * 覆盖 ASCII + 全角标点 + 通用规范汉字/GB2312 简历用字，8248 字形），
- * 回退到全量 OTF（8–12MB，含全字符集）。react-pdf 不支持 src 数组回退链，
- * 故按 WOFF2 可用性探测一次性选定源。注册在导出时（动态 import + await）
- * 才触发，不阻塞首屏与编辑器初始加载。
+ * react-pdf/fontkit can decode WOFF2, but pre-subsetted CJK WOFF2 files can be
+ * embedded with an invalid CID-to-glyph mapping. The PDF then keeps a usable
+ * text layer while viewers render every glyph as blank. Always use the full
+ * OTF sources here; the web UI can continue using WOFF2 independently.
  */
 let fontsReadyPromise: Promise<void> | null = null;
 function ensurePdfFonts(): Promise<void> {
   if (!fontsReadyPromise) {
     fontsReadyPromise = (async () => {
-      const useWoff2 = await supportsWoff2Font("/fonts/NotoSansSC-Regular.woff2");
-      const ext = useWoff2 ? "woff2" : "otf";
-      const src = (name: string) => `/fonts/${name}.${ext}`;
+      const src = (name: string) => `/fonts/${name}.otf`;
 
       Font.register({
         family: "NotoSansSC",
@@ -60,24 +57,6 @@ function ensurePdfFonts(): Promise<void> {
     })();
   }
   return fontsReadyPromise;
-}
-
-/**
- * 探测 react-pdf 能否解析 WOFF2 字体（fetch 前 4 字节应为 wOF2 magic）。
- * 失败（旧浏览器/文件缺失/网络异常）则回退 OTF 全量，保证导出可用。
- * 仅 HEAD 探测 4 字节，开销可忽略；真正字体下载在 pdf() 渲染时发生。
- */
-async function supportsWoff2Font(url: string): Promise<boolean> {
-  try {
-    const res = await fetch(url, { headers: { Range: "bytes=0-3" } });
-    if (!res.ok && res.status !== 206) return false;
-    const buf = await res.arrayBuffer();
-    const b = new Uint8Array(buf);
-    // wOF2 = 0x77 0x4F 0x46 0x32
-    return b[0] === 0x77 && b[1] === 0x4f && b[2] === 0x46 && b[3] === 0x32;
-  } catch {
-    return false;
-  }
 }
 
 const FIELD_LABELS: Record<string, string> = {
@@ -107,6 +86,43 @@ interface PSty {
   photoH: number;
   photoRadius: number;
   photoVisible: boolean;
+}
+
+/**
+ * Browsers support #RRGGBBAA. react-pdf preserves that alpha for fills, but its
+ * border renderer sends the 8-digit value to PDFKit as an opaque color and
+ * shifts the channels. Use rgba() for fills and pre-composite borders below.
+ */
+function parseHexColor(color: string): [number, number, number] | null {
+  const hex = color.replace(/^#/, "");
+  const normalized =
+    hex.length === 3
+      ? hex
+          .split("")
+          .map((char) => `${char}${char}`)
+          .join("")
+      : hex;
+  if (!/^[0-9a-f]{6}$/i.test(normalized)) return null;
+  const value = Number.parseInt(normalized, 16);
+  return [(value >> 16) & 0xff, (value >> 8) & 0xff, value & 0xff];
+}
+
+function accentAlpha(color: string, alphaHex: string): string {
+  const rgb = parseHexColor(color);
+  if (!rgb || !/^[0-9a-f]{2}$/i.test(alphaHex)) return color;
+  const alpha = Number.parseInt(alphaHex, 16) / 255;
+  return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha})`;
+}
+
+/** react-pdf borders ignore color alpha, so pre-composite them over their known background. */
+function blendColor(foreground: string, background: string, alpha: number): string {
+  const fg = parseHexColor(foreground);
+  const bg = parseHexColor(background);
+  if (!fg || !bg) return foreground;
+  const channel = (index: number) => Math.round(fg[index] * alpha + bg[index] * (1 - alpha));
+  return `#${[channel(0), channel(1), channel(2)]
+    .map((value) => value.toString(16).padStart(2, "0"))
+    .join("")}`;
 }
 
 function sty(resume: Resume, k = 1): PSty {
@@ -216,9 +232,9 @@ function ContributionGrid({ weeks, s, light }: { weeks: ContributionWeeks; s: PS
                       ? "rgba(255,255,255,0.2)"
                       : "rgba(128,128,128,0.18)"
                     : count < 3
-                      ? `${s.accent}55`
+                      ? accentAlpha(s.accent, "55")
                       : count < 6
-                        ? `${s.accent}99`
+                        ? accentAlpha(s.accent, "99")
                         : s.accent,
               }}
             />
@@ -411,7 +427,11 @@ function SectionView({ section, s, light = false }: { section: Section; s: PSty;
             fontSize: s.headerSize,
             fontWeight: "bold",
             color: light ? "#ffffff" : s.accent,
-            borderBottom: `1 solid ${light ? "rgba(255,255,255,0.4)" : `${s.accent}33`}`,
+            borderBottomWidth: 1,
+            borderBottomStyle: "solid",
+            borderBottomColor: light
+              ? blendColor("#ffffff", s.accent, 0.35)
+              : blendColor(s.accent, "#ffffff", 0x33 / 255),
             paddingBottom: 3,
             marginBottom: s.iGap,
           }}
@@ -435,7 +455,11 @@ function SectionView({ section, s, light = false }: { section: Section; s: PSty;
           fontSize: s.headerSize,
           fontWeight: "bold",
           color: light ? "#ffffff" : s.accent,
-          borderBottom: `1 solid ${light ? "rgba(255,255,255,0.4)" : `${s.accent}33`}`,
+          borderBottomWidth: 1,
+          borderBottomStyle: "solid",
+          borderBottomColor: light
+            ? blendColor("#ffffff", s.accent, 0.35)
+            : blendColor(s.accent, "#ffffff", 0x33 / 255),
           paddingBottom: 3,
           marginBottom: s.iGap,
         }}
@@ -635,7 +659,9 @@ function TimelineDoc({ resume, s, contributions }: { resume: Resume; s: PSty; co
               fontSize: s.headerSize,
               fontWeight: "bold",
               color: s.accent,
-              borderBottom: `1 solid ${s.accent}33`,
+              borderBottomWidth: 1,
+              borderBottomStyle: "solid",
+              borderBottomColor: blendColor(s.accent, "#ffffff", 0x33 / 255),
               paddingBottom: 3,
               marginBottom: s.iGap,
             }}
@@ -649,7 +675,7 @@ function TimelineDoc({ resume, s, contributions }: { resume: Resume; s: PSty; co
               <View key={it.id} style={{ flexDirection: "row", marginBottom: s.iGap }}>
                 <View style={{ alignItems: "center", marginRight: 8, paddingTop: 3 }}>
                   <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: s.accent }} />
-                  <View style={{ width: 1, flex: 1, backgroundColor: `${s.accent}44`, marginTop: 2 }} />
+                  <View style={{ width: 1, flex: 1, backgroundColor: accentAlpha(s.accent, "44"), marginTop: 2 }} />
                 </View>
                 <View style={{ flex: 1 }}>
                   <ItemLines item={it} s={s} sectionType={sec.type} />
@@ -682,13 +708,17 @@ function CompactDoc({ resume, s, contributions }: { resume: Resume; s: PSty; con
 /** 卡片分区：每个分区浅底圆角卡片。 */
 function CardDoc({ resume, s, contributions }: { resume: Resume; s: PSty; contributions?: ContributionWeeks | null }) {
   const sections = resume.sections.filter((x) => x.visible ?? true);
+  const cardBackground = blendColor(s.accent, "#ffffff", 0x12 / 255);
+  const cardBorder = blendColor(s.accent, cardBackground, 0x22 / 255);
   return (
     <Page size="A4" style={{ fontFamily: s.family, color: "#1a1a1a", padding: s.margin }}>
       <View
         style={{
           marginBottom: s.sGap,
-          backgroundColor: `${s.accent}12`,
-          border: `1 solid ${s.accent}22`,
+          backgroundColor: cardBackground,
+          borderWidth: 1,
+          borderStyle: "solid",
+          borderColor: cardBorder,
           borderRadius: 10,
           padding: s.margin * 0.5,
         }}

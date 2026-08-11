@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Maximize2, Minimize2, X, ZoomIn, ZoomOut } from "lucide-react";
 import { ResumePreview } from "./ResumePreview";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,32 @@ export function subscribePageEstimate(listener: (info: PageEstimate) => void): (
   return () => {
     if (pageEstimateListener === listener) pageEstimateListener = null;
   };
+}
+
+/**
+ * 多页预览仍使用一份连续 DOM，避免为每一页重复渲染整份简历。
+ * 页界线只做视觉定位，不参与布局，因此不会遮断或重复正文。
+ */
+function PageGuides({ pages }: { pages: number }) {
+  if (pages <= 1) return null;
+  return (
+    <div className="pointer-events-none absolute inset-0 z-20" aria-hidden>
+      {Array.from({ length: pages - 1 }, (_, index) => {
+        const nextPage = index + 2;
+        return (
+          <div
+            key={nextPage}
+            className="absolute inset-x-0 border-t border-dashed border-primary/35"
+            style={{ top: (index + 1) * A4_HEIGHT }}
+          >
+            <span className="absolute right-2 top-1 rounded bg-background/90 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shadow-sm">
+              第 {nextPage} / {pages} 页
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
 }
 
 /**
@@ -124,6 +151,9 @@ export function PreviewPane({ resume }: { resume: Resume }) {
   // 开启自动一页纸：缩放触底（k≤0.6）仍超页
   const clamped =
     autoOnePage && measure != null && measure.k <= 0.6 + 1e-6 && measure.h * measure.k > A4_HEIGHT + 1;
+  // 关闭一页纸时把画布扩展到完整页数；开启时仍保持单页缩放语义。
+  const visiblePages = multiPage ? pages : 1;
+  const previewHeight = visiblePages * A4_HEIGHT;
 
   // 页数估算上抛给 DesignPanel（开关旁展示）
   useEffect(() => {
@@ -160,27 +190,51 @@ export function PreviewPane({ resume }: { resume: Resume }) {
 
   return (
     <div ref={containerRef} className="w-full">
+      {/* 多页提示放在纸张外，不再覆盖第一页底部正文。 */}
+      {(multiPage || clamped) && (
+        <div className="mx-auto mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/95 px-3 py-2 text-xs shadow-sm">
+          {multiPage ? (
+            <>
+              <span>内容共 {pages} 页，已展开完整预览；导出 PDF 也会分为多页</span>
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-6 shrink-0 px-2 text-xs"
+                onClick={() => setLayout({ autoOnePage: true })}
+              >
+                开启自动一页纸
+              </Button>
+            </>
+          ) : (
+            <span>缩放已达上限，仍有内容超出——可精简内容或调小字号 / 间距</span>
+          )}
+        </div>
+      )}
       <div
         key={resume.meta.templateId}
         className="animate-enter-fade-up relative mx-auto"
-        style={{ width: A4_WIDTH * scale, height: A4_HEIGHT * scale }}
+        style={{ width: A4_WIDTH * scale, height: previewHeight * scale }}
       >
         <div
           className="resume-page absolute left-0 top-0 origin-top-left overflow-hidden"
           style={{
             width: A4_WIDTH,
-            height: A4_HEIGHT,
+            height: previewHeight,
             transform: `scale(${scale})`,
           }}
         >
-          <ResumePreview
-            resume={resume}
-            interactive
-            activeSectionId={focusTarget?.sectionId}
-            activeItemId={focusTarget?.itemId}
-            onLocate={handleLocate}
-            onMeasure={handleMeasure}
-          />
+          {/* 测量层始终以单张 A4 为基准，避免展示层扩高后 h-full 反向锁死页数。 */}
+          <div style={{ height: A4_HEIGHT }}>
+            <ResumePreview
+              resume={resume}
+              interactive
+              activeSectionId={focusTarget?.sectionId}
+              activeItemId={focusTarget?.itemId}
+              onLocate={handleLocate}
+              onMeasure={handleMeasure}
+            />
+          </div>
+          <PageGuides pages={visiblePages} />
         </div>
 
         {/* I5：放大入口（中宽预览被挤压时的逃生门） */}
@@ -198,30 +252,10 @@ export function PreviewPane({ resume }: { resume: Resume }) {
           <Maximize2 className="size-4" />
         </Button>
 
-        {/* I4：超页浮提示。文案不写"丢内容"——PDF 会自动分页，真正的问题是预览与产物不一致 */}
-        {(multiPage || clamped) && (
-          <div className="absolute inset-x-2 bottom-2 z-10 flex items-center justify-between gap-2 rounded-md border border-border bg-background/95 px-3 py-2 text-xs shadow-md backdrop-blur">
-            {multiPage ? (
-              <>
-                <span>内容约 {pages} 页，导出 PDF 将分为多页</span>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-6 shrink-0 px-2 text-xs"
-                  onClick={() => setLayout({ autoOnePage: true })}
-                >
-                  开启自动一页纸
-                </Button>
-              </>
-            ) : (
-              <span>缩放已达上限，仍有内容超出——可精简内容或调小字号 / 间距</span>
-            )}
-          </div>
-        )}
       </div>
 
       {/* I5：全屏放大 overlay（ESC 关闭，按视口重算 scale，支持 zoom 步进） */}
-      {zoomOpen && (
+      {zoomOpen && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -261,30 +295,34 @@ export function PreviewPane({ resume }: { resume: Resume }) {
           <div className="flex-1 overflow-auto p-4">
             <div
               className="relative mx-auto"
-              style={{ width: A4_WIDTH * overlayScale, height: A4_HEIGHT * overlayScale }}
+              style={{ width: A4_WIDTH * overlayScale, height: previewHeight * overlayScale }}
             >
               <div
                 className="resume-page absolute left-0 top-0 origin-top-left overflow-hidden"
                 style={{
                   width: A4_WIDTH,
-                  height: A4_HEIGHT,
+                  height: previewHeight,
                   transform: `scale(${overlayScale})`,
                 }}
               >
-                <ResumePreview
-                  resume={resume}
-                  interactive
-                  activeSectionId={focusTarget?.sectionId}
-                  activeItemId={focusTarget?.itemId}
-                  onLocate={handleLocate}
-                />
+                <div style={{ height: A4_HEIGHT }}>
+                  <ResumePreview
+                    resume={resume}
+                    interactive
+                    activeSectionId={focusTarget?.sectionId}
+                    activeItemId={focusTarget?.itemId}
+                    onLocate={handleLocate}
+                  />
+                </div>
+                <PageGuides pages={visiblePages} />
               </div>
             </div>
           </div>
           <p className="flex items-center justify-center gap-1 border-t border-border py-1.5 text-[11px] text-muted-foreground">
             <Minimize2 className="size-3" aria-hidden /> 按 Esc 或点右上「×」退出
           </p>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

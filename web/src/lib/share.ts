@@ -102,7 +102,7 @@ export function buildShareSnapshot(
   };
 }
 
-/** 提交快照到服务端（开发版走 /api/share；生产为 CF Worker + KV 30 天 TTL） */
+/** 提交快照到 /api/share；VPS 生产用 node:sqlite 持久化并执行 30 天 TTL。 */
 export async function publishShare(snapshot: ShareSnapshot): Promise<string> {
   const res = await fetch("/api/share", {
     method: "POST",

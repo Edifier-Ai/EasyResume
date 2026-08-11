@@ -5,13 +5,16 @@
 隐私优先（Local First）的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挑刺。
 
 **里程碑**：M1 / v0.1.0（自研编辑器 MVP + 简历体检 + 大厂 HR 六秒首筛）
+
 **需求文档**：[`docs/PRD-M1.md`](docs/PRD-M1.md)
+
+**生产地址**：<https://resume.esaylab.com>
 
 ---
 
 ## 研发策略：参考不 Fork
 
-本产品参考 Magic Resume 的**产品形态**（实时预览/自动保存/PDF 导出等通用模式），代码、资源、品牌全部自研原创，零源代码复用。默认不阅读、不复制其源码与资源；2026-08-08 经用户明确授权，一次性对照其开源仓库提取**字段/功能清单**做编辑项对齐（清单即用即删，未留副本），实现全部为自研代码。提交历史即为自研合规证据；现行参考协议以根目录 `CLAUDE.md` 为准。
+本产品参考 Magic Resume 的**产品形态**（实时预览/自动保存/PDF 导出等通用模式），代码、资源、品牌全部自研原创，零源代码复用。默认不阅读、不复制其源码与资源；2026-08-08 经用户明确授权，一次性对照其开源仓库提取**字段/功能清单**做编辑项对齐（清单即用即删，未留副本），实现全部为自研代码。提交历史即为自研合规证据；现行参考协议以根目录 `AGENTS.md` 为准。
 
 ## 编辑器能力
 
@@ -28,6 +31,14 @@
 - 编辑器三栏布局：模块导航 + 选中模块编辑 + 实时预览，分栏竖条可拖动调宽；移动端可编辑（编辑/体检/预览三页签）
 - 撤销重做、自动保存、深色模式、多份简历管理（`/dashboard` 列表 + 新建/重命名/删除/复制）
 
+## 体检、AI 与导入能力
+
+- 无需模型：5 维本地体检、问题定位、JD 关键词匹配、确定性首筛演示，全程可离线运行
+- 配置 API Key 后：真实首筛、深度体检、对话式追问改写、JD 语义差距与针对性改写、HR 第二/第三轮追问
+- 所有模型改写先展示证据与风险；涉及经历、职责或数字时，必须由用户确认真实性后才能写回编辑器
+- 支持粘贴文本和 PDF 导入；PDF 优先提取文字，扫描件使用本地 Tesseract OCR 兜底
+- 无 Key 时高级 AI 仅展示能力结构，不生成伪造的分数、诊断或改写
+
 ## 技术栈
 
 | 层 | 选择 |
@@ -39,7 +50,7 @@
 | PDF | @react-pdf/renderer（客户端，bundled Noto Sans SC + Noto Serif SC，ATS 友好文字层） |
 | 拖拽 | @dnd-kit |
 | 动画 | Motion |
-| 后端（生产） | 自建 VPS：systemd 守护 Next standalone（`server.js`，端口 3010）+ Nginx 反代 `resume.esaylab.com`；分享快照 30 天 TTL。开发版为 Next route handlers（`web/src/app/api/*`） |
+| 后端（生产） | 自建 VPS：systemd 守护 Next standalone（`server.js`，端口 3010）+ Nginx 反代 `resume.esaylab.com`；Next Route Handlers 提供无状态模型转发和分享 API，分享快照用 SQLite 保存 30 天 |
 
 ## 本地运行
 
@@ -63,7 +74,7 @@ DEEPSEEK_API_KEY=sk-...
 NEXT_PUBLIC_QUOTA_PER_DAY=10
 ```
 
-也可以在「设置 → AI 模型配置（BYOK）」填自己的 Key：支持 Anthropic、DeepSeek、火山方舟 Coding Plan 和自定义 OpenAI 兼容接口。预设模型通过无状态路由转发（不记录、不持久化），自定义接口由浏览器直连。
+也可以在「设置 → AI 模型配置（BYOK）」填自己的 Key：支持 Anthropic、DeepSeek、火山方舟 Coding Plan 和自定义 OpenAI 兼容接口。Key 只持久化在本机；预设模型因浏览器跨域限制，经 `/api/llm` 无状态转发（Key、简历与响应均不保存），自定义接口由浏览器直连。
 
 ## 架构速览
 
@@ -73,17 +84,19 @@ NEXT_PUBLIC_QUOTA_PER_DAY=10
 ├── IndexedDB（简历/首筛历史）            web/src/lib/db.ts
 ├── 体检规则引擎（纯本地，零成本）        web/src/lib/checkup
 ├── LLM 客户端（无 Key 预览 / BYOK 无状态转发或兼容接口直连） web/src/lib/llm
+├── PDF 导入（文字提取 + 扫描件本地 OCR）  web/src/lib/pdfOcr.ts
 ├── HR Agent 人格（5 个，黑话代称）       web/src/lib/agents
 └── 分享快照 + Canvas 分享图              web/src/lib/share.ts
 
-后端（极薄）  web/src/app/api/{screening,share}
+后端（极薄）  web/src/app/api/{llm,screening,share}
+└── 分享快照 SQLite（WAL，30 天 TTL）       web/src/lib/share-store.ts
 ```
 
 ## 隐私三红线
 
 1. **数据本地**：简历/首筛历史只存浏览器 IndexedDB，服务端零持久化（除主动分享的脱敏快照，30 天 TTL）。
-2. **无状态代理**：后端仅鉴权/转发/限流，不持久化、不落日志正文。
-3. **BYOK 兜底**：用自己的 Key 完全绕过 Easy Resume 服务器。
+2. **无状态代理**：后端只转发模型请求，不持久化 Key、简历或响应；服务端 IP 限流和日总量熔断仍是待办，不能把浏览器配额写成服务端防护。
+3. **BYOK 透明**：Key 只持久化在本机；预设模型经无状态代理，自定义兼容接口可由浏览器直连。实际目标端点与发送内容可在隐私检查器中查看。
 
 隐私页内置「网络请求检查器」，可自行审计每次 AI 调用发送的内容。
 
