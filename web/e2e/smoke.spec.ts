@@ -6,7 +6,8 @@ test("public landing keeps the private app reachable under security headers", as
   expect(response?.status()).toBe(200);
   expect(response?.headers()["content-security-policy"]).toContain("script-src-attr 'none'");
   await expect(page.getByRole("heading", { level: 1 })).toContainText("免费在线简历制作");
-  await expect(page.locator('script[src*="hm.baidu.com"]')).toHaveCount(0);
+  await expect(page.locator("#baidu-analytics")).toHaveCount(1);
+  await expect(page.locator('script[src^="https://hm.baidu.com/hm.js?"]')).toHaveCount(1);
 
   const health = await page.request.get("/api/health");
   expect(health.status()).toBe(200);

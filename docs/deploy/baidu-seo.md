@@ -43,6 +43,7 @@ node scripts/baidu-push.mjs --dry-run --sitemap .next/server/app/sitemap.xml.bod
 
 ## 与站内统计的边界
 
-页面不加载百度统计或其他第三方统计脚本。公开营销/内容页只发送固定分类、无简历正文、无
-凭证的同源 `/api/page-view/*` 请求，可按 Nginx access log 聚合计数；私密应用页和分享页被
-排除。生产日志按部署手册最多保留 14 天。
+页面加载站点 ID `18a36571df3afce699ade1dab6d3b8c1` 对应的百度统计脚本，用于访问趋势
+分析；隐私页必须如实披露其第三方请求。公开营销/内容页同时发送固定分类、无简历正文、无
+凭证的同源 `/api/page-view/*` 请求，可按 Nginx access log 聚合计数；私密应用页和分享页仅
+被排除在该同源计数之外。生产日志按部署手册最多保留 14 天。

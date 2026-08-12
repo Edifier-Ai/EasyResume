@@ -111,11 +111,17 @@ export default function PrivacyPage() {
             </li>
             <li>
               <strong className="text-foreground">公开页面访问计数</strong>：
-              本站不加载第三方统计或广告脚本。仅首页和公开内容页会向本站发送一个不含正文的
-              同源计数请求；编辑器、简历列表、设置和分享链接不会发送。该请求不读取
+              首页和公开内容页会向本站发送一个不含正文的同源计数请求；编辑器、简历列表、
+              设置和分享链接不会发送。该请求不读取
               localStorage、IndexedDB、API Key、查询参数或来源页。该同源请求的最小访问日志
               只记录固定页面分类、请求时间、连接 IP 与 User-Agent，用于安全运维和聚合计数；
               不记录具体路径、查询串或来源页。
+            </li>
+            <li>
+              <strong className="text-foreground">百度统计</strong>：
+              本站加载百度统计脚本，用于了解访问趋势和改进产品。浏览器会按百度统计机制向
+              百度发送页面地址、来源页、设备与网络等访问数据；本站不会主动把简历正文、
+              IndexedDB 数据或 API Key 作为统计参数发送。
             </li>
           </ul>
         </section>
