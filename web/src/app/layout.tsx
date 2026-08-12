@@ -139,6 +139,7 @@ export default function RootLayout({
             (function() {
               var hm = document.createElement("script");
               hm.src = "https://hm.baidu.com/hm.js?18a36571df3afce699ade1dab6d3b8c1";
+              hm.referrerPolicy = "strict-origin-when-cross-origin";
               var s = document.getElementsByTagName("script")[0];
               s.parentNode.insertBefore(hm, s);
             })();
