@@ -125,15 +125,7 @@ export default function RootLayout({
         <meta httpEquiv="Cache-Control" content="no-siteapp" />
         {/* 全站 JSON-LD：Organization + WebSite（品牌/站点实体识别，GEO） */}
         <JsonLd data={{ "@graph": [organizationJsonLd(), websiteJsonLd()] }} />
-      </head>
-      <body className="min-h-full flex flex-col bg-background text-foreground">
-        <Providers>
-          {/* F8-5：断网全局横幅（online/offline 监听，在线时不渲染） */}
-          <OfflineBanner />
-          {children}
-        </Providers>
-        <PublicPageViewBeacon />
-        <Script id="baidu-analytics" strategy="afterInteractive">
+        <Script id="baidu-analytics" strategy="beforeInteractive">
           {`
             var _hmt = _hmt || [];
             (function() {
@@ -145,6 +137,14 @@ export default function RootLayout({
             })();
           `}
         </Script>
+      </head>
+      <body className="min-h-full flex flex-col bg-background text-foreground">
+        <Providers>
+          {/* F8-5：断网全局横幅（online/offline 监听，在线时不渲染） */}
+          <OfflineBanner />
+          {children}
+        </Providers>
+        <PublicPageViewBeacon />
       </body>
     </html>
   );
