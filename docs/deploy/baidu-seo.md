@@ -8,7 +8,7 @@
 标签验证，并把平台给出的真实 content 值设置为：
 
 ```ini
-Environment=BAIDU_SITE_VERIFICATION=codeva-xxxxxxxxxxxxxxxx
+Environment=BAIDU_SITE_VERIFICATION=codeva-QPzJuQUvvE
 ```
 
 执行 `systemctl daemon-reload` 并重启服务后，在页面源码确认验证 meta 存在。验证值不是推送

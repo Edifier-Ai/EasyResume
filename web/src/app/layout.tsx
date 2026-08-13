@@ -26,6 +26,9 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+const BAIDU_SITE_VERIFICATION =
+  process.env.BAIDU_SITE_VERIFICATION ?? "codeva-QPzJuQUvvE";
+
 /**
  * 根 metadata（P0 §Canonical / §页面 Metadata）。
  *
@@ -82,16 +85,14 @@ export const metadata: Metadata = {
    * 百度/移动端专属 meta（SEO §搜索引擎适配）。
    * `other` 只产出 `<meta name=...>`；`http-equiv="Cache-Control"`（防百度转码）
    * metadata API 不支持，见下方 RootLayout 的原生 <head> 注入。
-   * baidu-site-verification：备案后在百度搜索资源平台验证站点（HTML 标签方式），
-   * 把 content 值配进环境变量 BAIDU_SITE_VERIFICATION 即自动输出；未配置时
-   * 不渲染该标签（默认未启用）。与主动推送脚手架配套，见 docs/deploy/baidu-seo.md。
+   * baidu-site-verification：百度搜索资源平台 2026-08-13 签发的 HTML 标签验证值；
+   * 环境变量可在平台换码时覆盖仓库内的非敏感默认值。与主动推送脚手架配套，
+   * 见 docs/deploy/baidu-seo.md。
    */
   other: {
     "applicable-device": "pc,mobile",
     MobileOptimized: "width",
-    ...(process.env.BAIDU_SITE_VERIFICATION
-      ? { "baidu-site-verification": process.env.BAIDU_SITE_VERIFICATION }
-      : {}),
+    "baidu-site-verification": BAIDU_SITE_VERIFICATION,
   },
 };
 
