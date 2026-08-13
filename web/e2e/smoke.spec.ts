@@ -34,6 +34,37 @@ test("public landing keeps the private app reachable under security headers", as
   await expect(page.getByRole("button", { name: "新建简历" }).first()).toBeEnabled();
 });
 
+test("SEO discovery surfaces stay canonical, crawlable and free of private routes", async ({ page }) => {
+  const response = await page.goto("/");
+  expect(response?.status()).toBe(200);
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
+    "href",
+    /^https:\/\/resume\.esaylab\.com\/?$/,
+  );
+  await expect(page.getByRole("link", { name: "项目故事与作者" })).toHaveAttribute(
+    "href",
+    "https://summer2077.com/projects/easy-resume/",
+  );
+
+  const robots = await page.request.get("/robots.txt");
+  expect(robots.status()).toBe(200);
+  expect(await robots.text()).toContain("Sitemap:");
+
+  const sitemap = await page.request.get("/sitemap.xml");
+  expect(sitemap.status()).toBe(200);
+  const xml = await sitemap.text();
+  expect(xml.match(/<loc>/g)).toHaveLength(29);
+  expect(xml).not.toMatch(/\/(dashboard|editor|settings|r)(\/|<)/);
+  expect(xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)).toHaveLength(29);
+
+  const trailingSlash = await page.request.get("/resume-builder/", { maxRedirects: 0 });
+  expect(trailingSlash.status()).toBe(308);
+  expect(trailingSlash.headers().location).toBe("/resume-builder");
+
+  await page.goto("/dashboard");
+  await expect(page.locator('meta[name="robots"]')).toHaveAttribute("content", /noindex/);
+});
+
 test("a new local resume opens the editor", async ({ page }) => {
   await page.goto("/dashboard");
   const createButton = page.getByRole("button", { name: "新建简历" }).first();
@@ -124,5 +155,15 @@ test("dashboard fits a narrow mobile viewport without horizontal overflow", asyn
   await expect(page.getByRole("heading", { level: 1, name: "写简历，本该这么简单" })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
+  ).toBe(true);
+});
+
+test("public landing fits a narrow mobile viewport without horizontal overflow", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/");
+
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("免费在线简历制作");
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
 });

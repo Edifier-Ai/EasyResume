@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:e2e:standalone": "node scripts/run-playwright-standalone.mjs",
+    "seo:audit": "node scripts/seo-audit.mjs",
     "baidu:push": "node scripts/baidu-push.mjs",
     "baidu:push:dry": "node scripts/baidu-push.mjs --dry-run"
   },

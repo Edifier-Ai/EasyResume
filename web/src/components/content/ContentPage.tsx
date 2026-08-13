@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, CalendarDays, UserRound, FlaskConical, Zap } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, UserRound, FlaskConical, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { JsonLd, articleJsonLd } from "@/lib/jsonld";
+import { SITE_PROJECT_STORY_URL } from "@/lib/site";
 
 /**
  * 内容页共享骨架（P1 SEO/GEO）。
@@ -111,6 +112,14 @@ export function Byline({
         <span className="inline-flex items-center gap-1.5">
           <UserRound className="size-3.5" /> 作者：{author}
         </span>
+        <a
+          href={SITE_PROJECT_STORY_URL}
+          target="_blank"
+          rel="author noopener noreferrer"
+          className="inline-flex items-center gap-1.5 hover:text-foreground"
+        >
+          <ExternalLink className="size-3.5" /> 项目与作者
+        </a>
         <span className="inline-flex items-center gap-1.5">
           <CalendarDays className="size-3.5" /> 更新于 {updated}
         </span>

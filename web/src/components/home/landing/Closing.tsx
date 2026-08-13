@@ -3,6 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FadeIn } from "@/components/shared/Animated";
 import { AGENT_DISCLAIMER } from "@/lib/agents";
+import { SITE_PROJECT_STORY_URL } from "@/lib/site";
 
 export function ClosingCta() {
   return (
@@ -46,6 +47,14 @@ export function SiteFooter() {
           <Link href="/resume-templates" className="hover:text-foreground">简历模板</Link>
           <Link href="/resume-examples" className="hover:text-foreground">简历示例</Link>
           <Link href="/privacy" className="hover:text-foreground">隐私政策</Link>
+          <a
+            href={SITE_PROJECT_STORY_URL}
+            target="_blank"
+            rel="author noopener noreferrer"
+            className="hover:text-foreground"
+          >
+            项目故事与作者
+          </a>
         </nav>
         <p className="max-w-xl text-xs text-muted-foreground">{AGENT_DISCLAIMER}</p>
       </div>

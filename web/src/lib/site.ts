@@ -49,21 +49,39 @@ export const SITE_KEYWORDS: string[] = [
 /** 组织/作者署名（GEO：内容页标注作者与审核者） */
 export const SITE_AUTHOR = "Easy Resume 团队";
 
+/** 产品公开案例与作者背景，用于自然来源说明，不作为交换外链。 */
+export const SITE_PROJECT_STORY_URL = "https://summer2077.com/projects/easy-resume/";
+
+/**
+ * 动态内容集合的实际内容更新时间。
+ * 仅在模板/示例正文发生实质变化时更新；不要使用构建时间冒充页面更新时间。
+ */
+export const TEMPLATE_CONTENT_LAST_MODIFIED = "2026-08-10";
+export const EXAMPLE_CONTENT_LAST_MODIFIED = "2026-08-10";
+
+export type PublicStaticRoute = {
+  path: string;
+  changeFrequency: "weekly" | "monthly" | "yearly";
+  priority: number;
+  /** 页面正文的实际更新时间（YYYY-MM-DD），不是 sitemap 生成时间。 */
+  lastModified: string;
+};
+
 /**
  * 公开可索引路由（sitemap 收录范围 = 这里 + 动态内容页）。
  * 私密路由（/dashboard /editor /settings /r）刻意不在此列。
  */
-export const PUBLIC_STATIC_ROUTES: { path: string; changeFrequency: "weekly" | "monthly" | "yearly"; priority: number }[] = [
-  { path: "/", changeFrequency: "weekly", priority: 1 },
-  { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9 },
-  { path: "/resume-templates", changeFrequency: "monthly", priority: 0.8 },
-  { path: "/resume-examples", changeFrequency: "monthly", priority: 0.7 },
-  { path: "/guides/work-experience", changeFrequency: "monthly", priority: 0.7 },
-  { path: "/guides/project-experience", changeFrequency: "monthly", priority: 0.7 },
-  { path: "/guides/quantify-achievements", changeFrequency: "monthly", priority: 0.7 },
-  { path: "/methodology/resume-checkup", changeFrequency: "monthly", priority: 0.6 },
-  { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6 },
-  { path: "/privacy", changeFrequency: "yearly", priority: 0.3 },
+export const PUBLIC_STATIC_ROUTES: PublicStaticRoute[] = [
+  { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-08-13" },
+  { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-08-11" },
+  { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-08-10" },
+  { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-08-10" },
+  { path: "/resume-templates", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-08-10" },
+  { path: "/resume-examples", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-10" },
+  { path: "/guides/work-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-10" },
+  { path: "/guides/project-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-10" },
+  { path: "/guides/quantify-achievements", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-10" },
+  { path: "/methodology/resume-checkup", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-11" },
+  { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-11" },
+  { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-08-12" },
 ];
