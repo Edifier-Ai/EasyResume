@@ -6,7 +6,7 @@ describe("public sitemap", () => {
     const entries = sitemap();
     const urls = entries.map((entry) => entry.url);
 
-    expect(entries).toHaveLength(29);
+    expect(entries).toHaveLength(34);
     expect(new Set(urls).size).toBe(urls.length);
     expect(urls.every((url) => url.startsWith("https://resume.esaylab.com/"))).toBe(true);
     expect(urls.some((url) => /\/(dashboard|editor|settings|r)(\/|$)/.test(url))).toBe(false);
@@ -19,5 +19,6 @@ describe("public sitemap", () => {
     expect(entries.find((entry) => entry.url.endsWith("/"))?.lastModified).toBe("2026-08-13");
     expect(entries.find((entry) => entry.url.endsWith("/resume-templates/classic"))?.lastModified).toBe("2026-08-10");
     expect(entries.find((entry) => entry.url.endsWith("/resume-examples/frontend-engineer"))?.lastModified).toBe("2026-08-10");
+    expect(entries.find((entry) => entry.url.endsWith("/guides/ats-keywords"))?.lastModified).toBe("2026-08-14");
   });
 });

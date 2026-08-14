@@ -10,6 +10,8 @@
 
 **生产地址**：<https://resume.esaylab.com>
 
+**公开内容**：[简历写作指南](https://resume.esaylab.com/guides) · [简历体检方法论](https://resume.esaylab.com/methodology/resume-checkup) · [六秒首筛方法论](https://resume.esaylab.com/methodology/six-second-screening) · [开发者项目实录](https://summer2077.com/projects/easy-resume/)
+
 ---
 
 ## 研发策略：参考不 Fork

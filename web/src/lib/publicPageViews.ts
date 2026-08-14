@@ -24,6 +24,7 @@ const EXACT_PUBLIC_PAGES = new Map<string, PublicPageViewKey>([
   ["/ai-resume-review", "ai-resume-review"],
   ["/resume-templates", "resume-templates"],
   ["/resume-examples", "resume-examples"],
+  ["/guides", "guide"],
 ]);
 
 /**

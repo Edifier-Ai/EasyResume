@@ -54,9 +54,14 @@ export function GET(): Response {
 - ${SITE_URL}/resume-examples （完整简历示例库）
 
 ### 写作指南
+- ${SITE_URL}/guides （简历写作指南中心）
 - ${SITE_URL}/guides/work-experience （工作经历怎么写）
 - ${SITE_URL}/guides/project-experience （项目经历怎么写）
 - ${SITE_URL}/guides/quantify-achievements （如何量化工作成果）
+- ${SITE_URL}/guides/fresh-graduate-resume （应届生没有实习经历怎么写简历）
+- ${SITE_URL}/guides/career-change-resume （转行简历怎么写）
+- ${SITE_URL}/guides/ats-keywords （ATS 简历关键词怎么写）
+- ${SITE_URL}/guides/one-page-resume （一页简历写不下怎么办）
 
 ### 方法论（规则透明、可复核）
 - ${SITE_URL}/methodology/resume-checkup （简历体检方法论）

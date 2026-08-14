@@ -51,10 +51,10 @@ export default function WorkExperienceGuidePage() {
         badge="写作指南"
         title="工作经历怎么写：让每条都有分量"
         desc="工作经历是简历的心脏，也是 HR 六秒首筛时最先扫的部分。本指南给出可直接套用的结构、动词与量化写法，附真实的前后改写对照。"
-        back={{ href: "/resume-examples", label: "返回示例库" }}
+        back={{ href: "/guides", label: "返回指南中心" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-09" method="写法与体检引擎的量化密度/弱动词规则一致" article={{ title: "工作经历怎么写：让每条都有分量", path: "/guides/work-experience" }} />
+        <Byline updated="2026-08-14" method="写法与体检引擎的量化密度/弱动词规则一致" article={{ title: "工作经历怎么写：让每条都有分量", path: "/guides/work-experience" }} />
 
         <Tldr>
           工作经历按「公司 · 职位 · 时间 · 成果」四要素写，每条成果用强动词开头并量化结果；
@@ -145,6 +145,7 @@ export default function WorkExperienceGuidePage() {
           links={[
             { href: "/guides/quantify-achievements", label: "如何量化你的工作成果" },
             { href: "/guides/project-experience", label: "项目经历怎么写" },
+            { href: "/guides", label: "查看全部简历指南" },
             { href: "/resume-examples", label: "完整简历示例库" },
             { href: "/ai-resume-review", label: "AI 简历体检" },
           ]}

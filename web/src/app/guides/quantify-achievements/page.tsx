@@ -44,10 +44,10 @@ export default function QuantifyGuidePage() {
         badge="写作指南"
         title="如何量化工作成果：让每条经历都有数字"
         desc="「量化密度」是体检引擎的重要维度，也是 HR 六秒里最先抓住的东西。但量化不只是「提升 XX%」——本指南给你六类角度和分岗位句式。"
-        back={{ href: "/resume-examples", label: "返回示例库" }}
+        back={{ href: "/guides", label: "返回指南中心" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-09" method="量化角度与体检引擎的量化密度/弱动词规则对应" article={{ title: "如何量化工作成果：让每条经历都有数字", path: "/guides/quantify-achievements" }} />
+        <Byline updated="2026-08-14" method="量化角度与体检引擎的量化密度/弱动词规则对应" article={{ title: "如何量化工作成果：让每条经历都有数字", path: "/guides/quantify-achievements" }} />
 
         <Tldr>
           量化不只是「提升 XX%」：增长、规模、前后对比、频次、排名、从 0 到 1 六类角度都能用。
@@ -119,6 +119,7 @@ export default function QuantifyGuidePage() {
           links={[
             { href: "/guides/work-experience", label: "工作经历怎么写" },
             { href: "/guides/project-experience", label: "项目经历怎么写" },
+            { href: "/guides", label: "查看全部简历指南" },
             { href: "/resume-examples", label: "完整简历示例库" },
             { href: "/ai-resume-review", label: "AI 简历体检" },
           ]}

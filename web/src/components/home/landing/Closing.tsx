@@ -46,6 +46,7 @@ export function SiteFooter() {
           <Link href="/ats-resume-check" className="hover:text-foreground">ATS 检查</Link>
           <Link href="/resume-templates" className="hover:text-foreground">简历模板</Link>
           <Link href="/resume-examples" className="hover:text-foreground">简历示例</Link>
+          <Link href="/guides" className="hover:text-foreground">简历指南</Link>
           <Link href="/privacy" className="hover:text-foreground">隐私政策</Link>
           <a
             href={SITE_PROJECT_STORY_URL}

@@ -11,6 +11,7 @@ test("maps public pages to fixed metric keys without retaining content slugs", (
   assert.equal(publicPageViewKey("/privacy/"), "privacy");
   assert.equal(publicPageViewKey("/resume-templates/product-manager"), "resume-template");
   assert.equal(publicPageViewKey("/resume-examples/frontend-engineer"), "resume-example");
+  assert.equal(publicPageViewKey("/guides"), "guide");
   assert.equal(publicPageViewKey("/guides/work-experience"), "guide");
   assert.equal(publicPageViewKey("/methodology/resume-checkup"), "methodology");
 });

@@ -28,10 +28,10 @@ export default function ProjectExperienceGuidePage() {
         badge="写作指南"
         title="项目经历怎么写：写出「你」的那部分"
         desc="对应届生和技术岗，项目经历往往比工作经历更能说明问题。关键区别在于：写清你独立完成了什么，而不是团队整体的辉煌。"
-        back={{ href: "/resume-examples", label: "返回示例库" }}
+        back={{ href: "/guides", label: "返回指南中心" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-09" method="写法与体检引擎的量化密度规则一致" article={{ title: "项目经历怎么写：写出「你」的那部分", path: "/guides/project-experience" }} />
+        <Byline updated="2026-08-14" method="写法与体检引擎的量化密度规则一致" article={{ title: "项目经历怎么写：写出「你」的那部分", path: "/guides/project-experience" }} />
 
         <Tldr>
           项目条目 = 项目是什么 + 你做了什么 + 可验证的结果。关键是写清「你独立完成了什么」，
@@ -125,6 +125,7 @@ export default function ProjectExperienceGuidePage() {
           links={[
             { href: "/guides/work-experience", label: "工作经历怎么写" },
             { href: "/guides/quantify-achievements", label: "如何量化你的工作成果" },
+            { href: "/guides", label: "查看全部简历指南" },
             { href: "/resume-examples", label: "完整简历示例库" },
             { href: "/resume-builder", label: "免费在线简历制作器" },
           ]}

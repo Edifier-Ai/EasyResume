@@ -53,9 +53,15 @@ test("SEO discovery surfaces stay canonical, crawlable and free of private route
   const sitemap = await page.request.get("/sitemap.xml");
   expect(sitemap.status()).toBe(200);
   const xml = await sitemap.text();
-  expect(xml.match(/<loc>/g)).toHaveLength(29);
+  expect(xml.match(/<loc>/g)).toHaveLength(34);
   expect(xml).not.toMatch(/\/(dashboard|editor|settings|r)(\/|<)/);
-  expect(xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)).toHaveLength(29);
+  expect(xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)).toHaveLength(34);
+
+  await page.goto("/guides");
+  await expect(page.getByRole("heading", { level: 1, name: "简历写作指南" })).toBeVisible();
+  await page.getByRole("link", { name: /ATS 简历关键词怎么写/ }).click();
+  await expect(page).toHaveURL(/\/guides\/ats-keywords$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("ATS 简历关键词");
 
   const trailingSlash = await page.request.get("/resume-builder/", { maxRedirects: 0 });
   expect(trailingSlash.status()).toBe(308);
