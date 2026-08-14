@@ -158,7 +158,7 @@ curl -fsS https://resume.esaylab.com/release.json
 
 - `curl -I https://resume.esaylab.com/robots.txt` → 200，且 `Host:`/`Sitemap:` 指向正式域名。
 - 分享一条报告 → 重启服务 → 原链接仍可打开（验证 SQLite 落盘不丢）。
-- `curl https://resume.esaylab.com/sitemap.xml` → 29 条均 `https://resume.esaylab.com/...`。
+- `curl https://resume.esaylab.com/sitemap.xml` → 34 条均 `https://resume.esaylab.com/...`。
 
 ## 访问日志留存
 
