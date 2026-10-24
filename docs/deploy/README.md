@@ -11,6 +11,7 @@ Nginx 终止 TLS 并反代到 `https://resume.esaylab.com`。替代早期 PRD �
 | `easy-resume.service` | systemd 单元：以 `easy-resume` 用户跑 standalone，注入端口 / `SHARE_DB_PATH` / `NEXT_PUBLIC_SITE_URL` |
 | `resume.esaylab.com.nginx` | Nginx：80 → 443 跳转 + 443 SSL 反代到 `127.0.0.1:3010` |
 | `resume.esaylab.com.logrotate` | 站点访问/错误日志每日轮转、压缩且最多保留 14 天 |
+| `align-server.sh` | 把线上 Nginx 与 logrotate 对齐到本目录的目标配置：默认只打印差异，`--apply` 时备份、安装、`nginx -t`、reload 并检查 `/api/health`，任一步失败自动回滚 |
 | `baidu-seo.md` | 百度站长平台验证 + sitemap 清单校验；HTTP token 推送因链路不安全而禁用 |
 
 ## 目录约定（VPS）
@@ -82,6 +83,9 @@ Windows 门禁用于尽早发现本机问题，不作为 Linux 生产产物。�
 `verify` job 成功；它会对同一份 standalone 运行 E2E，再上传名为
 `easy-resume-<完整 SHA>` 的 tar、SHA-256 和 manifest。禁止把 Windows `.next/standalone`
 通过 ZIP/SFTP 直接作为生产包，避免 NTFS reparse point 在 Linux 上失真。
+
+CI 工件保留 30 天。过期后在 GitHub Actions 的 CI 工作流上点 “Run workflow”（分支选 `main`），
+会对当前 `main` HEAD 重新跑完整校验并上传新工件。
 
 ### 2. VPS：校验 CI 产物并原子切换（Bash）
 
@@ -173,3 +177,21 @@ sudo install -m 0644 docs/deploy/resume.esaylab.com.logrotate \
   /etc/logrotate.d/resume.esaylab.com
 sudo logrotate -d /etc/logrotate.d/resume.esaylab.com
 ```
+
+## 对齐线上 Nginx 与 logrotate
+
+线上配置若仍是 certbot 早期生成的版本（`client_max_body_size 10m`、全路由 access log），
+用脚本对齐到本目录的目标形态。目标配置用 `listen 443 ssl http2`，兼容 Ubuntu 24.04 自带的 nginx 1.24
+（`http2 on;` 需要 1.25.1+，在 1.24 上 `nginx -t` 会直接失败）。
+
+```bash
+# 把整个 docs/deploy/ 目录传到服务器后
+sudo bash docs/deploy/align-server.sh          # 预演，只看差异
+sudo bash docs/deploy/align-server.sh --apply  # 备份 → 安装 → nginx -t → reload → 健康检查，失败自动回滚
+sudo certbot renew --dry-run                    # 确认续期不受影响
+```
+
+## 线上巡检
+
+`.github/workflows/uptime.yml` 每小时从公网检查 `/api/health`、`/release.json` 与首页；
+失败时自动开 issue「生产站点健康检查失败」，恢复后自动关闭。也可在 Actions 页面手动运行。

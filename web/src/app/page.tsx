@@ -18,7 +18,7 @@ export const metadata: Metadata = {
     absolute: "免费在线简历制作 · AI简历体检 · ATS优化｜Easy Resume AI简历大师",
   },
   description:
-    "免费在线简历制作：Local First 的 AI 简历陪练。先 AI 简历体检（五维打分、ATS 兼容性检查），再用 5种招聘视角的 AI 模拟首筛帮你挑刺。12 套精美模板，PDF/JSON/Markdown 免费导出。简历数据只存浏览器本地，无需注册。",
+    "免费在线简历制作：Local First 的 AI 简历陪练。先 AI 简历体检（七维打分、ATS 兼容性检查），再用 5种招聘视角的 AI 模拟首筛帮你挑刺。12 套精美模板，PDF/JSON/Markdown 免费导出。简历数据只存浏览器本地，无需注册。",
   alternates: { canonical: "/" },
   authors: [{ name: SITE_AUTHOR }],
   openGraph: {

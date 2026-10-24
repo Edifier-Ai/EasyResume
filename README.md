@@ -35,7 +35,7 @@
 
 ## 体检、AI 与导入能力
 
-- 无需模型：5 维本地体检、问题定位、JD 关键词匹配、确定性首筛演示，全程可离线运行
+- 无需模型：7 维本地体检（表达可信度、成果证据、信息完整度、阅读效率、ATS 兼容、时间线、篇幅）、问题定位、JD 关键词匹配、确定性首筛演示，全程可离线运行
 - 配置 API Key 后：真实首筛、深度体检、对话式追问改写、JD 语义差距与针对性改写、HR 第二/第三轮追问
 - 所有模型改写先展示证据与风险；涉及经历、职责或数字时，必须由用户确认真实性后才能写回编辑器
 - 支持粘贴文本和 PDF 导入；PDF 优先提取文字，扫描件使用本地 Tesseract OCR 兜底
@@ -64,19 +64,13 @@ pnpm dev        # http://localhost:3000
 
 或从仓库根目录（已配置 `.claude/launch.json`）：在 Claude Code 里用 preview 启动 `web`。
 
-## 环境变量（可选，真实 LLM 首筛）
+## AI 模型配置（BYOK）
 
-在 `web/.env.local` 配置其一即可启用真实首筛（否则使用演示模式）：
+服务端不保存、也不读取任何模型 Key；旧的服务端出钱首筛代理 `/api/screening` 已关闭（固定返回 410）。
 
-```bash
-ANTHROPIC_API_KEY=sk-ant-...     # 经无状态代理
-# 或
-DEEPSEEK_API_KEY=sk-...
-# 免费配额（默认 10/天，可收紧）
-NEXT_PUBLIC_QUOTA_PER_DAY=10
-```
+在「设置 → AI 模型配置（BYOK）」填自己的 Key 即可启用真实首筛、深度体检、对话改写、JD 语义分析和 HR 追问：支持 Anthropic、DeepSeek、火山方舟 Coding Plan 和自定义 OpenAI 兼容接口。Key 只持久化在本机；预设模型因浏览器跨域限制，经 `/api/llm` 无状态转发（Key、简历与响应均不保存），自定义接口由浏览器直连。未配置 Key 时只展示明确标注的功能预览，不生成伪造的分数或改写。
 
-也可以在「设置 → AI 模型配置（BYOK）」填自己的 Key：支持 Anthropic、DeepSeek、火山方舟 Coding Plan 和自定义 OpenAI 兼容接口。Key 只持久化在本机；预设模型因浏览器跨域限制，经 `/api/llm` 无状态转发（Key、简历与响应均不保存），自定义接口由浏览器直连。
+可选环境变量：`NEXT_PUBLIC_SITE_URL`（正式域名，默认 `https://resume.esaylab.com`）、`SHARE_DB_PATH`（分享快照 SQLite 路径）、`BAIDU_SITE_VERIFICATION`（覆盖百度站长验证值）。
 
 ## 架构速览
 
@@ -90,14 +84,14 @@ NEXT_PUBLIC_QUOTA_PER_DAY=10
 ├── HR Agent 人格（5 个，黑话代称）       web/src/lib/agents
 └── 分享快照 + Canvas 分享图              web/src/lib/share.ts
 
-后端（极薄）  web/src/app/api/{llm,screening,share}
+后端（极薄）  web/src/app/api/{llm,share,health,page-view}（screening 已关闭，返回 410）
 └── 分享快照 SQLite（WAL，30 天 TTL）       web/src/lib/share-store.ts
 ```
 
 ## 隐私三红线
 
 1. **数据本地**：简历/首筛历史只存浏览器 IndexedDB，服务端零持久化（除主动分享的脱敏快照，30 天 TTL）。
-2. **无状态代理**：后端只转发模型请求，不持久化 Key、简历或响应；服务端 IP 限流和日总量熔断仍是待办，不能把浏览器配额写成服务端防护。
+2. **无状态代理**：后端只转发模型请求，不持久化 Key、简历或响应；`/api/llm` 与 `/api/share` 有请求体上限、单 IP 与全局限流（单机进程内存计数，重启清零；水平扩容前需换共享存储）。
 3. **BYOK 透明**：Key 只持久化在本机；预设模型经无状态代理，自定义兼容接口可由浏览器直连。实际目标端点与发送内容可在隐私检查器中查看。
 
 隐私页内置「网络请求检查器」，可自行审计每次 AI 调用发送的内容。

@@ -138,7 +138,7 @@ export default function ResumeBuilderPage() {
 
         <RelatedLinks
           links={[
-            { href: "/ai-resume-review", label: "AI 简历体检：五维打分怎么算" },
+            { href: "/ai-resume-review", label: "AI 简历体检：七维打分怎么算" },
             { href: "/ats-resume-check", label: "ATS 检查：原理与常见失败" },
             { href: "/resume-templates", label: "12 套简历模板总览" },
             { href: "/resume-examples", label: "完整简历示例库" },
