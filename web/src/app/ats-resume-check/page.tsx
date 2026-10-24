@@ -159,7 +159,7 @@ export default function AtsResumeCheckPage() {
         <RelatedLinks
           links={[
             { href: "/resume-templates", label: "12 套模板的 ATS 风险实测" },
-            { href: "/ai-resume-review", label: "AI 简历体检：五维打分" },
+            { href: "/ai-resume-review", label: "AI 简历体检：七维打分" },
             { href: "/methodology/resume-checkup", label: "体检方法论与实测方法" },
             { href: "/resume-builder", label: "免费在线简历制作器" },
           ]}

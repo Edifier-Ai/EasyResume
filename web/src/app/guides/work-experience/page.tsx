@@ -54,7 +54,7 @@ export default function WorkExperienceGuidePage() {
         back={{ href: "/guides", label: "返回指南中心" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-14" method="写法与体检引擎的量化密度/弱动词规则一致" article={{ title: "工作经历怎么写：让每条都有分量", path: "/guides/work-experience" }} />
+        <Byline updated="2026-08-14" method="写法与体检引擎的成果证据/弱动词规则一致" article={{ title: "工作经历怎么写：让每条都有分量", path: "/guides/work-experience" }} />
 
         <Tldr>
           工作经历按「公司 · 职位 · 时间 · 成果」四要素写，每条成果用强动词开头并量化结果；

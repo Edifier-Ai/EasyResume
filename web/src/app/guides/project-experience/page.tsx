@@ -31,7 +31,7 @@ export default function ProjectExperienceGuidePage() {
         back={{ href: "/guides", label: "返回指南中心" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-14" method="写法与体检引擎的量化密度规则一致" article={{ title: "项目经历怎么写：写出「你」的那部分", path: "/guides/project-experience" }} />
+        <Byline updated="2026-08-14" method="写法与体检引擎的成果证据规则一致" article={{ title: "项目经历怎么写：写出「你」的那部分", path: "/guides/project-experience" }} />
 
         <Tldr>
           项目条目 = 项目是什么 + 你做了什么 + 可验证的结果。关键是写清「你独立完成了什么」，
