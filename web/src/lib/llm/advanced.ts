@@ -73,6 +73,53 @@ function currentConfig(): ModelConfig {
   };
 }
 
+type ModelCallParams = Parameters<typeof callModelText>[0];
+
+const JSON_RETRY_HINT =
+  "上一次输出无法被程序解析。请只输出一个符合上述结构的完整 JSON，不要附加解释文字。";
+const TRUNCATED_RETRY_HINT =
+  "上一次输出过长被截断。请精简每个字段的措辞、减少条目数量，并输出完整 JSON。";
+
+/**
+ * 结构化调用统一出口：解析失败或输出被截断时，带纠错提示再试一次
+ * （截断时同时放宽输出额度），与首筛的二次校验口径一致。
+ */
+async function callModelJson<T>(
+  params: ModelCallParams,
+  parse: (raw: string) => T
+): Promise<T> {
+  let prompt = params.prompt;
+  let maxTokens = params.maxTokens;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const raw = await callModelText({ ...params, prompt, maxTokens });
+      return parse(raw);
+    } catch (error) {
+      if (attempt > 0 || !(error instanceof ModelError) || params.signal?.aborted) throw error;
+      if (error.kind === "truncated") {
+        maxTokens = Math.min(5000, Math.round((maxTokens ?? 1200) * 1.6));
+        prompt = `${params.prompt}\n\n${TRUNCATED_RETRY_HINT}`;
+        continue;
+      }
+      if (error.kind === "parse") {
+        prompt = `${params.prompt}\n\n${JSON_RETRY_HINT}`;
+        continue;
+      }
+      throw error;
+    }
+  }
+}
+
+/** 部分模型会把数组包一层对象（{"followups":[...]}），取第一个数组字段。 */
+function unwrapArray(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (value && typeof value === "object") {
+    const nested = Object.values(value as Record<string, unknown>).find(Array.isArray);
+    if (nested) return nested;
+  }
+  throw new ModelError("parse", "模型返回的追问不是数组");
+}
+
 function extractJson<T>(raw: string): T {
   let text = raw.trim();
   const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -242,14 +289,15 @@ export async function runDeepCheckup(
   signal?: AbortSignal
 ): Promise<DeepCheckupResult> {
   const corpus = resumeEvidenceCorpus(resume);
-  const raw = await callModelText({
-    config: currentConfig(),
-    maxTokens: 2600,
-    temperature: 0.2,
-    signal,
-    system:
-      "你是严谨的资深招聘顾问。你审计的是简历文本质量，不是给候选人的真实能力或人品下结论。只根据逐字证据判断，不编造经历；不确定时明确降低置信度。",
-    prompt: `对这份简历做深度体检。下方本地规则报告是可解释基线，不要机械重复分数；重点补充岗位定位、经历叙事、成果证据、可信边界、信息层级和招聘决策风险。
+  return callModelJson(
+    {
+      config: currentConfig(),
+      maxTokens: 3000,
+      temperature: 0.2,
+      signal,
+      system:
+        "你是严谨的资深招聘顾问。你审计的是简历文本质量，不是给候选人的真实能力或人品下结论。只根据逐字证据判断，不编造经历；不确定时明确降低置信度。",
+      prompt: `对这份简历做深度体检。下方本地规则报告是可解释基线，不要机械重复分数；重点补充岗位定位、经历叙事、成果证据、可信边界、信息层级和招聘决策风险。
 
 审计顺序：
 1. 先确认求职目标与最近经历能否在 10 秒内对应。
@@ -273,31 +321,37 @@ export async function runDeepCheckup(
 
 本地规则报告：${JSON.stringify(localReport)}
 带定位 ID 的简历：${resumeWithIds(resume)}`,
-  });
-  const parsed = extractJson<DeepCheckupResult>(raw);
-  return {
-    summary: String(parsed.summary ?? ""),
-    strengths: filterSupportedStatements(parsed.strengths, corpus, 4),
-    risks: Array.isArray(parsed.risks)
-      ? parsed.risks.slice(0, 8).map((risk) => {
-          const evidence = supportedEvidence(risk.evidence, corpus);
-          const requestedConfidence = ["high", "medium", "low"].includes(risk.confidence)
-            ? risk.confidence
-            : "low";
-          return {
-            title: String(risk.title ?? "待确认风险"),
-            evidence: evidence ?? "未找到可逐字核对的简历证据",
-            impact: String(risk.impact ?? ""),
-            action: String(risk.action ?? ""),
-            confidence: evidence ? requestedConfidence : "low",
-          };
-        })
-      : [],
-    priorityActions: Array.isArray(parsed.priorityActions)
-      ? parsed.priorityActions.map(String).slice(0, 5)
-      : [],
-    edits: cleanEdits(parsed.edits, resume).slice(0, 4),
-  };
+    },
+    (raw) => {
+      const parsed = extractJson<DeepCheckupResult>(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new ModelError("parse", "模型返回的深度体检结构不完整");
+      }
+      return {
+        summary: String(parsed.summary ?? ""),
+        strengths: filterSupportedStatements(parsed.strengths, corpus, 4),
+        risks: Array.isArray(parsed.risks)
+          ? parsed.risks.slice(0, 8).map((risk) => {
+              const evidence = supportedEvidence(risk.evidence, corpus);
+              const requestedConfidence = ["high", "medium", "low"].includes(risk.confidence)
+                ? risk.confidence
+                : "low";
+              return {
+                title: String(risk.title ?? "待确认风险"),
+                evidence: evidence ?? "未找到可逐字核对的简历证据",
+                impact: String(risk.impact ?? ""),
+                action: String(risk.action ?? ""),
+                confidence: evidence ? requestedConfidence : "low",
+              };
+            })
+          : [],
+        priorityActions: Array.isArray(parsed.priorityActions)
+          ? parsed.priorityActions.map(String).slice(0, 5)
+          : [],
+        edits: cleanEdits(parsed.edits, resume).slice(0, 4),
+      };
+    }
+  );
 }
 
 export async function analyzeJdSemantic(
@@ -307,14 +361,15 @@ export async function analyzeJdSemantic(
   signal?: AbortSignal
 ): Promise<JdSemanticResult> {
   const corpus = resumeEvidenceCorpus(resume);
-  const raw = await callModelText({
-    config: currentConfig(),
-    maxTokens: 2600,
-    temperature: 0.2,
-    signal,
-    system:
-      "你是招聘需求分析师。区分必须项、加分项和表面关键词；没有证据的能力不能算匹配，也不能写进改写。",
-    prompt: `分析简历与 JD 的语义差距，并给出可审阅的针对性改写。严禁为了命中 JD 编造经历、技能、数字或职责。
+  return callModelJson(
+    {
+      config: currentConfig(),
+      maxTokens: 3000,
+      temperature: 0.2,
+      signal,
+      system:
+        "你是招聘需求分析师。区分必须项、加分项和表面关键词；没有证据的能力不能算匹配，也不能写进改写。",
+      prompt: `分析简历与 JD 的语义差距，并给出可审阅的针对性改写。严禁为了命中 JD 编造经历、技能、数字或职责。
 
 评分协议：
 - 先把 JD 拆成必须项、岗位职责、加分项；同义表达算匹配，只有关键词重合不算充分匹配。
@@ -339,30 +394,35 @@ export async function analyzeJdSemantic(
 JD：${jd}
 本地关键词基线：${JSON.stringify(localResult)}
 带定位 ID 的简历：${resumeWithIds(resume)}`,
-  });
-  const parsed = extractJson<JdSemanticResult>(raw);
-  return {
-    fitScore: Math.max(0, Math.min(100, Math.round(Number(parsed.fitScore) || 0))),
-    summary: String(parsed.summary ?? ""),
-    matchedStrengths: filterSupportedStatements(parsed.matchedStrengths, corpus, 6),
-    gaps: Array.isArray(parsed.gaps)
-      ? parsed.gaps.slice(0, 8).map((gap) => {
-          const evidenceText = String(gap.evidence ?? "未找到");
-          const evidence = supportedEvidence(evidenceText, corpus);
-          return {
-            requirement: String(gap.requirement ?? ""),
-            evidence: /未找到|未提供/.test(evidenceText)
-              ? "未找到"
-              : evidence ?? "未找到可逐字核对的简历证据",
-            priority: ["high", "medium", "low"].includes(gap.priority)
-              ? gap.priority
-              : "low",
-            action: String(gap.action ?? ""),
-          };
-        })
-      : [],
-    rewrites: cleanEdits(parsed.rewrites, resume),
-  };
+    },
+    (raw) => {
+      const parsed = extractJson<JdSemanticResult>(raw);
+      const fitScore = Number(parsed?.fitScore);
+      if (!Number.isFinite(fitScore)) throw new ModelError("parse", "模型输出缺少 JD 匹配分");
+      return {
+        fitScore: Math.max(0, Math.min(100, Math.round(fitScore))),
+        summary: String(parsed.summary ?? ""),
+        matchedStrengths: filterSupportedStatements(parsed.matchedStrengths, corpus, 6),
+        gaps: Array.isArray(parsed.gaps)
+          ? parsed.gaps.slice(0, 8).map((gap) => {
+              const evidenceText = String(gap.evidence ?? "未找到");
+              const evidence = supportedEvidence(evidenceText, corpus);
+              return {
+                requirement: String(gap.requirement ?? ""),
+                evidence: /未找到|未提供/.test(evidenceText)
+                  ? "未找到"
+                  : evidence ?? "未找到可逐字核对的简历证据",
+                priority: ["high", "medium", "low"].includes(gap.priority)
+                  ? gap.priority
+                  : "low",
+                action: String(gap.action ?? ""),
+              };
+            })
+          : [],
+        rewrites: cleanEdits(parsed.rewrites, resume),
+      };
+    }
+  );
 }
 
 export async function chatResumeCoach(
@@ -374,14 +434,15 @@ export async function chatResumeCoach(
     .slice(-10)
     .map((message) => `${message.role === "user" ? "用户" : "顾问"}：${message.content}`)
     .join("\n");
-  const raw = await callModelText({
-    config: currentConfig(),
-    maxTokens: 1800,
-    temperature: 0.35,
-    signal,
-    system:
-      "你是循证的简历陪练。你的任务是帮助用户把已有事实表达清楚，而不是替用户虚构更漂亮的故事。先澄清目标和事实，再提出修改；所有改动必须让用户确认后才能应用。",
-    prompt: `根据多轮对话回答用户，并保持上下文目标一致。
+  return callModelJson(
+    {
+      config: currentConfig(),
+      maxTokens: 2000,
+      temperature: 0.35,
+      signal,
+      system:
+        "你是循证的简历陪练。你的任务是帮助用户把已有事实表达清楚，而不是替用户虚构更漂亮的故事。先澄清目标和事实，再提出修改；所有改动必须让用户确认后才能应用。",
+      prompt: `根据多轮对话回答用户，并保持上下文目标一致。
 
 对话策略：
 - 先判断用户是在求诊断、补事实、改写还是比较版本；不要每轮都重复总评。
@@ -398,12 +459,14 @@ export async function chatResumeCoach(
 ${history}
 
 带定位 ID 的简历：${resumeWithIds(resume)}`,
-  });
-  const parsed = extractJson<CoachResponse>(raw);
-  return {
-    message: String(parsed.message ?? "我需要更多信息才能给出可靠建议。"),
-    edits: cleanEdits(parsed.edits, resume),
-  };
+    },
+    (raw) => {
+      const parsed = extractJson<CoachResponse>(raw);
+      const message = typeof parsed?.message === "string" ? parsed.message.trim() : "";
+      if (!message) throw new ModelError("parse", "模型没有给出回复内容");
+      return { message, edits: cleanEdits(parsed.edits, resume) };
+    }
+  );
 }
 
 export async function runHrFollowup(params: {
@@ -414,14 +477,21 @@ export async function runHrFollowup(params: {
   signal?: AbortSignal;
 }): Promise<HrFollowup[]> {
   const { resume, report, round, answers, signal } = params;
-  const raw = await callModelText({
-    config: currentConfig(),
-    maxTokens: 1800,
-    temperature: 0.3,
-    signal,
-    system:
-      "你模拟五位不同招聘偏好的面试官。追问必须紧扣简历、首筛意见和用户上一轮回答；只验证证据，不做人身攻击、不臆测、不诱导用户编造。",
-    prompt: `生成 HR 第 ${round} 轮追问，每位首筛 HR 恰好一题且关注点不得重复。
+  const allowed = new Set(report.results.map((result) => result.agentId));
+  const followupCorpus = [
+    resumeToPromptText(resume),
+    JSON.stringify(report.results),
+    ...Object.values(answers ?? {}),
+  ].join("\n");
+  return callModelJson(
+    {
+      config: currentConfig(),
+      maxTokens: 1800,
+      temperature: 0.3,
+      signal,
+      system:
+        "你模拟五位不同招聘偏好的面试官。追问必须紧扣简历、首筛意见和用户上一轮回答；只验证证据，不做人身攻击、不臆测、不诱导用户编造。",
+      prompt: `生成 HR 第 ${round} 轮追问，每位首筛 HR 恰好一题且关注点不得重复。
 
 追问协议：
 - 第二轮：从该 HR 的首筛 roast/suggestion 中选择一个最影响判断的证据缺口。优先追问角色边界、决策、方法、范围、产出、协作或权衡；只有原文声称了数字结果时才追问数字口径，不能把“没有数字”当成唯一问题。
@@ -435,29 +505,32 @@ export async function runHrFollowup(params: {
 首筛报告：${JSON.stringify(report.results)}
 ${round === 3 ? `第二轮回答：${JSON.stringify(answers ?? {})}` : ""}
 简历：${resumeToPromptText(resume)}`,
-  });
-  const allowed = new Set(report.results.map((result) => result.agentId));
-  const followupCorpus = [
-    resumeToPromptText(resume),
-    JSON.stringify(report.results),
-    ...Object.values(answers ?? {}),
-  ].join("\n");
-  const seenAgents = new Set<string>();
-  const parsed = extractJson<HrFollowup[]>(raw);
-  return (Array.isArray(parsed) ? parsed : [])
-    .filter((item) => {
-      const agentId = String(item.agentId);
-      const question = String(item.question ?? "");
-      if (!allowed.has(agentId) || seenAgents.has(agentId)) return false;
-      if (!supportedEvidence(question, followupCorpus)) return false;
-      seenAgents.add(agentId);
-      return true;
-    })
-    .slice(0, 5)
-    .map((item) => ({
-      agentId: String(item.agentId),
-      question: String(item.question ?? ""),
-      intent: String(item.intent ?? ""),
-      feedback: item.feedback ? String(item.feedback) : undefined,
-    }));
+    },
+    (raw) => {
+      const seenAgents = new Set<string>();
+      const parsed = unwrapArray(extractJson<unknown>(raw)) as HrFollowup[];
+      const followups = parsed
+        .filter((item) => {
+          if (!item || typeof item !== "object") return false;
+          const agentId = String(item.agentId);
+          const question = String(item.question ?? "");
+          if (!allowed.has(agentId) || seenAgents.has(agentId)) return false;
+          if (!supportedEvidence(question, followupCorpus)) return false;
+          seenAgents.add(agentId);
+          return true;
+        })
+        .slice(0, 5)
+        .map((item) => ({
+          agentId: String(item.agentId),
+          question: String(item.question ?? ""),
+          intent: String(item.intent ?? ""),
+          feedback: item.feedback ? String(item.feedback) : undefined,
+        }));
+      if (followups.length === 0) {
+        // 全部被证据校验过滤掉时重试一次，而不是给用户一个空白面板。
+        throw new ModelError("parse", "模型生成的追问都无法在简历或首筛意见中找到依据");
+      }
+      return followups;
+    }
+  );
 }

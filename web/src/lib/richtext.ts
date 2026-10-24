@@ -15,8 +15,38 @@ function decodeEntities(s: string): string {
     .replace(/&#39;/g, "'");
 }
 
+/**
+ * 无 DOM 环境（服务端渲染、node 测试、真实模型验收脚本）的等价实现：
+ * 编辑器只产出 p/div/h1-4/ul/ol/li/br 与行内标签，按块级标签切行即可。
+ */
+function htmlToLinesWithoutDom(html: string): string[] {
+  const lines: string[] = [];
+  const blocks = html
+    // Tiptap 的列表项内层还包一层 <p>，先并入 <li>，否则 bullet 标记会和正文被切开
+    .replace(/<li([^>]*)>\s*<p[^>]*>/gi, "<li$1>")
+    .replace(/<\/p>\s*<\/li>/gi, "</li>")
+    .replace(/<br\s*\/?>/gi, "\n\u0000\n")
+    .replace(/<li[^>]*>/gi, "\n\u0001")
+    .replace(/<\/(p|div|h[1-4]|li|ul|ol)>|<(p|div|h[1-4]|ul|ol)(\s[^>]*)?>/gi, "\n")
+    .split("\n");
+  for (const block of blocks) {
+    if (block === "\u0000") {
+      lines.push("");
+      continue;
+    }
+    const bullet = block.startsWith("\u0001");
+    const text = decodeEntities(block.replace(/^\u0001/, "").replace(/<[^>]+>/g, "")).trim();
+    if (text) lines.push(bullet ? `• ${text}` : text);
+  }
+  return lines;
+}
+
 export function htmlToLines(html: string): string[] {
   if (!html) return [];
+  if (typeof document === "undefined") {
+    const lines = htmlToLinesWithoutDom(html);
+    return lines.filter((l, i) => !(l === "" && lines[i - 1] === ""));
+  }
   const root = document.createElement("div");
   root.innerHTML = html;
   const lines: string[] = [];

@@ -10,7 +10,7 @@ import {
   createResume,
   emptyBasics,
 } from "../schema";
-import { LlmError } from "./client";
+import { LlmError, toLlmError } from "./client";
 import { useSettings } from "../settings";
 import { callModelText, ModelError } from "./provider";
 
@@ -487,12 +487,7 @@ export async function enhanceResumeWithLlm(
       signal: options.signal,
     });
   } catch (error) {
-    if (error instanceof ModelError) {
-      throw new LlmError(error.kind === "config" ? "unknown" : error.kind, error.message, {
-        status: error.status,
-        cause: error.cause,
-      });
-    }
+    if (error instanceof ModelError) throw toLlmError(error);
     throw error;
   }
 

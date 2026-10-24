@@ -70,6 +70,14 @@ pnpm dev        # http://localhost:3000
 
 在「设置 → AI 模型配置（BYOK）」填自己的 Key 即可启用真实首筛、深度体检、对话改写、JD 语义分析和 HR 追问：支持 Anthropic、DeepSeek、火山方舟 Coding Plan 和自定义 OpenAI 兼容接口。Key 只持久化在本机；预设模型因浏览器跨域限制，经 `/api/llm` 无状态转发（Key、简历与响应均不保存），自定义接口由浏览器直连。未配置 Key 时只展示明确标注的功能预览，不生成伪造的分数或改写。
 
+用自己的 Key 跑一遍真实模型验收：首筛 ×5、深度体检、JD 语义分析、对话改写和 HR 二/三轮追问（会产生少量费用，CI 中自动跳过）：
+
+```bash
+cd web
+LLM_E2E_PROVIDER=deepseek LLM_E2E_API_KEY=sk-... pnpm test:llm
+# 可选：LLM_E2E_MODEL、LLM_E2E_BASE_URL（openai-compatible 必填）
+```
+
 可选环境变量：`NEXT_PUBLIC_SITE_URL`（正式域名，默认 `https://resume.esaylab.com`）、`SHARE_DB_PATH`（分享快照 SQLite 路径）、`BAIDU_SITE_VERIFICATION`（覆盖百度站长验证值）。
 
 ## 架构速览

@@ -104,9 +104,13 @@ export async function POST(request: Request) {
       prompt,
       system,
       maxTokens: Math.max(1, Math.min(5000, Number(body.maxTokens) || 1200)),
-      temperature: Math.max(0, Math.min(1, Number(body.temperature) || 0)),
+      temperature:
+        body.temperature === undefined
+          ? undefined
+          : Math.max(0, Math.min(1, Number(body.temperature) || 0)),
       signal: request.signal,
       timeoutMs: 90_000,
+      allowTruncated: body.allowTruncated === true,
     });
     console.info("[llm] request complete", {
       requestId,
@@ -131,7 +135,7 @@ export async function POST(request: Request) {
         durationMs: Date.now() - startedAt,
       });
       return NextResponse.json(
-        { error: error.message },
+        { error: error.message, kind: error.kind },
         { status, headers: { "cache-control": "no-store", "x-request-id": requestId } }
       );
     }

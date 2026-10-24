@@ -189,12 +189,21 @@ function humanizeError(
       return { message: "网络不通，请求没发出去，检查连接后重试", needsSettings: false };
     }
     if (err.kind === "parse") {
-      return { message: "收到了意料之外的响应格式，请重试", needsSettings: false };
+      return { message: "模型输出没通过校验（格式或引用对不上原文），请重试", needsSettings: false };
+    }
+    if (err.kind === "refusal") {
+      return { message: "模型拒绝回答这次请求，可换个模型再试", needsSettings: false };
     }
     if (err.kind === "http") {
       const s = err.status ?? 0;
       if ((s === 401 || s === 403) && useByok) {
         return { message: "Key 无效或已过期，请到设置检查一下", needsSettings: true };
+      }
+      if ((s === 400 || s === 404) && useByok) {
+        return {
+          message: `模型服务拒绝了请求（HTTP ${s}），多半是模型名称写错或该 Key 无权使用此模型，请到设置检查`,
+          needsSettings: true,
+        };
       }
       if (s === 429) {
         return { message: "触发限流了，稍等一会儿再试", needsSettings: false };

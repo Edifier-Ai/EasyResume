@@ -1,7 +1,7 @@
 import type { AgentPersona, Resume, ScreeningResult } from "../types";
 import { htmlToText } from "../richtext";
 import type { Provider } from "../settings";
-import { callModelText, ModelError, type ModelConfig } from "./provider";
+import { callModelText, ModelError, PROVIDER_PRESETS, type ModelConfig } from "./provider";
 
 /**
  * LLM 客户端（Epic 5 隐私架构）。
@@ -14,7 +14,18 @@ import { callModelText, ModelError, type ModelConfig } from "./provider";
 /** 点评犀利度（持久化于 settings，Q5：演示文案与真实 prompt 双侧消费） */
 export type RoastLevel = "mild" | "sharp";
 
-export type LlmErrorKind = "network" | "http" | "parse" | "unknown";
+export type LlmErrorKind = "network" | "http" | "parse" | "refusal" | "unknown";
+
+/** provider 层错误 → 首筛/导入侧错误：截断按解析失败处理，配置错误归入 unknown */
+export function toLlmError(error: ModelError): LlmError {
+  const kind: LlmErrorKind =
+    error.kind === "truncated"
+      ? "parse"
+      : error.kind === "config"
+        ? "unknown"
+        : error.kind;
+  return new LlmError(kind, error.message, { status: error.status, cause: error.cause });
+}
 
 /**
  * 结构化 LLM 调用错误（F4-3 / G3）：
@@ -203,7 +214,12 @@ export function parseScreeningResult(
   } catch (err) {
     throw new LlmError("parse", "模型返回的内容无法解析", { cause: err });
   }
-  const score = Math.max(0, Math.min(100, Math.round(Number(obj.firstImpressionScore) || 0)));
+  const rawScore = Number(obj.firstImpressionScore);
+  if (obj.firstImpressionScore === undefined || obj.firstImpressionScore === null || !Number.isFinite(rawScore)) {
+    // 缺分数时不能默默记成 0 分“未通过”，交给上层带纠错提示重试。
+    throw new LlmError("parse", "模型输出缺少第一印象分");
+  }
+  const score = Math.max(0, Math.min(100, Math.round(rawScore)));
   const sections = validSectionIds(resumeText);
   const itemTargets = validItemTargets(resumeText);
   const requestedSectionId = String(obj.suggestion?.targetSectionId ?? "").trim();
@@ -283,24 +299,33 @@ export async function callByok(
 ): Promise<ScreeningResult> {
   const prompt = buildUserPrompt(agent, resumeText, roastLevel);
   try {
-    const defaults =
-      provider === "anthropic"
-        ? { baseUrl: "https://api.anthropic.com/v1", model: "claude-sonnet-4-5" }
-        : { baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" };
+    const preset = PROVIDER_PRESETS[provider];
+    const defaults = { baseUrl: preset.baseUrl, model: preset.model };
     let attemptPrompt = prompt;
+    // suggested 允许约 1600 字的完整候选正文，额度过小会把 JSON 截断在半路。
+    let maxTokens = 1500;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const raw = await callModelText({
-        config: { provider, apiKey, ...(override ?? defaults) },
-        prompt: attemptPrompt,
-        maxTokens: 700,
-        temperature: attempt === 0 ? 0.4 : 0.2,
-        signal,
-        timeoutMs: 90_000,
-      });
       try {
+        const raw = await callModelText({
+          config: { provider, apiKey, ...(override ?? defaults) },
+          prompt: attemptPrompt,
+          maxTokens,
+          temperature: attempt === 0 ? 0.4 : 0.2,
+          signal,
+          timeoutMs: 90_000,
+        });
         return parseScreeningResult(raw, agent.id, resumeText);
       } catch (error) {
-        if (attempt === 0 && error instanceof LlmError && error.kind === "parse") {
+        if (attempt > 0) throw error;
+        if (error instanceof ModelError && error.kind === "truncated") {
+          maxTokens = 2400;
+          attemptPrompt = `${prompt}\n\n上一次输出过长被截断。请压缩 roast 与 suggestion.text，suggested 只写目标条目的正文，并重新输出完整 JSON。`;
+          continue;
+        }
+        if (
+          (error instanceof LlmError && error.kind === "parse") ||
+          (error instanceof ModelError && error.kind === "parse")
+        ) {
           attemptPrompt = `${prompt}\n\n上一次输出未通过程序校验：JSON 格式、逐字证据、sectionId 或 itemId 至少有一项不合格。请重新阅读目标条目，evidence 只复制该条逐字原文，不要在可见文案中写任何 ID，并重新输出完整 JSON。`;
           continue;
         }
@@ -309,12 +334,7 @@ export async function callByok(
     }
     throw new LlmError("parse", "模型输出连续两次未通过校验");
   } catch (error) {
-    if (error instanceof ModelError) {
-      throw new LlmError(error.kind === "config" ? "unknown" : error.kind, error.message, {
-        status: error.status,
-        cause: error.cause,
-      });
-    }
+    if (error instanceof ModelError) throw toLlmError(error);
     throw error;
   }
 }
