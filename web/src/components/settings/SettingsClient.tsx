@@ -152,21 +152,23 @@ export function SettingsClient() {
       return;
     }
     setTest({ status: "running" });
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 15000);
     try {
       await callModelText({
         config: { provider, apiKey: key, baseUrl, model },
         prompt: "只回复 OK",
-        maxTokens: 8,
+        maxTokens: 16,
         temperature: 0,
-        signal: ctrl.signal,
+        // 只验证连通性：短回复被截断也算通过
+        allowTruncated: true,
+        timeoutMs: 20_000,
       });
       setTest({ status: "ok", detail: `连接成功：${PROVIDER_PRESETS[provider].label} · ${model}` });
       toast.success("API 测试连接通过");
     } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        setTest({ status: "fail", detail: "连接超时（15 秒），检查网络后重试" });
+      if (err instanceof ModelError && err.kind === "network" && err.message.includes("超时")) {
+        setTest({ status: "fail", detail: "连接超时（20 秒），检查网络后重试" });
+      } else if (err instanceof ModelError && (err.status === 400 || err.status === 404)) {
+        setTest({ status: "fail", detail: `模型商拒绝了请求：${err.message}。多半是模型名称写错或该 Key 无权使用此模型` });
       } else if (err instanceof ModelError && (err.status === 401 || err.status === 403)) {
         setTest({ status: "fail", detail: "Key 无效或已过期（模型商拒绝了它），请核对后重试" });
       } else if (err instanceof ModelError && err.status === 429) {
@@ -181,8 +183,6 @@ export function SettingsClient() {
           detail: err instanceof Error ? err.message : "连不上模型商，检查网络或代理设置后重试",
         });
       }
-    } finally {
-      clearTimeout(timer);
     }
   }
 

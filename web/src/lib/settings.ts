@@ -33,7 +33,7 @@ export const useSettings = create<SettingsState>()(
       provider: "anthropic",
       apiKey: "",
       baseUrl: "https://api.anthropic.com/v1",
-      model: "claude-sonnet-4-5",
+      model: "claude-opus-5-5",
       roastLevel: "sharp",
       checkupCollapsed: true,
 

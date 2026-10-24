@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.mjs\" \"src/**/*.test.mts\" \"src/**/*.test.ts\" && vitest run",
     "test:watch": "vitest",
+    "test:llm": "vitest run src/lib/llm/live.vitest.ts",
     "test:e2e": "playwright test",
     "test:e2e:standalone": "node scripts/run-playwright-standalone.mjs",
     "seo:audit": "node scripts/seo-audit.mjs",

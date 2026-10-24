@@ -1,6 +1,29 @@
 import type { Provider } from "../settings";
 
-export type ModelErrorKind = "network" | "http" | "parse" | "config" | "unknown";
+export type ModelErrorKind =
+  | "network"
+  | "http"
+  | "parse"
+  | "config"
+  /** 输出撞到 max_tokens 被截断：JSON 几乎必然不完整，调用侧可加大额度重试 */
+  | "truncated"
+  /** 模型或其安全策略拒绝回答（Anthropic stop_reason=refusal / OpenAI content_filter） */
+  | "refusal"
+  | "unknown";
+
+const MODEL_ERROR_KINDS: ReadonlySet<string> = new Set<ModelErrorKind>([
+  "network",
+  "http",
+  "parse",
+  "config",
+  "truncated",
+  "refusal",
+  "unknown",
+]);
+
+export function isModelErrorKind(value: unknown): value is ModelErrorKind {
+  return typeof value === "string" && MODEL_ERROR_KINDS.has(value);
+}
 
 export class ModelError extends Error {
   readonly kind: ModelErrorKind;
@@ -34,7 +57,7 @@ export const PROVIDER_PRESETS: Record<
   anthropic: {
     label: "Anthropic（Claude）",
     baseUrl: "https://api.anthropic.com/v1",
-    model: "claude-sonnet-4-5",
+    model: "claude-opus-5-5",
     keyPlaceholder: "sk-ant-…",
   },
   deepseek: {
@@ -69,6 +92,97 @@ export function openAiChatEndpoint(baseUrl: string): string {
     : `${normalized}/chat/completions`;
 }
 
+/**
+ * Claude 新世代模型的请求面差异（按模型名判断，用户可在设置里填任意型号）：
+ * - Opus 4.7+ / Sonnet 5+ / Haiku 5+ / Fable / Mythos 不再接受自定义 temperature，传了直接 400；
+ * - Opus 5+ / Sonnet 5+ / Haiku 5+ / Fable / Mythos 默认开启思考，思考 token 计入 max_tokens，
+ *   content 里 text 块前面会先出现 thinking 块。
+ * 旧型号（如 claude-sonnet-4-5）保持原请求形态。
+ */
+export function claudeModelTraits(model: string): {
+  acceptsTemperature: boolean;
+  thinksByDefault: boolean;
+} {
+  const match = model.trim().toLowerCase().match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:$|-)/);
+  if (!match) return { acceptsTemperature: true, thinksByDefault: false };
+  const [, family, majorText, minorText] = match;
+  const major = Number(majorText);
+  const minor = Number(minorText ?? 0);
+  if (family === "fable" || family === "mythos" || major >= 5) {
+    return { acceptsTemperature: false, thinksByDefault: true };
+  }
+  if (family === "opus" && major === 4 && minor >= 7) {
+    return { acceptsTemperature: false, thinksByDefault: false };
+  }
+  return { acceptsTemperature: true, thinksByDefault: false };
+}
+
+/** 思考常开的模型额外留给思考的输出额度（短任务用 low effort，通常远用不完） */
+const THINKING_HEADROOM_TOKENS = 4096;
+
+export function anthropicRequestBody(params: {
+  model: string;
+  prompt: string;
+  system?: string;
+  maxTokens?: number;
+  temperature?: number;
+}): Record<string, unknown> {
+  const traits = claudeModelTraits(params.model);
+  const maxTokens = params.maxTokens ?? 1200;
+  return {
+    model: params.model,
+    max_tokens: traits.thinksByDefault ? maxTokens + THINKING_HEADROOM_TOKENS : maxTokens,
+    ...(traits.acceptsTemperature ? { temperature: params.temperature ?? 0.3 } : {}),
+    // 简历体检/首筛都是短结构化任务，低思考强度即可，避免拖慢 5 路并发首筛。
+    ...(traits.thinksByDefault ? { output_config: { effort: "low" } } : {}),
+    ...(params.system ? { system: params.system } : {}),
+    messages: [{ role: "user", content: params.prompt }],
+  };
+}
+
+/** 从上游响应里取出全部可见文本，并把截断/拒答翻译成明确的错误。 */
+export function extractModelText(
+  provider: Provider,
+  data: unknown,
+  options: { allowTruncated?: boolean } = {}
+): string {
+  let text = "";
+  let stop = "";
+  if (provider === "anthropic") {
+    const body = data as {
+      content?: Array<{ type?: string; text?: string }>;
+      stop_reason?: string;
+    };
+    text = (body?.content ?? [])
+      .filter((block) => (block.type ?? "text") === "text" && typeof block.text === "string")
+      .map((block) => block.text)
+      .join("");
+    stop = body?.stop_reason ?? "";
+    if (stop === "refusal") throw new ModelError("refusal", "模型拒绝回答这次请求，可换个模型或调整内容后重试");
+    if (stop === "max_tokens") stop = "length";
+  } else {
+    const body = data as {
+      choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }>;
+    };
+    const choice = body?.choices?.[0];
+    const content = choice?.message?.content;
+    text = typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .map((part) => (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string" ? (part as { text: string }).text : ""))
+            .join("")
+        : "";
+    stop = choice?.finish_reason ?? "";
+    if (stop === "content_filter") throw new ModelError("refusal", "模型服务的内容策略拦截了这次请求，可调整内容后重试");
+  }
+  if (stop === "length" && !options.allowTruncated) {
+    throw new ModelError("truncated", "模型输出超出长度上限被截断，请重试");
+  }
+  if (!text.trim()) throw new ModelError("parse", "模型没有返回可用文本");
+  return text;
+}
+
 export async function callModelText(params: {
   config: ModelConfig;
   prompt: string;
@@ -77,6 +191,8 @@ export async function callModelText(params: {
   temperature?: number;
   signal?: AbortSignal;
   timeoutMs?: number;
+  /** 连接测试等只关心“能不能通”的调用，允许输出被截断 */
+  allowTruncated?: boolean;
 }): Promise<string> {
   const { config, prompt, system, signal } = params;
   const apiKey = config.apiKey.trim();
@@ -106,6 +222,7 @@ export async function callModelText(params: {
           system,
           maxTokens: params.maxTokens,
           temperature: params.temperature,
+          allowTruncated: params.allowTruncated,
         }),
         signal: requestSignal,
       });
@@ -118,9 +235,12 @@ export async function callModelText(params: {
     const data = (await proxied.json().catch(() => ({}))) as {
       text?: string;
       error?: string;
+      kind?: unknown;
     };
     if (!proxied.ok) {
-      throw new ModelError("http", data.error || `模型服务返回 ${proxied.status}`, {
+      // 代理会回传上游错误的 kind，截断/拒答等需要区别处理的情况不被压扁成 http。
+      const kind = isModelErrorKind(data.kind) && data.kind !== "config" ? data.kind : "http";
+      throw new ModelError(kind, data.error || `模型服务返回 ${proxied.status}`, {
         status: proxied.status,
       });
     }
@@ -140,13 +260,15 @@ export async function callModelText(params: {
           "anthropic-version": "2023-06-01",
           "anthropic-dangerous-direct-browser-access": "true",
         },
-        body: JSON.stringify({
-          model,
-          max_tokens: params.maxTokens ?? 1200,
-          temperature: params.temperature ?? 0.3,
-          system,
-          messages: [{ role: "user", content: prompt }],
-        }),
+        body: JSON.stringify(
+          anthropicRequestBody({
+            model,
+            prompt,
+            system,
+            maxTokens: params.maxTokens,
+            temperature: params.temperature,
+          })
+        ),
         signal: requestSignal,
       });
     } else {
@@ -192,11 +314,5 @@ export async function callModelText(params: {
     throw new ModelError("parse", "模型服务响应无法解析", { cause: error });
   }
 
-  const text =
-    config.provider === "anthropic"
-      ? (data as { content?: Array<{ text?: string }> })?.content?.[0]?.text
-      : (data as { choices?: Array<{ message?: { content?: string } }> })?.choices?.[0]
-          ?.message?.content;
-  if (!text?.trim()) throw new ModelError("parse", "模型没有返回可用文本");
-  return text;
+  return extractModelText(config.provider, data, { allowTruncated: params.allowTruncated });
 }
