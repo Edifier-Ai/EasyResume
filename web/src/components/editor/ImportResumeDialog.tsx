@@ -323,10 +323,12 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
       value: 0,
     });
     try {
+      let pageTexts: readonly string[] = [];
       let rawText = await extractPdfText(
         file,
         (progress: PdfTextProgress) => {
           if (!isCurrentRun(run.id)) return;
+          if (progress.pageTexts) pageTexts = progress.pageTexts;
           setActivity({
             phase: "pdf",
             label: progress.status,
@@ -337,7 +339,8 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
         run.controller.signal
       );
       if (!isCurrentRun(run.id) || run.controller.signal.aborted) return;
-      if (rawText.replace(/\s+/g, "").length < 80) {
+      if (rawText.replace(/\s+/g, "").length < 80 ||
+          pageTexts.some(page => page.replace(/\s+/g, "").length < 40)) {
         setUsedOcr(true);
         setActivity({
           phase: "ocr",
@@ -356,7 +359,8 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
               value: progress.progress * 100,
             });
           },
-          run.controller.signal
+          run.controller.signal,
+          pageTexts
         );
         if (!isCurrentRun(run.id) || run.controller.signal.aborted) return;
         rawText = ocr.text;
@@ -577,7 +581,7 @@ export function ImportResumeDialog({ open, onOpenChange }: Props) {
             {usedOcr && (
               <div className="rounded-lg border border-warning/30 bg-warning/10 p-2 text-xs leading-relaxed text-warning">
                 <p>
-                  这份扫描 PDF 已在浏览器本地 OCR
+                  这份 PDF 的扫描页已在浏览器本地 OCR
                   {ocrConfidence !== null ? `（文字识别平均置信度 ${ocrConfidence}%）` : ""}。
                   表格和双栏布局仍可能造成顺序错乱，请重点核对姓名、日期、数字和联系方式。
                 </p>

@@ -6,6 +6,8 @@ const webServerCommand = process.env.PLAYWRIGHT_WEB_SERVER_COMMAND ?? "pnpm star
 export default defineConfig({
   testDir: "./e2e",
   fullyParallel: true,
+  // PDF and OCR use native/WASM memory, so keep concurrency within small runners' budgets.
+  workers: 2,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI

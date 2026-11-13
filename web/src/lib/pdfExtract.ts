@@ -27,6 +27,8 @@ export interface PdfTextProgress {
   totalPages: number;
   progress: number;
   status: string;
+  /** Final per-page text, for preserving digital pages when a PDF also contains scans. */
+  pageTexts?: readonly string[];
 }
 
 let pdfJsPromise: Promise<PdfJsModule> | null = null;
@@ -168,6 +170,8 @@ export async function extractPdfText(
     );
     if (rejected) throw rejected.reason;
 
+    onProgress?.({ completedPages, totalPages: doc.numPages, progress: 1,
+      status: "提取 PDF 文字层", pageTexts: pages });
     return pages.join("\n\n").trim();
   } finally {
     unbindTaskAbort();

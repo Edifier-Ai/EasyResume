@@ -67,7 +67,7 @@ function toLines(text: string): string[] {
 // 日期识别（yyyy-MM；支持 2024.03 / 2024/3 / 2024年3月 / 至今 / 现在）
 // ---------------------------------------------------------------------------
 
-const MONTH_RANGE = /^\d{4}-(0?[1-9]|1[0-2])$/;
+const MONTH_RANGE = /^\d{4}-(1[0-2]|0?[1-9])(?!\d)$/;
 
 function toIsoMonth(year: string, month: string): string | null {
   const m = Number(month);
@@ -79,7 +79,7 @@ function toIsoMonth(year: string, month: string): string | null {
 export function extractDateRange(text: string): { start?: string; end?: string } | undefined {
   // 起止对：2022.03 - 至今 / 2022/3 ~ 2024/6 / 2022年3月—2024年6月
   const range = text.match(
-    /(20\d{2}|19\d{2})\s*[年./-]\s*(0?[1-9]|1[0-2])\s*月?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*[年./-]\s*(0?[1-9]|1[0-2])\s*月?|(至今|现在|今|present|now))/i
+    /(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?|(至今|现在|今|present|now))/i
   );
   if (range) {
     const start = toIsoMonth(range[1], range[2]);
@@ -87,7 +87,7 @@ export function extractDateRange(text: string): { start?: string; end?: string }
     if (start) return { start, end };
   }
   // 单点日期（视为 start）
-  const single = text.match(/(20\d{2}|19\d{2})\s*[年./-]\s*(0?[1-9]|1[0-2])\s*月?/);
+  const single = text.match(/(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?/);
   if (single) {
     const start = toIsoMonth(single[1], single[2]);
     if (start) return { start };
@@ -214,7 +214,8 @@ function linesToItems(type: SectionType, lines: string[]): ContentItem[] {
   };
 
   for (const raw of lines) {
-    const line = raw.replace(/^[-*•▪◦·\d.、\s]+/, "").trim();
+    // Strip list markers, never dates or result numbers at the start of a line.
+    const line = raw.replace(/^\s*(?:[-*•▪◦·]\s*|\d+[.)、]\s+)/, "").trim();
     if (!line) continue;
     const dates = extractDateRange(line);
     const looksLikeHead =
@@ -229,7 +230,7 @@ function linesToItems(type: SectionType, lines: string[]): ContentItem[] {
       }
       // 拆「公司 · 职位」「学校 · 专业 · 学历」
       const cleaned = line.replace(
-        /(20\d{2}|19\d{2})\s*[年./-]\s*(0?[1-9]|1[0-2])\s*月?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*[年./-]\s*(0?[1-9]|1[0-2])\s*月?|(至今|现在|今|present|now))/i,
+        /(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?|(至今|现在|今|present|now))/i,
         ""
       ).trim();
       const segs = cleaned.split(/[·|｜,，;；\-—\s]{1,}/).map((s) => s.trim()).filter(Boolean);

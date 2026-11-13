@@ -146,7 +146,7 @@ function LocalFirstNotice() {
     >
       <HardDrive className="size-3.5 shrink-0 text-primary" aria-hidden />
       <span className="min-w-0 flex-1">
-        你的简历只保存在这个浏览器本地，不上传服务器；换设备/清缓存前记得「导出 JSON」备份。
+        编辑内容保存在这个浏览器；主动运行真实 AI 时会发送所需内容。换设备或清缓存前记得导出 JSON 备份。
       </span>
       <button
         type="button"
@@ -256,7 +256,7 @@ export function TopBar() {
       {/* 导出 / 导入 */}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm">
+          <Button variant="outline" size="sm" aria-label="导出" disabled={exporting}>
             {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
             <span className="hidden sm:inline">导出</span>
           </Button>

@@ -65,7 +65,7 @@ const STATUS_LABELS: Record<string, string> = {
 export function normalizeOcrText(raw: string): string {
   return raw
     .normalize("NFKC")
-    .replace(/([\u3400-\u9fff])\s+(?=[\u3400-\u9fff])/g, "$1")
+    .replace(/([\u3400-\u9fff])[ \t]+(?=[\u3400-\u9fff])/g, "$1")
     .replace(/\s+([,，。；;：:、!?！？])/g, "$1")
     .replace(/([（(【[])\s+/g, "$1")
     .replace(/\s+([）)】\]])/g, "$1")
@@ -83,7 +83,8 @@ export function normalizeOcrText(raw: string): string {
 export async function ocrPdf(
   file: File,
   onProgress?: (progress: OcrProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  pageTexts: readonly string[] = []
 ): Promise<OcrPdfResult> {
   assertPdfFileSize(file);
   throwIfAborted(signal);
@@ -111,6 +112,10 @@ export async function ocrPdf(
     assertPdfPageCount(doc.numPages);
     let activePage = 1;
     const workerPromise = createWorker(["chi_sim", "eng"], undefined, {
+      workerPath: "/ocr/worker.min.js",
+      corePath: "/ocr/core",
+      langPath: "/ocr/lang",
+      workerBlobURL: false,
       logger: (message) => {
         const local = Math.max(0, Math.min(1, Number(message.progress) || 0));
         onProgress?.({
@@ -226,6 +231,12 @@ export async function ocrPdf(
 
           try {
             throwIfAborted(signal);
+            // Keep exact digital text in mixed PDFs; only recognise sparse/image pages.
+            const existingText = pageTexts[pageNumber - 1] ?? "";
+            if (existingText.replace(/\s+/g, "").length >= 40) {
+              pages.push(existingText);
+              continue;
+            }
             const result = await waitForAbort(
               activeWorker.recognize(rendered.value.canvas),
               signal
@@ -234,7 +245,7 @@ export async function ocrPdf(
             const confidence = Math.max(0, Math.min(100, Number(result.data.confidence) || 0));
             confidences.push(confidence);
             if (confidence < 60) lowConfidencePages.push(pageNumber);
-            pages.push(normalizeOcrText(result.data.text));
+            pages.push(normalizeOcrText(result.data.text) || existingText);
           } finally {
             rendered.value.cleanup();
           }

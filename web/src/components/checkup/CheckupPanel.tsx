@@ -652,12 +652,12 @@ export function CheckupPanel() {
                     {!gate.ready && (
                       <p className="mt-1 text-[11px] text-warning">{gate.reason}</p>
                     )}
-                    <p className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground" title="数据不出本地，AI 仅按需调用">
+                    <p className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground" title={byokActive ? "主动运行真实 AI 时，会发送任务所需的简历内容" : "当前为本地效果预览"}>
                       <Lock className="size-3 shrink-0" />
                       {byokActive ? "真实模型" : "仅效果预览"}
                       <span aria-hidden>·</span>
                       {describeScreeningMode()}
-                      <span aria-hidden>·</span>数据不出本地
+                      <span aria-hidden>·</span>{byokActive ? "按需发送到模型" : "数据不出本地"}
                     </p>
                   </div>
                 )}

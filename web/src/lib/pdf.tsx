@@ -376,7 +376,7 @@ function ItemLines({ item, s, light = false, sectionType }: { item: ContentItem;
   return (
     <>
       {(item.heading || (inline && sub) || item.dates?.start) && (
-        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
+        <View minPresenceAhead={s.base * s.lh * 2} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "baseline" }}>
           <View
             style={{
               flexDirection: "row",
