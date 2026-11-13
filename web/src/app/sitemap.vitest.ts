@@ -16,7 +16,7 @@ describe("public sitemap", () => {
       expect(Date.parse(String(entry.lastModified))).toBeLessThanOrEqual(Date.now());
     }
 
-    expect(entries.find((entry) => entry.url.endsWith("/"))?.lastModified).toBe("2026-08-13");
+    expect(entries.find((entry) => entry.url.endsWith("/"))?.lastModified).toBe("2026-11-13");
     expect(entries.find((entry) => entry.url.endsWith("/resume-templates/classic"))?.lastModified).toBe("2026-08-10");
     expect(entries.find((entry) => entry.url.endsWith("/resume-examples/frontend-engineer"))?.lastModified).toBe("2026-08-10");
     expect(entries.find((entry) => entry.url.endsWith("/guides/ats-keywords"))?.lastModified).toBe("2026-08-14");

@@ -25,7 +25,7 @@ export const metadata = seoPage({
   keywords: ["隐私政策", "Local First", "简历数据安全", "BYOK", "数据本地存储"],
 });
 
-const UPDATED = "2026-08-11";
+const UPDATED = "2026-11-13";
 
 export default function PrivacyPage() {
   return (
@@ -57,7 +57,7 @@ export default function PrivacyPage() {
           <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
             <p>
               你的简历、首筛历史、体检快照、设置与 API Key，全部存储在你浏览器的
-              <strong> IndexedDB 与 localStorage</strong> 中，不经过我们的服务器。
+              <strong> IndexedDB 与 localStorage</strong> 中；本地编辑与规则体检不经过我们的服务器。
               没有账号体系，也没有云端简历数据库。
             </p>
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
@@ -75,7 +75,7 @@ export default function PrivacyPage() {
           </h2>
           <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
             <p>
-              只有你主动运行 AI 能力时，才会把必要简历内容发给大语言模型。根据模型配置，有两种通道：
+              只有你主动运行真实 AI 能力时，才会把任务所需的简历内容发给大语言模型；首筛、深度体检等任务可能发送完整简历。根据模型配置，有两种通道：
             </p>
             <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
               <li>
@@ -103,7 +103,7 @@ export default function PrivacyPage() {
           <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
             <li>
               <strong className="text-foreground">大语言模型服务商</strong>：
-              仅在你主动触发 AI 体检 / 首筛时接收必要的简历片段；BYOK 模式下由你自选。
+              仅在你主动运行真实 AI 时接收任务所需内容，可能包括完整简历；BYOK 模式下由你自选。
             </li>
             <li>
               <strong className="text-foreground">托管与 CDN（部署平台）</strong>：
@@ -114,13 +114,13 @@ export default function PrivacyPage() {
               首页和公开内容页会向本站发送一个不含正文的同源计数请求；编辑器、简历列表、
               设置和分享链接不会发送。该请求不读取
               localStorage、IndexedDB、API Key、查询参数或来源页。该同源请求的最小访问日志
-              只记录固定页面分类、请求时间、连接 IP 与 User-Agent，用于安全运维和聚合计数；
+              只记录固定页面分类、请求时间、响应状态与耗时，用于聚合计数，不记录 IP 与 User-Agent；
               不记录具体路径、查询串或来源页。
             </li>
             <li>
               <strong className="text-foreground">百度统计</strong>：
-              本站加载百度统计脚本，用于了解访问趋势和改进产品。浏览器会按百度统计机制向
-              百度发送页面地址、来源页、设备与网络等访问数据；本站不会主动把简历正文、
+              仅在正式域名的生产环境公开内容页加载，用于了解访问趋势；编辑器、简历列表、设置、分享页及本隐私检查页不加载。跨入这些页面时会重新加载文档，卸载统计脚本。本地开发、自动化浏览器、开启 Do Not Track 的浏览器以及带查询参数或片段的访问不参与统计。浏览器会按百度统计机制向
+              百度发送公开页面地址、来源页、设备与网络等访问数据；关闭自动页面与点击采集，仅主动上报白名单内的公开页面路径。本站不会主动把简历正文、
               IndexedDB 数据或 API Key 作为统计参数发送。
             </li>
           </ul>

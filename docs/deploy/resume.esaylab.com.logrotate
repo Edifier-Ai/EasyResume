@@ -1,5 +1,5 @@
-/var/log/nginx/resume.esaylab.com.access.log
-/var/log/nginx/resume.esaylab.com.error.log {
+/var/log/nginx/easy-resume/public-access.log
+/var/log/nginx/easy-resume/error.log {
     daily
     rotate 14
     maxage 14

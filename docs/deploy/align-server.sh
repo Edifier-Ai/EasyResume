@@ -79,11 +79,12 @@ rollback() {
 }
 
 install -d -m 0755 /var/www/certbot
+install -d -m 0750 -o www-data -g adm /var/log/nginx/easy-resume
 install -m 0644 "$NGINX_SRC" "$NGINX_AVAILABLE"
 ln -sfn "$NGINX_AVAILABLE" "$NGINX_ENABLED"
 install -m 0644 "$LOGROTATE_SRC" "$LOGROTATE_DST"
 
-if ! nginx -t; then
+if ! nginx -t || ! logrotate -d /etc/logrotate.conf; then
   rollback
   exit 1
 fi
@@ -112,5 +113,5 @@ echo
 echo "建议接着做："
 echo "1. certbot renew --dry-run   # 确认证书续期不受新配置影响"
 echo "2. 旧的 /var/log/nginx/access.log* 里含完整 URI 与 Referer；按隐私口径可删除，"
-echo "   或等 14 天自然轮转。新配置只把 /api/page-view/ 写入 $SITE.access.log。"
+echo "   或等 14 天自然轮转。新配置仅把固定公开页分类写入 /var/log/nginx/easy-resume/public-access.log。"
 echo "回滚：备份在 $BACKUP_DIR"

@@ -248,12 +248,12 @@ export function Features() {
               {
                 icon: <Lock className="size-4" />,
                 title: "只存在你的设备里",
-                desc: "简历存在你设备的 IndexedDB 里，除非你主动导出或分享，永不离开。",
+                desc: "简历默认只保存在你的浏览器；主动运行真实 AI 时，会发送完成任务所需的简历内容。",
               },
               {
                 icon: <ServerOff className="size-4" />,
                 title: "AI 用完即走",
-                desc: "每次 AI 评估只发送必要片段，无状态调用，服务器不保存任何内容。",
+                desc: "真实 AI 可能需要完整简历；预设模型经无状态代理，自定义接口浏览器直连。",
               },
               {
                 icon: <KeyRound className="size-4" />,

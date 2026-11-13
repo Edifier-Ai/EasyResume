@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { publicPageViewKey } from "@/lib/publicPageViews";
+import { canCountPublicVisit } from "@/lib/analyticsPolicy";
 
 /**
  * First-party, content-free page count. It never reads cookies, storage,
@@ -13,6 +14,15 @@ export function PublicPageViewBeacon() {
   const pathname = usePathname();
 
   useEffect(() => {
+    if (!canCountPublicVisit({
+      production: process.env.NODE_ENV === "production",
+      origin: window.location.origin,
+      pathname,
+      search: window.location.search,
+      hash: window.location.hash,
+      automated: navigator.webdriver,
+      doNotTrack: navigator.doNotTrack,
+    })) return;
     const key = publicPageViewKey(pathname);
     if (!key) return;
 

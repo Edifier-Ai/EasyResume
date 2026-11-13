@@ -117,7 +117,7 @@ async function main() {
   );
   verify(homeHtml.includes("免费在线简历制作"), "初始 HTML 正文", `${Buffer.byteLength(homeHtml, "utf8")} bytes，包含首页主文案`);
   verify(homeHtml.includes('type="application/ld+json"'), "JSON-LD", "初始 HTML 内存在结构化数据");
-  verify(homeHtml.includes("baidu-analytics") && homeHtml.includes("https://hm.baidu.com/hm.js?"), "百度统计加载器", "初始 head/Next 数据中存在固定站点加载器");
+    verify(homeHtml.includes('data-analytics-policy="public-production-only"'), "公开页统计边界", "存在仅正式生产域名启用的客户端统计入口；实际请求由浏览器验收");
   verify(homeHtml.includes("https://summer2077.com/projects/easy-resume/"), "项目来源链接", "首页提供自然的项目故事与作者链接");
 
   const baiduVerification = metaContent(homeHtml, "baidu-site-verification");

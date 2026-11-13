@@ -31,8 +31,8 @@ Next.js 16 App Router / Turbopack · React 19 · Tiptap v3 · Zustand + idb-keyv
 
 本仓库使用 Next.js 16.x。写代码前先读 `web/AGENTS.md` 指向的 `web/node_modules/next/dist/docs/` 相关章节；动态 `params`/`searchParams` 为 Promise，`middleware` 已改为 `proxy`。Tiptap v3 使用 `setContent` options，并设 `immediatelyRender:false`。
 
-## 当前状态与下一步（2026-10-24）
+## 当前状态与下一步（2026-11-13）
 
-M1 编辑器、12 套模板、本地七维体检、首筛/分享、SEO/GEO、PWA 和 VPS + SQLite 生产形态已实现。M1.5 已加入粘贴/PDF 导入（文本提取 + OCR 兜底）、JD 关键词匹配、可审阅改写、深度体检、对话改写、JD 语义分析及 HR 二/三轮追问；真实语义能力仅在用户配置 API Key 后运行。线上通过 `/release.json`（commit + 构建时间 + dirty）和 `/api/health`（status + shareStore）提供发布凭证，验收以这两个接口为准，不以首页 200 为准。
+M1 编辑器、12 套模板、本地体检、首筛/分享、SEO/GEO、PWA 和 VPS + SQLite 生产形态已实现。M1.5 已加入粘贴/PDF 导入（文本提取 + OCR 兜底）、JD 关键词匹配、可审阅改写、深度体检、对话改写、JD 语义分析及 HR 二/三轮追问；真实语义能力仅在用户配置 API Key 后运行。生产已有 `/release.json` 与 `/api/health`，可核对提交与分享存储。公开内容页位于 `web/src/app/(site)`，简历应用、分享与隐私检查位于 `web/src/app/(workspace)`；不同根文档用于彻底卸载第三方统计。新统计口径与运维基线见 `docs/deploy/analytics-baseline-2026-11-13.md`。
 
-下一步：用真实 LLM Key 跑 `pnpm test:llm` 完成端到端首筛/高级 AI 验收并补 PRD 验收清单；扩展全链路 PII 脱敏；服务器 nginx/logrotate 按 `docs/deploy/` 对齐（可用 `docs/deploy/align-server.sh`）；服务器加固（fail2ban/ufw/限制 SSH 来源）。
+下一步：用真实 LLM Key 跑 `pnpm test:llm` 完成端到端首筛/高级 AI 验收；扩展全链路 PII 脱敏；每次部署核对 commit-to-release 凭证；发布前逐项核对当前 dirty diff、PDF 文字层和多页预览。

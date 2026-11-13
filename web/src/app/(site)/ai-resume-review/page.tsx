@@ -24,15 +24,7 @@ export const metadata = seoPage({
 });
 
 const WEIGHTS = config.weights as Record<string, number>;
-const ORDER = [
-  "aiTaste",
-  "quantification",
-  "completeness",
-  "readability",
-  "ats",
-  "timeline",
-  "length",
-] as const;
+const ORDER = Object.keys(config.weights) as Array<keyof typeof config.weights>;
 
 const DIM_DESC: Record<(typeof ORDER)[number], string> = {
   aiTaste: "检查表达是否具体可信：句式机械对仗、空泛形容词堆叠、缺乏具体信息都会扣分。",
@@ -54,7 +46,7 @@ export default function AiResumeReviewPage() {
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
-          updated="2026-10-24"
+          updated="2026-11-13"
           method="权重与阈值来自产品外置配置 config.json，规则见 /methodology/resume-checkup"
           article={{ title: "AI 简历体检：停笔即出分，问题指到段落", path: "/ai-resume-review" }}
         />

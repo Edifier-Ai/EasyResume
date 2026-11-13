@@ -72,10 +72,10 @@ export type PublicStaticRoute = {
  * 私密路由（/dashboard /editor /settings /r）刻意不在此列。
  */
 export const PUBLIC_STATIC_ROUTES: PublicStaticRoute[] = [
-  { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-08-13" },
-  { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-08-11" },
-  { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-10-24" },
-  { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-08-10" },
+  { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-11-13" },
+  { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-11-13" },
+  { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-11-13" },
+  { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-11-13" },
   { path: "/resume-templates", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-08-10" },
   { path: "/resume-examples", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-10" },
   { path: "/guides", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-08-14" },
@@ -88,5 +88,5 @@ export const PUBLIC_STATIC_ROUTES: PublicStaticRoute[] = [
   { path: "/guides/one-page-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
   { path: "/methodology/resume-checkup", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-11" },
   { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-11" },
-  { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-08-12" },
+  { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-11-13" },
 ];

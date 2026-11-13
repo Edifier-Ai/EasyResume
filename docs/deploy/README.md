@@ -167,9 +167,9 @@ curl -fsS https://resume.esaylab.com/release.json
 ## 访问日志留存
 
 Nginx access log 仅由 allowlist 内的 `/api/page-view/<固定分类>` beacon 写入，记录固定分类、
-IP、User-Agent、状态、耗时与访问时间，不包含 URI、查询串或 Referer；其他路由关闭 access
+状态、耗时与访问时间，不包含 URI、查询串或 Referer；其他路由关闭 access
 log。它只用于故障排查和公开页聚合计数。生产机应配置 `logrotate`：每日轮转、压缩、
-`rotate 14 + maxage 14`。日志为 `www-data:adm 0640`：Nginx 服务账号负责写入，仅 `adm`
+`rotate 14 + maxage 14`。独立日志路径为 `/var/log/nginx/easy-resume/`，避免系统 nginx 通配规则重复轮转。访问日志不含 IP 或 User-Agent。日志为 `www-data:adm 0640`：Nginx 服务账号负责写入，仅 `adm`
 运维组可额外读取。不要对 `/dashboard`、`/editor`、`/settings`、`/r/*` 做行为画像。
 
 ```bash
@@ -178,6 +178,10 @@ sudo install -m 0644 docs/deploy/resume.esaylab.com.logrotate \
 sudo logrotate -d /etc/logrotate.d/resume.esaylab.com
 ```
 
+
+## 统计基线（2026-11-13）
+
+公开页与应用页使用独立根文档，跨界完整重载以卸载第三方统计。正式域名、production、自动化与 DNT 过滤规则以及周复盘口径见 [统计基线](analytics-baseline-2026-11-13.md)。部署日志配置前先创建 `/var/log/nginx/easy-resume`（0750 www-data:adm），运行 `nginx -t` 与全局 `logrotate -d /etc/logrotate.conf`。新配置兼容线上 nginx 1.24，保留证书配置；旧日志交由系统原有轮转自然到期。
 ## 对齐线上 Nginx 与 logrotate
 
 线上配置若仍是 certbot 早期生成的版本（`client_max_body_size 10m`、全路由 access log），

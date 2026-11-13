@@ -45,7 +45,7 @@ pnpm seo:audit --require-baidu-verification
 ```
 
 巡检覆盖 HTTPS、规范重定向、canonical、初始 HTML、JSON-LD、百度统计加载器、robots、
-sitemap、29 个公开 URL、私密页 noindex、分享失败页缓存和 `/api/health`。脚本显示的单点耗时
+sitemap、34 个公开 URL、私密页 noindex、分享失败页缓存和 `/api/health`。脚本显示的单点耗时
 不是国内 4G 验收；CDN 决策仍需国内三网多地域数据。
 
 ## 为什么禁用自动推送
@@ -87,7 +87,13 @@ ICP备案。缓存策略至少满足：
 
 ## 与站内统计的边界
 
-页面加载站点 ID `18a36571df3afce699ade1dab6d3b8c1` 对应的百度统计脚本，用于访问趋势
-分析；隐私页必须如实披露其第三方请求。公开营销/内容页同时发送固定分类、无简历正文、无
-凭证的同源 `/api/page-view/*` 请求，可按 Nginx access log 聚合计数；私密应用页和分享页仅
-被排除在该同源计数之外。生产日志按部署手册最多保留 14 天。
+仅在正式生产域名的白名单公开内容页加载站点 ID `18a36571df3afce699ade1dab6d3b8c1`。
+统计由客户端在环境检查通过后启动，不要求初始 HTML 带 hm.js。自动 PV 和点击采集关闭，
+通过 `_trackPageview` 主动上报公开 pathname。隐私检查、编辑器、列表、设置与分享页不加载，
+跨根文档导航完整卸载旧统计环境。本地开发、自动化、DNT 与带查询/片段访问不参与统计。
+公开页同源计数只写固定分类、时间、状态、耗时的日志，最多保留 14 天。
+实际请求边界由浏览器 E2E 验证；HTML 巡检只检查公开统计入口。新基线与历史污染说明见
+[统计基线](analytics-baseline-2026-11-13.md)。
+
+官方接口依据：[关闭自动 PV](https://tongji.baidu.com/web/help/article?id=235&type=0)、
+[关闭自动点击采集](https://tongji.baidu.com/holmes/Analytics/技术接入指南/JS%20API/JS%20API%20使用手册)。

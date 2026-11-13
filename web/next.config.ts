@@ -74,6 +74,7 @@ const contentSecurityPolicy = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  experimental: { globalNotFound: true },
   // All product images are pre-sized local assets. Serving them directly keeps
   // the immutable standalone release read-only at runtime (no image cache writes).
   images: { unoptimized: true },

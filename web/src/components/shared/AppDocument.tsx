@@ -1,7 +1,7 @@
+/* eslint-disable @next/next/no-head-element -- This component renders both Next root documents. */
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import Script from "next/script";
-import "./globals.css";
+import "@/app/globals.css";
 import { PublicPageViewBeacon } from "@/components/analytics/PublicPageViewBeacon";
 import { Providers } from "@/components/providers";
 import { OfflineBanner } from "@/components/shared/OfflineBanner";
@@ -105,10 +105,12 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-export default function RootLayout({
+export default function AppDocument({
   children,
+  analytics,
 }: {
   children: React.ReactNode;
+  analytics?: React.ReactNode;
 }) {
   return (
     <html
@@ -126,18 +128,6 @@ export default function RootLayout({
         <meta httpEquiv="Cache-Control" content="no-siteapp" />
         {/* 全站 JSON-LD：Organization + WebSite（品牌/站点实体识别，GEO） */}
         <JsonLd data={{ "@graph": [organizationJsonLd(), websiteJsonLd()] }} />
-        <Script id="baidu-analytics" strategy="beforeInteractive">
-          {`
-            var _hmt = _hmt || [];
-            (function() {
-              var hm = document.createElement("script");
-              hm.src = "https://hm.baidu.com/hm.js?18a36571df3afce699ade1dab6d3b8c1";
-              hm.referrerPolicy = "strict-origin-when-cross-origin";
-              var s = document.getElementsByTagName("script")[0];
-              s.parentNode.insertBefore(hm, s);
-            })();
-          `}
-        </Script>
       </head>
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <Providers>
@@ -146,6 +136,7 @@ export default function RootLayout({
           {children}
         </Providers>
         <PublicPageViewBeacon />
+        {analytics}
       </body>
     </html>
   );
