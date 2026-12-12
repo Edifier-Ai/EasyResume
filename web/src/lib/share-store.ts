@@ -16,6 +16,19 @@ const NEW_CODE_PATTERN = /^[A-Za-z0-9_-]{12}$/;
 const PRUNE_BATCH_SIZE = 128;
 const PRUNE_BACKLOG_RETRY_MS = 5_000;
 export const SHARE_PRUNE_INTERVAL_MS = 5 * 60 * 1000;
+const DEFAULT_MAX_LIVE_SHARES = 50_000;
+
+export class ShareStoreFullError extends Error {
+  constructor() {
+    super("share store capacity limit reached");
+    this.name = "ShareStoreFullError";
+  }
+}
+
+function resolveMaxLiveShares(): number {
+  const raw = Number(process.env.SHARE_MAX_LIVE);
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : DEFAULT_MAX_LIVE_SHARES;
+}
 
 /** 进程内缓存的单例连接（standalone 单进程；多实例部署需换外部存储） */
 let db: import("node:sqlite").DatabaseSync | null = null;
@@ -27,15 +40,27 @@ function resolveDbPath(): string {
 }
 
 /**
- * Turbopack 尚不能直接识别 node:sqlite；通过 createRequire 在运行时加载 Node 内置。
- * 客户端永远不会 import 本文件。
+ * Turbopack 尚不能直接识别 node:sqlite；优先使用 Node 内置 process.getBuiltinModule，
+ * 并在需要时回退到 ESM/CJS 均安全的 createRequire（避免纯 ESM 下 __filename ReferenceError，
+ * 同时避免 Turbopack 对 createRequire(import.meta.url) 的动态模板静态解析报错）。
  */
 import { createRequire } from "node:module";
 
-const nodeRequire = createRequire(/* istanbul ignore next */ __filename ?? "/");
-
 function loadBuiltin<T>(name: string): T {
-  return nodeRequire(`node:${name}`) as T;
+  const id = `node:${name}`;
+  const getBuiltin = (
+    process as unknown as { getBuiltinModule?: (moduleId: string) => unknown }
+  ).getBuiltinModule;
+  if (typeof getBuiltin === "function") {
+    const builtin = getBuiltin(id);
+    if (builtin) return builtin as T;
+  }
+  const base =
+    typeof __filename === "string"
+      ? __filename
+      : `${process.cwd()}/package.json`;
+  const req = createRequire(base);
+  return req(id) as T;
 }
 
 function transaction(conn: import("node:sqlite").DatabaseSync, action: () => void): void {
@@ -60,7 +85,10 @@ function getDb(): import("node:sqlite").DatabaseSync {
   if (dir && dir !== "." && !fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
 
   const conn = new DatabaseSync(file);
+  conn.exec("PRAGMA busy_timeout = 5000");
+  conn.exec("PRAGMA auto_vacuum = INCREMENTAL");
   conn.exec("PRAGMA journal_mode = WAL");
+  conn.exec("PRAGMA synchronous = NORMAL");
   conn.exec(`
     CREATE TABLE IF NOT EXISTS ${TABLE} (
       code TEXT PRIMARY KEY,
@@ -205,7 +233,20 @@ export function createShare(
     throw new Error("invalid server-generated share metadata");
   }
   const conn = getDb();
-  maybePruneExpired(conn);
+  const now = Date.now();
+  maybePruneExpired(conn, now);
+
+  // 总条数容量护栏：超限时先强制清理一批过期记录，仍满则拒绝写入保护磁盘
+  const maxLive = resolveMaxLiveShares();
+  let countRow = conn.prepare(`SELECT COUNT(*) AS cnt FROM ${TABLE}`).get() as { cnt?: number } | undefined;
+  if ((countRow?.cnt ?? 0) >= maxLive) {
+    pruneExpiredBatch(conn, now);
+    countRow = conn.prepare(`SELECT COUNT(*) AS cnt FROM ${TABLE}`).get() as { cnt?: number } | undefined;
+    if ((countRow?.cnt ?? 0) >= maxLive) {
+      throw new ShareStoreFullError();
+    }
+  }
+
   const insert = conn.prepare(
     `INSERT OR IGNORE INTO ${TABLE} (code, payload, expires_at, revoke_hash)
      VALUES (?, ?, ?, ?)`

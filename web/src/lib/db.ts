@@ -12,45 +12,65 @@ import {
 import type {
   CheckupSnapshot,
   LocalShareRecord,
+  PersistedCoachSession,
+  PersistedFollowupSession,
   Resume,
   ResumeSummary,
   ScreeningReport,
 } from "./types";
-import { migrateResume } from "./schema";
+import { migrateResume, resumeDisplayName } from "./schema";
 
 /**
  * Local First 持久层（IndexedDB）。
  * 简历与首筛报告只存本地，服务端零持久化（除用户主动生成的分享快照）。
  *
- * 容错契约（F8-1），区分两类失败：
+ * 容错契约（F8-1），区分四类失败：
  * 1. 「库不可用」——IndexedDB API 缺失，或打开/事务被浏览器策略拒绝时，
  *    当前标签页熔断到内存存储并通知 UI；其他未知存储错误仍包装为
  *    DbError(kind:"unavailable") 交给调用方处理。
- * 2. 「单条损坏」——某条记录形状不对（非对象、缺字段）。一律隔离 +
+ * 2. 「配额已满」——QuotaExceededError 绝不静默熔断到内存模式（避免用户误以为
+ *    已保存而刷新丢数据），显式抛出 DbError(kind:"quota") 由编辑器展示错误并引导备份/清理。
+ * 3. 「跨标签页版本冲突」——并发写入检测到持久化版本更新时抛出 DbError(kind:"conflict")。
+ * 4. 「单条损坏」——某条记录形状不对（非对象、缺字段）。一律隔离 +
  *    console.warn，绝不向上抛：get 返回 undefined，列表跳过该条，
  *    保证一条坏数据不打崩整页/整列表。
- *
- * 成功路径的返回值语义与旧版保持一致。
  */
 
-export type DbErrorKind = "unavailable" | "corrupt";
+export type DbErrorKind = "unavailable" | "quota" | "conflict" | "corrupt";
 
-/** 本地存储错误：kind 区分「库不可用」与「单条损坏」 */
+/** 本地存储错误：kind 区分「库不可用」「配额已满」「版本冲突」与「单条损坏」 */
 export class DbError extends Error {
   readonly kind: DbErrorKind;
   readonly cause?: unknown;
+  readonly remoteVersion?: number;
 
-  constructor(kind: DbErrorKind, message: string, cause?: unknown) {
+  constructor(
+    kind: DbErrorKind,
+    message: string,
+    cause?: unknown,
+    remoteVersion?: number
+  ) {
     super(message);
     this.name = "DbError";
     this.kind = kind;
     this.cause = cause;
+    this.remoteVersion = remoteVersion;
   }
 }
 
 /** err 是否为「库不可用」类 DbError（供调用方做错误态分流） */
-export function isDbUnavailable(err: unknown): boolean {
+export function isDbUnavailable(err: unknown): err is DbError {
   return err instanceof DbError && err.kind === "unavailable";
+}
+
+/** err 是否为「配额已满」类 DbError */
+export function isDbQuotaExceeded(err: unknown): err is DbError {
+  return err instanceof DbError && err.kind === "quota";
+}
+
+/** err 是否为「跨标签页版本冲突」类 DbError */
+export function isDbConflict(err: unknown): err is DbError {
+  return err instanceof DbError && err.kind === "conflict";
 }
 
 const db: UseStore = createStore("easy-resume", "kv");
@@ -60,6 +80,8 @@ const REPORT_PREFIX = "report:";
 const REPORT_INDEX_PREFIX = "report-index:";
 const SHARE_PREFIX = "share:";
 const CHECKUP_PREFIX = "checkup:";
+const COACH_PREFIX = "coach:";
+const FOLLOWUP_PREFIX = "followup:";
 
 /**
  * 少数受限浏览器（内嵌 WebView、禁用站点存储的隐私窗口）没有可用的
@@ -84,19 +106,31 @@ export function subscribeStorageMode(listener: () => void): () => void {
   return () => storageModeListeners.delete(listener);
 }
 
+/**
+ * 仅真正的「IndexedDB 不可用/被禁用」错误才允许熔断到内存模式。
+ * QuotaExceededError 表示磁盘/浏览器配额写满，必须显式报错，绝不可静默降级到内存！
+ */
 const INDEXED_DB_UNAVAILABLE_NAMES = new Set([
   "AbortError",
   "InvalidStateError",
   "NotAllowedError",
   "NotReadableError",
-  "QuotaExceededError",
   "SecurityError",
   "TimeoutError",
   "UnknownError",
   "VersionError",
 ]);
 
+function isQuotaError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const name = "name" in error ? String((error as { name?: unknown }).name) : "";
+  if (name === "QuotaExceededError") return true;
+  if ("cause" in error) return isQuotaError((error as { cause?: unknown }).cause);
+  return false;
+}
+
 function isIndexedDbUnavailable(error: unknown): boolean {
+  if (isQuotaError(error)) return false;
   if (!error || typeof error !== "object" || !("name" in error)) return false;
   return INDEXED_DB_UNAVAILABLE_NAMES.has(String(error.name));
 }
@@ -282,8 +316,17 @@ async function initializeReportIndexIfMissing(
   );
 }
 
-/** 「库不可用」：warn 并包装成 DbError 交给调用方 */
+/** 「库不可用 / 配额已满」：warn 并包装成 DbError 交给调用方 */
 function unavailable(op: string, err: unknown): DbError {
+  if (err instanceof DbError) return err;
+  if (isQuotaError(err)) {
+    console.warn(`[db] ${op}失败（浏览器本地存储空间已满）`, err);
+    return new DbError(
+      "quota",
+      `${op}失败：浏览器本地存储空间已满，请压缩或移除大图、清理旧简历，或先导出 JSON 备份`,
+      err
+    );
+  }
   console.warn(`[db] ${op}失败（本地存储库不可用）`, err);
   return new DbError("unavailable", `${op}失败：本地存储暂不可用`, err);
 }
@@ -330,13 +373,74 @@ export async function getResume(id: string): Promise<Resume | undefined> {
   return raw as unknown as Resume; // 字段缺损失败由 migrateResume 兜底
 }
 
-export async function saveResume(resume: Resume): Promise<void> {
+export interface SaveResumeOptions {
+  /** 乐观锁基线版本：若持久化中的版本大于此值且未传 force，则拒绝覆盖并抛出 conflict */
+  expectedStoredVersion?: number;
+  force?: boolean;
+}
+
+export async function saveResume(
+  resume: Resume,
+  options?: SaveResumeOptions
+): Promise<void> {
   if (!isObject(resume) || typeof resume.id !== "string" || resume.id === "") {
     throw new DbError("corrupt", "saveResume：简历对象非法（缺少 id）");
   }
+  const key = RESUME_PREFIX + resume.id;
+  // 不可原地修改调用方（如 Zustand store）持有的对象
+  const record: Resume = {
+    ...resume,
+    meta: {
+      ...resume.meta,
+      updatedAt: new Date().toISOString(),
+    },
+  };
   try {
-    resume.meta.updatedAt = new Date().toISOString();
-    await storageSet(RESUME_PREFIX + resume.id, resume);
+    if (options?.expectedStoredVersion !== undefined && !options.force) {
+      const expected = options.expectedStoredVersion;
+      await withStorageFallback(
+        () =>
+          db("readwrite", async (store) => {
+            const existing = await promisifyRequest<unknown>(store.get(key));
+            const storedVersion =
+              isObject(existing) &&
+              isObject(existing.meta) &&
+              typeof existing.meta.version === "number"
+                ? existing.meta.version
+                : 0;
+            if (storedVersion > expected) {
+              throw new DbError(
+                "conflict",
+                "检测到其他标签页已保存更新版本",
+                undefined,
+                storedVersion
+              );
+            }
+            store.put(record, key);
+            await promisifyRequest(store.transaction);
+          }),
+        () => {
+          const existing = ephemeralStore.get(key);
+          const storedVersion =
+            isObject(existing) &&
+            isObject(existing.meta) &&
+            typeof existing.meta.version === "number"
+              ? existing.meta.version
+              : 0;
+          if (storedVersion > expected) {
+            throw new DbError(
+              "conflict",
+              "检测到其他标签页已保存更新版本",
+              undefined,
+              storedVersion
+            );
+          }
+          ephemeralStore.set(key, cloneValue(record));
+        }
+      );
+      return;
+    }
+    await storageSet(key, record);
   } catch (err) {
     throw unavailable("保存简历", err);
   }
@@ -362,7 +466,10 @@ export async function listResumeSummaries(): Promise<ResumeSummary[]> {
         const r = migrateResume(raw as unknown as Resume); // 缺 meta/basics 等损坏数据兜底
         return {
           id: r.id || id,
-          name: r.basics.name?.trim() || "未命名简历",
+          name: resumeDisplayName(r),
+          title: r.meta.title,
+          tags: r.meta.tags,
+          isSample: r.meta.isSample,
           label: r.basics.label?.trim() || "",
           updatedAt: r.meta.updatedAt,
           templateId: r.meta.templateId,
@@ -841,6 +948,7 @@ export async function deleteResumeLocalBundle(resumeId: string): Promise<{
             RESUME_PREFIX + resumeId,
             CHECKUP_PREFIX + resumeId,
             REPORT_INDEX_PREFIX + resumeId,
+            COACH_PREFIX + resumeId,
           ]);
           let reportCount = 0;
           let shareCount = 0;
@@ -859,6 +967,12 @@ export async function deleteResumeLocalBundle(resumeId: string): Promise<{
             ) {
               deleteKeys.add(key);
               shareCount += 1;
+            } else if (
+              key.startsWith(FOLLOWUP_PREFIX) &&
+              isObject(value) &&
+              value.resumeId === resumeId
+            ) {
+              deleteKeys.add(key);
             }
           }
           for (const key of deleteKeys) store.delete(key);
@@ -870,6 +984,7 @@ export async function deleteResumeLocalBundle(resumeId: string): Promise<{
           RESUME_PREFIX + resumeId,
           CHECKUP_PREFIX + resumeId,
           REPORT_INDEX_PREFIX + resumeId,
+          COACH_PREFIX + resumeId,
         ]);
         let reportCount = 0;
         let shareCount = 0;
@@ -888,6 +1003,12 @@ export async function deleteResumeLocalBundle(resumeId: string): Promise<{
           ) {
             deleteKeys.add(key);
             shareCount += 1;
+          } else if (
+            key.startsWith(FOLLOWUP_PREFIX) &&
+            isObject(value) &&
+            value.resumeId === resumeId
+          ) {
+            deleteKeys.add(key);
           }
         }
         for (const key of deleteKeys) ephemeralStore.delete(key);
@@ -897,4 +1018,62 @@ export async function deleteResumeLocalBundle(resumeId: string): Promise<{
   } catch (err) {
     throw unavailable("删除简历关联数据", err);
   }
+}
+
+// ---------------------------------------------------------------------------
+// 高级 AI 陪练 / HR 二三轮追问本地持久化（关窗不丢）
+// ---------------------------------------------------------------------------
+
+export async function saveCoachSession(session: PersistedCoachSession): Promise<void> {
+  if (!isObject(session) || typeof session.resumeId !== "string" || !session.resumeId) {
+    throw new DbError("corrupt", "saveCoachSession：会话对象非法");
+  }
+  try {
+    await storageSet(COACH_PREFIX + session.resumeId, session);
+  } catch (err) {
+    throw unavailable("保存 AI 陪练记录", err);
+  }
+}
+
+export async function getCoachSession(
+  resumeId: string
+): Promise<PersistedCoachSession | undefined> {
+  let raw: unknown;
+  try {
+    raw = await storageGet<unknown>(COACH_PREFIX + resumeId);
+  } catch (err) {
+    throw unavailable("读取 AI 陪练记录", err);
+  }
+  if (raw === undefined) return undefined;
+  if (!isObject(raw) || typeof raw.resumeId !== "string") {
+    return corrupt("AI 陪练记录", resumeId);
+  }
+  return raw as unknown as PersistedCoachSession;
+}
+
+export async function saveFollowupSession(session: PersistedFollowupSession): Promise<void> {
+  if (!isObject(session) || typeof session.reportId !== "string" || !session.reportId) {
+    throw new DbError("corrupt", "saveFollowupSession：追问会话非法");
+  }
+  try {
+    await storageSet(FOLLOWUP_PREFIX + session.reportId, session);
+  } catch (err) {
+    throw unavailable("保存 HR 追问记录", err);
+  }
+}
+
+export async function getFollowupSession(
+  reportId: string
+): Promise<PersistedFollowupSession | undefined> {
+  let raw: unknown;
+  try {
+    raw = await storageGet<unknown>(FOLLOWUP_PREFIX + reportId);
+  } catch (err) {
+    throw unavailable("读取 HR 追问记录", err);
+  }
+  if (raw === undefined) return undefined;
+  if (!isObject(raw) || typeof raw.reportId !== "string") {
+    return corrupt("HR 追问记录", reportId);
+  }
+  return raw as unknown as PersistedFollowupSession;
 }

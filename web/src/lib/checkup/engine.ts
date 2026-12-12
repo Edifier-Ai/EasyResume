@@ -6,7 +6,7 @@ import type {
   Resume,
   Section,
 } from "../types";
-import { htmlToText, countChars } from "../richtext";
+import { htmlToText } from "../richtext";
 import config from "./config.json";
 import {
   evaluateCompleteness,
@@ -17,6 +17,8 @@ import {
 import {
   ANCHOR_PATTERN,
   BUZZWORDS,
+  effectiveTextLength,
+  findWeakVerb,
   OVER_ADJECTIVES,
   PERCENT_PATTERN,
   VAGUE_ACHIEVEMENTS,
@@ -29,9 +31,17 @@ function nextIssueId(): string {
   return `issue-${issueSeq}`;
 }
 
+export interface RunCheckupOptions {
+  /**
+   * 单段文本试测模式（首页试体检）：
+   * 仅评估表达可信度、成果证据与段落可读性，过滤依赖完整简历字段的信息完整度、ATS、时间线与篇幅维度。
+   */
+  singleSnippetMode?: boolean;
+}
+
 interface FlatItem {
   sectionId: string;
-  sectionType: Section["type"];
+  sectionType: Section["type"] | "basics";
   sectionTitle: string;
   itemId: string;
   text: string; // 纯文本
@@ -40,10 +50,19 @@ interface FlatItem {
   end?: string;
 }
 
+const EXPERIENCE_CUSTOM_TITLE_RE =
+  /实习|科研|项目|经历|实践|竞赛|开源|论文|社团|志愿|校园|课题|intern|research|experience|project|open\s*source|publication/i;
+
+function isFieldVisible(resume: Resume, key: string): boolean {
+  return resume.basics.fieldOrder.find((field) => field.key === key)?.visible ?? true;
+}
+
 function flatten(resume: Resume): FlatItem[] {
   const out: FlatItem[] = [];
   for (const section of resume.sections) {
+    if (section.visible === false) continue;
     for (const item of section.items) {
+      if (item.visible === false) continue;
       out.push({
         sectionId: section.id,
         sectionType: section.type,
@@ -149,9 +168,12 @@ const PENALTY = {
   timelineInfo: 5,
 } as const;
 
-const DATE_OR_VERSION_PATTERN = /(?:19|20)\d{2}(?:[./-](?:0?[1-9]|1[0-2]))?|\b(?:v|ver(?:sion)?\s*)\d+(?:\.\d+){1,3}\b/gi;
-const MEANINGFUL_NUMBER_PATTERN = /\d+(?:\.\d+)?\s*(?:%|万|亿|倍|个|名|次|人|天|周|小时|分钟|秒|元|万元|亿元|qps|tps|ms\b|s\b)/i;
-const RESULT_EVIDENCE_PATTERN = /(从[^，。；]{1,30}(到|至|提升为|降低为)|覆盖[^，。；]{2,30}|交付|上线|发布|验收|产出[^，。；]{2,30}|解决[^，。；]{2,30}|形成[^，。；]{2,30}|复用)/i;
+const DATE_OR_VERSION_PATTERN =
+  /(?:19|20)\d{2}(?:[./-](?:0?[1-9]|1[0-2]))?|\b(?:v|ver(?:sion)?\s*)\d+(?:\.\d+){1,3}\b/gi;
+const MEANINGFUL_NUMBER_PATTERN =
+  /(?:[$€£¥]\s*\d+(?:[.,]\d+)?(?:\s*[kKmMbB])?|\d+(?:\.\d+)?\s*(?:%|万|亿|倍|个|名|次|人|天|周|小时|分钟|秒|元|万元|亿元|qps|tps|rps|req\/s|ms\b|s\b|[kKmMbBwWxX]\b|users?\b|customers?\b|clients?\b|teams?\b|engineers?\b|projects?\b|days?\b|hours?\b|minutes?\b))/i;
+const RESULT_EVIDENCE_PATTERN =
+  /(从[^，。；]{1,30}(到|至|提升为|降低为)|覆盖[^，。；]{2,30}|交付|上线|发布|验收|产出[^，。；]{2,30}|解决[^，。；]{2,30}|形成[^，。；]{2,30}|复用|\b(?:delivered|launched|shipped|deployed|reduced|increased|improved|saved|migrated|automated|architected|resolved)\b)/i;
 
 function hasOutcomeEvidence(text: string): boolean {
   const withoutDatesAndVersions = text.replace(DATE_OR_VERSION_PATTERN, "");
@@ -167,10 +189,24 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
   let penalty = 0;
   const cfg = config.aiTaste;
 
-  // 空泛动词 / 黑话
+  // 将可见的个人简介纳入表达可信度扫描，不漏检 basics.summary
+  const scanItems: FlatItem[] = [...items];
+  const summaryText = htmlToText(resume.basics.summary || "").trim();
+  if (summaryText && isFieldVisible(resume, "summary")) {
+    scanItems.unshift({
+      sectionId: "basics",
+      sectionType: "basics",
+      sectionTitle: "个人简介",
+      itemId: "summary",
+      text: summaryText,
+      heading: "个人简介",
+    });
+  }
+
+  // 空泛动词 / 黑话（去重词表，单条内按唯一命中计分）
   let buzzTotal = 0;
-  for (const it of items) {
-    const hits = BUZZWORDS.filter((w) => it.text.includes(w));
+  for (const it of scanItems) {
+    const hits = Array.from(new Set(BUZZWORDS.filter((w) => it.text.includes(w))));
     if (hits.length > 0) {
       buzzTotal += hits.length;
       issues.push({
@@ -179,9 +215,9 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         severity: hits.length >= 2 ? "error" : "warn",
         message: `「${hits.join("、")}」：空泛黑话，建议换成具体做了什么`,
         targetSectionId: it.sectionId,
-        targetItemId: it.itemId,
+        targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: hits[0],
-        rewriteKind: "buzz",
+        rewriteKind: it.sectionId === "basics" ? undefined : "buzz",
         penalty: hits.length * PENALTY.buzzPerHit,
       });
     }
@@ -190,8 +226,8 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
 
   // 过度形容词
   let adjTotal = 0;
-  for (const it of items) {
-    const hits = OVER_ADJECTIVES.filter((w) => it.text.includes(w));
+  for (const it of scanItems) {
+    const hits = Array.from(new Set(OVER_ADJECTIVES.filter((w) => it.text.includes(w))));
     adjTotal += hits.length;
     if (hits.length >= 2) {
       issues.push({
@@ -200,9 +236,9 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         severity: "warn",
         message: `「${hits.join("、")}」等形容词偏多，用事实和数据替代自夸`,
         targetSectionId: it.sectionId,
-        targetItemId: it.itemId,
+        targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: hits[0],
-        rewriteKind: "adjective",
+        rewriteKind: it.sectionId === "basics" ? undefined : "adjective",
         penalty: hits.length * PENALTY.adjPerHit,
       });
     }
@@ -211,19 +247,19 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
 
   // 无主体成就
   let vagueTotal = 0;
-  for (const it of items) {
-    const hits = VAGUE_ACHIEVEMENTS.filter((w) => it.text.includes(w));
+  for (const it of scanItems) {
+    const hits = Array.from(new Set(VAGUE_ACHIEVEMENTS.filter((w) => it.text.includes(w))));
     vagueTotal += hits.length;
     for (const h of hits) {
       issues.push({
         id: nextIssueId(),
         dimension: "aiTaste",
         severity: "warn",
-        message: `「${h}」缺少具体动作和数字，HR 会追问"具体是多少"`,
+        message: `「${h}」缺少具体动作和数字，HR 会追问“具体是多少”`,
         targetSectionId: it.sectionId,
-        targetItemId: it.itemId,
+        targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: h,
-        rewriteKind: "vague",
+        rewriteKind: it.sectionId === "basics" ? undefined : "vague",
         penalty: PENALTY.vaguePerHit,
       });
     }
@@ -231,7 +267,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
   penalty += Math.min(PENALTY.vagueCap, vagueTotal * PENALTY.vaguePerHit);
 
   // 数字无锚点
-  for (const it of items) {
+  for (const it of scanItems) {
     const percents = it.text.match(PERCENT_PATTERN) ?? [];
     if (percents.length > 0 && !ANCHOR_PATTERN.test(it.text)) {
       issues.push({
@@ -240,7 +276,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         severity: "info",
         message: `「${percents[0]}」缺少基线锚点（从多少到多少？怎么算的？）`,
         targetSectionId: it.sectionId,
-        targetItemId: it.itemId,
+        targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: percents[0],
         penalty: PENALTY.noAnchor,
       });
@@ -248,9 +284,11 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
     }
   }
 
-  // 完美对称结构（ChatGPT 指纹）
+  // 完美对称结构（仅检查可见分区与可见条目）
   for (const section of resume.sections) {
+    if (section.visible === false) continue;
     const texts = section.items
+      .filter((i) => i.visible !== false)
       .map((i) => htmlToText(i.text).replace(/\s+/g, ""))
       .filter((t) => t.length > 0);
     if (texts.length >= cfg.symmetryWindow) {
@@ -280,17 +318,33 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
 // 2. 量化缺失检测
 // ---------------------------------------------------------------------------
 
+function isExperienceItem(it: FlatItem): boolean {
+  if (it.sectionType === "work" || it.sectionType === "project") return true;
+  if (it.sectionType === "custom") {
+    return (
+      EXPERIENCE_CUSTOM_TITLE_RE.test(it.sectionTitle) ||
+      EXPERIENCE_CUSTOM_TITLE_RE.test(it.heading ?? "")
+    );
+  }
+  return false;
+}
+
 function detectQuantification(items: FlatItem[]) {
   const issues: CheckupIssue[] = [];
+  const configuredWeakVerbs =
+    Array.isArray(config.quantification.weakVerbs) && config.quantification.weakVerbs.length > 0
+      ? config.quantification.weakVerbs
+      : WEAK_VERBS;
+
   const contentItems = items.filter(
-    (it) => ["work", "project"].includes(it.sectionType) && it.text.trim().length >= 8
+    (it) => isExperienceItem(it) && effectiveTextLength(it.text.trim()) >= 8
   );
   if (contentItems.length === 0) {
     issues.push({
       id: nextIssueId(),
       dimension: "quantification",
       severity: "warn",
-      message: "工作/项目经历缺少可评估正文；先写清动作、对象和产出，再判断成果证据",
+      message: "工作/项目/实习经历缺少可评估正文；先写清动作、对象和产出，再判断成果证据",
       penalty: 50,
     });
     return { score: 50, issues };
@@ -302,7 +356,7 @@ function detectQuantification(items: FlatItem[]) {
   for (const it of contentItems) {
     const hasEvidence = hasOutcomeEvidence(it.text);
     if (hasEvidence) itemsWithEvidence += 1;
-    const weakHit = WEAK_VERBS.find((w) => it.text.includes(w));
+    const weakHit = findWeakVerb(it.text, configuredWeakVerbs);
     if (weakHit && !hasEvidence) {
       weakWithoutEvidence += 1;
       issues.push({
@@ -314,7 +368,6 @@ function detectQuantification(items: FlatItem[]) {
         targetItemId: it.itemId,
         highlight: weakHit,
         rewriteKind: "weakVerb",
-        // 维度分为比率制，此扣分对应 score - weakWithoutNumber*8 一段（I7-2）
         penalty: PENALTY.weakVerbNoNumber,
       });
     }
@@ -351,7 +404,6 @@ function detectAts(resume: Resume) {
       message: "联系方式位于侧栏，个别 ATS 可能漏读，建议经典模板投递",
       penalty: PENALTY.atsSidebarContact,
     });
-    // 两条归因合计 38，与 100-62 一致
     return { score: 62, issues };
   }
 
@@ -359,8 +411,7 @@ function detectAts(resume: Resume) {
     id: nextIssueId(),
     dimension: "ats",
     severity: "info",
-    message: "经典单栏结构对 ATS 最友好，解析风险低",
-    // 正向提示：无扣分归因（isPositiveNote 依此判据单独展示，I7-3）
+    message: "单栏结构对 ATS 更友好，左右栏串行风险低",
   });
   return { score: 95, issues };
 }
@@ -372,14 +423,69 @@ function detectAts(resume: Resume) {
 function monthIndex(ym?: string): number | null {
   if (!ym) return null;
   const [y, m] = ym.split("-").map(Number);
-  if (!y) return null;
+  if (!y || !Number.isFinite(y)) return null;
   return y * 12 + (m || 1) - 1;
 }
 
-function detectTimeline(resume: Resume, items: FlatItem[]) {
+interface MonthInterval {
+  start: number;
+  end: number;
+  lastItem: FlatItem;
+  firstItem: FlatItem;
+}
+
+function mergeIntervals(intervals: MonthInterval[]): MonthInterval[] {
+  if (intervals.length === 0) return [];
+  const sorted = [...intervals].sort((a, b) => a.start - b.start || a.end - b.end);
+  const merged: MonthInterval[] = [{ ...sorted[0] }];
+  for (let i = 1; i < sorted.length; i++) {
+    const cur = sorted[i];
+    const top = merged[merged.length - 1];
+    if (cur.start <= top.end) {
+      if (cur.end > top.end) {
+        top.end = cur.end;
+        top.lastItem = cur.lastItem;
+      }
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
+/** 计算区间 [gapStart, gapEnd] 被教育经历覆盖后的最大连续未覆盖月数 */
+function uncoveredGapMonths(
+  gapStart: number,
+  gapEnd: number,
+  educationIntervals: Array<{ start: number; end: number }>
+): number {
+  if (gapEnd <= gapStart) return 0;
+  let segments: Array<{ start: number; end: number }> = [{ start: gapStart, end: gapEnd }];
+  for (const edu of educationIntervals) {
+    if (edu.end <= gapStart || edu.start >= gapEnd) continue;
+    const next: Array<{ start: number; end: number }> = [];
+    for (const seg of segments) {
+      if (edu.end <= seg.start || edu.start >= seg.end) {
+        next.push(seg);
+        continue;
+      }
+      if (edu.start > seg.start) next.push({ start: seg.start, end: edu.start });
+      if (edu.end < seg.end) next.push({ start: edu.end, end: seg.end });
+    }
+    segments = next;
+    if (segments.length === 0) return 0;
+  }
+  return segments.reduce((max, seg) => Math.max(max, seg.end - seg.start), 0);
+}
+
+function detectTimeline(_resume: Resume, items: FlatItem[]) {
   const issues: CheckupIssue[] = [];
   const now = new Date();
   const nowIdx = now.getFullYear() * 12 + now.getMonth();
+  const maxGapDays =
+    typeof config.timeline.maxGapDays === "number" && config.timeline.maxGapDays > 0
+      ? config.timeline.maxGapDays
+      : 92;
 
   const timelinePenalty = (severity: CheckupIssue["severity"]): number =>
     severity === "error"
@@ -388,10 +494,41 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
         ? PENALTY.timelineWarn
         : PENALTY.timelineInfo;
 
-  // 未来日期
+  // 1) 日期倒挂（结束早于开始）+ 未来日期（教育经历允许合理的预计毕业时间）
   for (const it of items) {
     const s = monthIndex(it.start);
     const e = monthIndex(it.end);
+    if (s !== null && e !== null && e < s) {
+      issues.push({
+        id: nextIssueId(),
+        dimension: "timeline",
+        severity: "error",
+        message: `「${it.heading || "某条目"}」结束时间早于开始时间，请检查起止日期`,
+        targetSectionId: it.sectionId,
+        targetItemId: it.itemId,
+        penalty: PENALTY.timelineError,
+      });
+      continue;
+    }
+
+    if (it.sectionType === "education") {
+      // 在读学生常见预计毕业时间（允许未来 5 年内的毕业日期，不判报错）
+      const startInvalid = s !== null && s > nowIdx + 12;
+      const endTooFar = e !== null && e > nowIdx + 60;
+      if (startInvalid || endTooFar) {
+        issues.push({
+          id: nextIssueId(),
+          dimension: "timeline",
+          severity: "error",
+          message: `「${it.heading || "教育经历"}」日期超出合理范围，请检查`,
+          targetSectionId: it.sectionId,
+          targetItemId: it.itemId,
+          penalty: PENALTY.timelineError,
+        });
+      }
+      continue;
+    }
+
     if ((s !== null && s > nowIdx) || (e !== null && e > nowIdx)) {
       issues.push({
         id: nextIssueId(),
@@ -405,15 +542,21 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
     }
   }
 
-  // 工作经历：重叠 + 空窗
-  const dated = items
-    .filter((it) => it.sectionType === "work" && monthIndex(it.start) !== null)
-    .sort((a, b) => (monthIndex(a.start)! - monthIndex(b.start)!));
+  // 2) 工作经历：重叠 + 合并区间后的真实空窗（扣除脱产读研/留学等教育覆盖期）
+  const datedWork = items
+    .filter((it) => {
+      if (it.sectionType !== "work") return false;
+      const s = monthIndex(it.start);
+      if (s === null) return false;
+      const e = monthIndex(it.end);
+      return e === null || e >= s;
+    })
+    .sort((a, b) => monthIndex(a.start)! - monthIndex(b.start)!);
 
-  for (let i = 0; i < dated.length; i++) {
-    for (let j = i + 1; j < dated.length; j++) {
-      const a = dated[i];
-      const b = dated[j];
+  for (let i = 0; i < datedWork.length; i++) {
+    for (let j = i + 1; j < datedWork.length; j++) {
+      const a = datedWork[i];
+      const b = datedWork[j];
       const aEnd = monthIndex(a.end) ?? nowIdx;
       const bStart = monthIndex(b.start)!;
       if (bStart < aEnd) {
@@ -430,18 +573,36 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
     }
   }
 
-  for (let i = 0; i + 1 < dated.length; i++) {
-    const endIdx = monthIndex(dated[i].end) ?? nowIdx;
-    const nextStart = monthIndex(dated[i + 1].start)!;
-    const gapMonths = nextStart - endIdx;
-    if (gapMonths >= 4) {
+  const educationIntervals = items
+    .filter((it) => it.sectionType === "education")
+    .flatMap((it) => {
+      const s = monthIndex(it.start);
+      if (s === null) return [];
+      const e = monthIndex(it.end) ?? nowIdx;
+      return e >= s ? [{ start: s, end: e }] : [];
+    });
+
+  const mergedWork = mergeIntervals(
+    datedWork.map((it) => ({
+      start: monthIndex(it.start)!,
+      end: monthIndex(it.end) ?? nowIdx,
+      firstItem: it,
+      lastItem: it,
+    }))
+  );
+
+  for (let i = 0; i + 1 < mergedWork.length; i++) {
+    const prev = mergedWork[i];
+    const next = mergedWork[i + 1];
+    const gapMonths = uncoveredGapMonths(prev.end, next.start, educationIntervals);
+    if (gapMonths * 30.4375 > maxGapDays) {
       issues.push({
         id: nextIssueId(),
         dimension: "timeline",
         severity: "warn",
-        message: `${dated[i].heading || "经历"} 之后存在约 ${gapMonths} 个月空窗，建议补充说明`,
-        targetSectionId: dated[i + 1].sectionId,
-        targetItemId: dated[i + 1].itemId,
+        message: `${prev.lastItem.heading || "经历"} 之后存在约 ${gapMonths} 个月空窗，建议补充说明`,
+        targetSectionId: next.firstItem.sectionId,
+        targetItemId: next.firstItem.itemId,
         penalty: PENALTY.timelineWarn,
       });
     }
@@ -458,9 +619,11 @@ function detectTimeline(resume: Resume, items: FlatItem[]) {
 function detectLength(resume: Resume, items: FlatItem[]) {
   const issues: CheckupIssue[] = [];
   const { charsPerPage, idealPages } = config.length;
+  const summaryLen = isFieldVisible(resume, "summary")
+    ? effectiveTextLength(htmlToText(resume.basics.summary || ""))
+    : 0;
   const totalChars =
-    countChars(resume.basics.summary || "") +
-    items.reduce((acc, it) => acc + it.text.replace(/\s+/g, "").length, 0);
+    summaryLen + items.reduce((acc, it) => acc + effectiveTextLength(it.text), 0);
 
   const pages = totalChars / charsPerPage;
   const tooLong = pages > idealPages + 0.2;
@@ -477,7 +640,6 @@ function detectLength(resume: Resume, items: FlatItem[]) {
       dimension: "length",
       severity: "info",
       message: "内容偏少，补充经历后体检更准确",
-      // 中性提示：无扣分归因（isPositiveNote 单独展示，I7-3）
     });
   }
 
@@ -487,7 +649,6 @@ function detectLength(resume: Resume, items: FlatItem[]) {
   else if (pages <= 1.6) score = 60;
   else score = 40;
 
-  // 阶梯制扣分归因：篇幅维度只有这一条负向 issue，档位降幅全记在它头上（I7-2）
   if (tooLong && issues.length > 0) {
     issues[0].penalty = 100 - score;
   }
@@ -514,9 +675,52 @@ function detectReadability(facts: ObjectiveResumeFacts) {
 
 export const CHECKUP_METHODOLOGY_VERSION = config.methodologyVersion;
 
-export function runCheckup(resume: Resume): CheckupReport {
+export function runCheckup(
+  resume: Resume,
+  options: RunCheckupOptions = {}
+): CheckupReport {
   const items = flatten(resume);
   const objectiveFacts = buildObjectiveFacts(resume);
+  const weights = config.weights as Record<CheckupDimensionId, number>;
+
+  if (options.singleSnippetMode) {
+    const snippetDims: Record<
+      "aiTaste" | "quantification" | "readability",
+      {
+        score: number;
+        issues: CheckupIssue[];
+        summary?: string;
+        facets?: DimensionScore["facets"];
+      }
+    > = {
+      aiTaste: detectAiTaste(resume, items),
+      quantification: detectQuantification(items),
+      readability: detectReadability(objectiveFacts),
+    };
+    const snippetOrder: Array<"aiTaste" | "quantification" | "readability"> = [
+      "aiTaste",
+      "quantification",
+      "readability",
+    ];
+    const weightSum = snippetOrder.reduce((sum, d) => sum + weights[d], 0);
+    const dimensions: DimensionScore[] = snippetOrder.map((d) => ({
+      dimension: d,
+      score: snippetDims[d].score,
+      weight: weights[d] / weightSum,
+      issues: snippetDims[d].issues,
+      summary: snippetDims[d].summary,
+      facets: snippetDims[d].facets,
+    }));
+    const total = clampScore(
+      dimensions.reduce((acc, d) => acc + d.score * d.weight, 0)
+    );
+    return {
+      total,
+      dimensions,
+      computedAt: new Date().toISOString(),
+      methodologyVersion: CHECKUP_METHODOLOGY_VERSION,
+    };
+  }
 
   const dims: Record<
     CheckupDimensionId,
@@ -536,7 +740,6 @@ export function runCheckup(resume: Resume): CheckupReport {
     length: detectLength(resume, items),
   };
 
-  const weights = config.weights as Record<CheckupDimensionId, number>;
   const order: CheckupDimensionId[] = [
     "aiTaste",
     "quantification",
@@ -586,7 +789,7 @@ export const SCREENING_GATE_MIN_TOTAL: number = config.screeningGate.minTotal;
 
 /**
  * 正向 / 中性提示判据（I7-3）：severity=info 且无扣分归因 ——
- * 「经典单栏对 ATS 最友好」「内容偏少」一类，单独一行展示，
+ * 「单栏结构对 ATS 更友好」「内容偏少」一类，单独一行展示，
  * 不计入「发现 N 处可优化」。
  */
 export function isPositiveNote(issue: CheckupIssue): boolean {

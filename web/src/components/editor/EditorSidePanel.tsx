@@ -13,7 +13,7 @@ import { ModuleNavOverlay } from "./ModuleNavOverlay";
 export function EditorSidePanel() {
   return (
     <div className="relative flex h-full flex-col">
-      <div className="flex-1 space-y-6 overflow-y-auto p-3">
+      <div data-side-scroll className="flex-1 space-y-6 overflow-y-auto p-3">
         {/* 模块列表（选中卡由中栏渲染） */}
         <section aria-label="模块">
           <h2 className="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">模块</h2>

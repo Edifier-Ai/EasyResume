@@ -8,6 +8,7 @@ import {
 } from "./checkup/lexicon";
 import type { Provider } from "./settings";
 import { callModelText, ModelError } from "./llm/provider";
+import { redactPiiText } from "./llm/pii";
 
 /**
  * 「体检 → 修复」闭环的 AI 改写层。
@@ -94,19 +95,22 @@ const KIND_GUIDE: Record<RewriteKind, string> = {
 
 export function buildRewritePrompt(
   issue: CheckupIssue,
-  itemText: string
+  itemText: string,
+  preserveList = false
 ): string {
   const kind = issue.rewriteKind ?? "buzz";
   return [
-    "你是资深简历顾问。请改写下面这条简历正文，使其更符合「动词 + 做了什么 + 量化结果」的专业写法。",
+    "你是资深简历顾问。请改写下面这条简历正文，使其更符合「动词 + 做了什么 + 可验证结果」的专业写法。",
     `问题定位：${issue.message}`,
     `改写要求：${KIND_GUIDE[kind]}`,
     "约束：",
-    "- 只输出改写后的正文文本本身，不要任何解释、前缀、引号或 Markdown。",
+    "- 只输出改写后的正文文本本身，不要任何解释、前缀、引号或 Markdown 标题。",
     "- 保留原文的事实、参与程度与专业信息，不要编造不存在的内容；不得把参与/协助升级为主导/牵头。",
     "- 原文缺少结果或口径时，用【待确认：结果/范围/口径】占位；不要把 JD、个人简介或其他经历里的事实移植过来。",
     "- 数字不是唯一证据；可优先保留可核对的范围、频次、产出物、决策或协作边界。",
-    "- 篇幅与原文相当或更精炼，一段连贯文字（不要分点、不要换行）。",
+    preserveList
+      ? "- 原文包含多条要点，请保留分点结构（每条以「• 」开头并换行），篇幅与原文相当或更精炼。"
+      : "- 篇幅与原文相当或更精炼，保留原文换行结构或整理为一段连贯文字。",
     "",
     "=== 原文 ===",
     itemText,
@@ -128,6 +132,7 @@ export function buildRewritePrompt(
 export async function rewriteItemText(params: {
   issue: CheckupIssue;
   itemHtml: string;
+  signal?: AbortSignal;
   byok: {
     enabled: boolean;
     provider: Provider;
@@ -136,8 +141,9 @@ export async function rewriteItemText(params: {
     model: string;
   };
 }): Promise<RewriteResult> {
-  const { issue, itemHtml, byok } = params;
-  const itemText = htmlToText(itemHtml).replace(/\s+/g, " ").trim();
+  const { issue, itemHtml, byok, signal } = params;
+  const hasList = /<(ul|ol|li)\b/i.test(itemHtml);
+  const itemText = htmlToText(itemHtml).trim();
   const kind = issue.rewriteKind ?? "buzz";
 
   // 原文为空时无意义，直接演示兜底
@@ -145,7 +151,8 @@ export async function rewriteItemText(params: {
     return { text: demoRewrite(issue.highlight ?? "该经历", kind), isDemo: true, warnings: [] };
   }
 
-  const prompt = buildRewritePrompt(issue, itemText);
+  const { redactedText, restore } = redactPiiText(itemText);
+  const prompt = buildRewritePrompt(issue, redactedText, hasList);
 
   // 1) BYOK 直连
   if (byok.enabled && byok.apiKey.trim().length > 0) {
@@ -158,10 +165,12 @@ export async function rewriteItemText(params: {
           model: byok.model,
         },
         prompt,
-        maxTokens: 500,
+        maxTokens: 700,
         temperature: 0.35,
+        signal,
+        purpose: "单条改写",
       });
-      const cleaned = cleanModelOutput(raw);
+      const cleaned = restore(cleanModelOutput(raw, hasList));
       if (cleaned) {
         return {
           text: cleaned,
@@ -171,6 +180,7 @@ export async function rewriteItemText(params: {
       }
       throw new RewriteError("empty", "模型没有返回可用改写");
     } catch (error) {
+      if (signal?.aborted) throw error;
       if (error instanceof RewriteError) throw error;
       if (error instanceof ModelError) {
         throw new RewriteError(
@@ -205,13 +215,19 @@ function findRewriteWarnings(original: string, suggested: string): string[] {
   return warnings;
 }
 
-/** 清理模型输出：去引号/前后缀/多余空白，取首行非空文本 */
-function cleanModelOutput(raw: string): string {
+/** 清理模型输出：去引号/代码块围栏，保留合法的多行与列表分点 */
+function cleanModelOutput(raw: string, preserveLines = false): string {
   let t = raw.trim();
-  const fence = t.match(/```(?:text)?\s*([\s\S]*?)```/);
+  const fence = t.match(/```(?:text|markdown)?\s*([\s\S]*?)```/);
   if (fence) t = fence[1].trim();
   t = t.replace(/^[「"']+|[」"']+$/g, "").trim();
-  // 只取第一段（避免模型追加解释）
+  if (preserveLines || /\n\s*(?:[-*•▪●]|\d+[.)、])\s*/.test(t)) {
+    return t
+      .split(/\n+/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join("\n");
+  }
   const first = t.split(/\n{2,}/)[0]?.replace(/\n/g, " ").trim() ?? "";
   return first.replace(/\s+/g, " ");
 }

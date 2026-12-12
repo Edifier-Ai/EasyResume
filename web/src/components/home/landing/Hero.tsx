@@ -1,101 +1,82 @@
 import Link from "next/link";
-import { ArrowRight, ShieldCheck, Timer } from "lucide-react";
+import { ArrowRight, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Brand } from "@/components/shared/Brand";
-import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { FlipWord } from "./FlipWord";
 import { HeroPreview } from "./HeroIsland";
 
 /**
  * Hero（Server Component，P0 §性能基线）。
- *
- * 静态文案（H1 / 副标 / CTA / 顶栏链接）直接在服务端渲染进 HTML——
- * 搜索引擎与读屏无需等 hydration 即可读到完整主题句。
- * 仅两个「动效岛」是客户端组件：
- * - FlipWord：H1 里的翻页词（hover 循环）。
- * - HeroPreview：按容器缩放的简历 mock（见 HeroIsland.tsx）。
- *
- * 渐入动画用全局 CSS class（animate-enter-fade-up），不引入 client 边界。
+ * 顶栏与 <main> 地标已上移至 (site)/layout.tsx 共享骨架，确保首页与全部公开页一致。
  */
-export function Hero({ children }: { children?: React.ReactNode }) {
+export function Hero() {
   return (
-    <>
-      {/* 顶栏 */}
-      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
-          <Brand />
-          <nav className="flex items-center gap-1">
-            <Button variant="ghost" size="sm" asChild className="hidden md:inline-flex">
-              <Link href="/resume-builder">简历制作</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild className="hidden md:inline-flex">
-              <Link href="/resume-templates">模板</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
-              <Link href="#features">产品特性</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
-              <Link href="#faq">常见问题</Link>
-            </Button>
-            <Button variant="ghost" size="sm" asChild>
-              <Link href="/privacy">
-                <ShieldCheck className="size-4" /> 隐私
+    <section className="relative overflow-hidden">
+      <div className="mx-auto max-w-5xl px-4 pb-6 pt-14 text-center sm:pt-20">
+        <div className="animate-enter-fade-up">
+          <p className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
+            <ShieldCheck className="size-3.5 text-primary" />
+            数据只存当前浏览器 · 无需注册账号
+          </p>
+        </div>
+
+        <div className="animate-enter-fade-up" style={{ animationDelay: "60ms" }}>
+          <h1 className="mx-auto mt-5 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
+            免费在线简历制作，
+            <br className="sm:hidden" />
+            本该
+            <FlipWord words={["简单", "清晰", "高效", "顺手"]} />
+          </h1>
+          <p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground sm:text-lg">
+            从编辑排版、本地七维体检到多视角模拟首筛，帮你在投递前先过自己这一关。
+          </p>
+        </div>
+
+        {/* 开箱免费 vs 个人 API 密钥两类能力明确区分 */}
+        <div
+          className="animate-enter-fade-up mx-auto mt-6 grid max-w-3xl gap-2.5 text-left sm:grid-cols-2"
+          style={{ animationDelay: "90ms" }}
+        >
+          <div className="rounded-xl border border-border bg-card/80 px-4 py-3 text-xs">
+            <p className="flex items-center gap-1.5 font-semibold text-foreground">
+              <Sparkles className="size-3.5 text-success" />
+              开箱可用（无需密钥）
+            </p>
+            <p className="mt-1 leading-relaxed text-muted-foreground">
+              在线编辑、12 套模板、本地七维体检、JD 关键词匹配、PDF/OCR 导入与 PDF/JSON/Markdown 导出
+            </p>
+          </div>
+          <div className="rounded-xl border border-border bg-card/80 px-4 py-3 text-xs">
+            <p className="flex items-center gap-1.5 font-semibold text-foreground">
+              <KeyRound className="size-3.5 text-primary" />
+              配置个人 API 密钥后可用
+            </p>
+            <p className="mt-1 leading-relaxed text-muted-foreground">
+              5 种招聘视角真实首筛、HR 二/三轮追问、深度体检、JD 语义分析与对话改写（无密钥时提供效果预览）
+            </p>
+          </div>
+        </div>
+
+        <div className="animate-enter-fade-up" style={{ animationDelay: "120ms" }}>
+          <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
+            <Button size="lg" asChild className="h-11 px-6 text-base">
+              <Link href="/dashboard">
+                免费制作简历 <ArrowRight className="size-4" />
               </Link>
             </Button>
-            <ThemeToggle />
-            <Button size="sm" asChild className="ml-1">
-              <Link href="/dashboard">免费制作简历</Link>
+            <Button size="lg" variant="outline" asChild className="h-11 px-6 text-base">
+              <Link href="#features">了解核心功能</Link>
             </Button>
-          </nav>
+          </div>
+          <p className="mt-3 text-xs text-muted-foreground">
+            PDF 导出保留真实可选中文字层 · 隐私检查器随时可核对网络请求
+          </p>
         </div>
-      </header>
+      </div>
 
-      <main>
-      {/* Hero 文案（服务端渲染，搜索引擎可直接读到主题） */}
-      <section className="relative overflow-hidden">
-        <div className="mx-auto max-w-5xl px-4 pb-6 pt-16 text-center sm:pt-24">
-          <div className="animate-enter-fade-up">
-            <p className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-              <Timer className="size-3.5" />
-              Local First · AI 简历陪练
-            </p>
-          </div>
-          <div className="animate-enter-fade-up" style={{ animationDelay: "60ms" }}>
-            <h1 className="mx-auto mt-5 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
-              免费在线简历制作，
-              <br className="sm:hidden" />
-              本该
-              <FlipWord words={["简单", "免费", "高效", "轻松"]} />
-            </h1>
-            <p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground sm:text-lg">
-              Local First AI 简历陪练：免费制作 · AI 简历体检 · ATS 优化，
-              再用 5种招聘视角的 AI 模拟首筛帮你挑刺
-            </p>
-          </div>
-          <div className="animate-enter-fade-up" style={{ animationDelay: "120ms" }}>
-            <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-              <Button size="lg" asChild className="h-11 px-6 text-base">
-                <Link href="/dashboard">
-                  免费制作简历 <ArrowRight className="size-4" />
-                </Link>
-              </Button>
-              <Button size="lg" variant="outline" asChild className="h-11 px-6 text-base">
-                <Link href="#features">查看介绍</Link>
-              </Button>
-            </div>
-            <p className="mt-4 text-xs text-muted-foreground">
-              无需注册，免费制作，免费导出，12 套精美模板任选
-            </p>
-          </div>
-        </div>
-
-        {/* 产品截图：自绘简历 + 5种视角首筛（客户端岛，仅负责缩放/动效） */}
-        <div className="mx-auto max-w-5xl px-4 pb-20">
-          <HeroPreview />
-        </div>
-      </section>
-      {children}
-      </main>
-    </>
+      {/* 产品示意图：真实支持的 ATS 友好单栏平直页眉版式 + 5 种招聘视角首筛示意 */}
+      <div className="mx-auto max-w-5xl px-4 pb-20">
+        <HeroPreview />
+      </div>
+    </section>
   );
 }

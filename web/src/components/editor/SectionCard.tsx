@@ -1,8 +1,30 @@
 "use client";
 
-import { useSortable, SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import {
+  DndContext,
+  PointerSensor,
+  KeyboardSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  useSortable,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Eye, EyeOff, GripVertical, Plus, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  Eye,
+  EyeOff,
+  GripVertical,
+  Plus,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ItemEditor } from "./ItemEditor";
@@ -10,6 +32,7 @@ import { CertificatesEditor } from "./CertificatesEditor";
 import { ReviewSuggestionRail } from "./ReviewSuggestionRail";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useEditor } from "@/lib/store";
+import { useCoarsePointer } from "@/lib/use-media";
 import type { ContentItem, Section } from "@/lib/types";
 
 const SHOW_DATES = new Set(["education", "work", "project", "custom"]);
@@ -22,7 +45,7 @@ export function itemSubheading(item: ContentItem, type: Section["type"]): string
   return item.subheading || "";
 }
 
-/** 模块分块导航：可复用的分区标题编辑（选中卡 + 模块块）。沿用 data-section-id 保持预览聚焦描边。 */
+/** 模块分块导航：可复用的分区标题编辑（选中卡 + 模块块）。阻止冒泡避免触发外层折叠或吞键。 */
 export function TitleField({
   section,
   className,
@@ -33,12 +56,20 @@ export function TitleField({
   placeholder?: string;
 }) {
   const renameSection = useEditor((s) => s.renameSection);
+  const selectModuleForEdit = useEditor((s) => s.selectModuleForEdit);
   return (
     <input
       value={section.title}
-      data-section-id={section.id}
+      onClick={(e) => e.stopPropagation()}
+      onFocus={() => selectModuleForEdit(section.id)}
+      onKeyDown={(e) => {
+        if (e.key === " " || e.key === "Enter") {
+          e.stopPropagation();
+          if (e.key === "Enter") e.currentTarget.blur();
+        }
+      }}
       onChange={(e) => renameSection(section.id, e.target.value)}
-      className={`flex-1 bg-transparent font-semibold outline-none focus:text-primary ${className ?? ""}`}
+      className={`min-w-0 flex-1 bg-transparent font-semibold outline-none focus:text-primary ${className ?? ""}`}
       placeholder={placeholder}
       aria-label="分区标题"
     />
@@ -50,16 +81,22 @@ function SortableItemRow({
   item,
   showDates,
   type,
+  index,
+  count,
 }: {
   sectionId: string;
   item: ContentItem;
   showDates: boolean;
   type: Section["type"];
+  index: number;
+  count: number;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
   const removeItem = useEditor((s) => s.removeItem);
   const updateItem = useEditor((s) => s.updateItem);
+  const reorderItems = useEditor((s) => s.reorderItems);
+  const coarse = useCoarsePointer();
   const visible = item.visible ?? true;
 
   return (
@@ -72,15 +109,40 @@ function SortableItemRow({
       } ${!visible ? "opacity-50" : ""}`}
     >
       <div className="mb-2 flex items-center gap-1">
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          className="cursor-grab rounded p-1 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
-          aria-label="拖动排序"
-        >
-          <GripVertical className="size-4" />
-        </button>
+        {coarse ? (
+          <div className="flex items-center gap-0.5">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={index === 0}
+              onClick={() => reorderItems(sectionId, index, index - 1)}
+              aria-label="上移条目"
+              title="上移条目"
+            >
+              <ArrowUp className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={index === count - 1}
+              onClick={() => reorderItems(sectionId, index, index + 1)}
+              aria-label="下移条目"
+              title="下移条目"
+            >
+              <ArrowDown className="size-3.5" />
+            </Button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            className="cursor-grab rounded p-1 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
+            aria-label="拖动排序"
+          >
+            <GripVertical className="size-4" />
+          </button>
+        )}
         <div className="flex-1" />
         <Button
           variant="ghost"
@@ -98,7 +160,7 @@ function SortableItemRow({
             <Button
               variant="ghost"
               size="icon-xs"
-              className="opacity-0 transition-opacity group-hover/item:opacity-100"
+              className="opacity-100 transition-opacity md:opacity-0 md:group-hover/item:opacity-100 md:focus-within:opacity-100 md:focus-visible:opacity-100"
               aria-label="删除条目"
             >
               <Trash2 className="size-3.5 text-destructive" />
@@ -118,13 +180,30 @@ function SortableItemRow({
 export function SectionCard({ section }: { section: Section }) {
   const removeSection = useEditor((s) => s.removeSection);
   const addItem = useEditor((s) => s.addItem);
+  const reorderItems = useEditor((s) => s.reorderItems);
   const toggleSectionVisible = useEditor((s) => s.toggleSectionVisible);
   const resumeId = useEditor((s) => s.resume?.id);
   const showDates = SHOW_DATES.has(section.type);
   const visible = section.visible ?? true;
 
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const onDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const from = section.items.findIndex((i) => i.id === String(active.id));
+    const to = section.items.findIndex((i) => i.id === String(over.id));
+    if (from >= 0 && to >= 0) reorderItems(section.id, from, to);
+  };
+
   return (
-    <section className="rounded-xl border border-border bg-card p-3">
+    <section
+      data-section-id={section.id}
+      className="rounded-xl border border-border bg-card p-3"
+    >
       <div className="mb-3 flex items-center gap-1.5">
         <TitleField section={section} className="text-sm" />
         <Button
@@ -155,33 +234,39 @@ export function SectionCard({ section }: { section: Section }) {
 
       {section.type === "custom" && (
         <p className="mb-2 text-[11px] text-muted-foreground">
-          自由模块：标题与条目均可自定义，条目正文走富文本。
+          自由模块：标题与条目均可自定义，条目正文支持富文本编辑。
         </p>
       )}
       {section.type === "certificates" && (
-        <p className="mb-2 text-[11px] text-muted-foreground">证书/作品只走图片展示，不参与 ATS 文本检测。</p>
+        <p className="mb-2 text-[11px] text-muted-foreground">
+          支持文字证书/荣誉与图片作品混排；图片部分不参与文本检测。
+        </p>
       )}
 
       {section.type === "certificates" ? (
         <CertificatesEditor section={section} />
       ) : (
         <>
-          <div className="space-y-3">
-            <SortableContext
-              items={section.items.map((i) => i.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              {section.items.map((item) => (
-                <SortableItemRow
-                  key={item.id}
-                  sectionId={section.id}
-                  item={item}
-                  showDates={showDates}
-                  type={section.type}
-                />
-              ))}
-            </SortableContext>
-          </div>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+            <div className="space-y-3">
+              <SortableContext
+                items={section.items.map((i) => i.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                {section.items.map((item, idx) => (
+                  <SortableItemRow
+                    key={item.id}
+                    sectionId={section.id}
+                    item={item}
+                    showDates={showDates}
+                    type={section.type}
+                    index={idx}
+                    count={section.items.length}
+                  />
+                ))}
+              </SortableContext>
+            </div>
+          </DndContext>
 
           <Button
             variant="ghost"

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
@@ -17,34 +17,46 @@ import {
   RefreshCw,
   HardDrive,
   X,
+  Pencil,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { DesignPanel } from "./DesignPanel";
+import { ImportResumeDialog } from "./ImportResumeDialog";
+import { isResumeBlank } from "./EditorOnboarding";
 import { useEditor } from "@/lib/store";
+import { getStorageMode, subscribeStorageMode } from "@/lib/db";
+import { resumeDisplayName } from "@/lib/schema";
 import { exportResumeJSON, exportResumeMarkdown, importResumeJSON } from "@/lib/export";
+import { useIsApplePlatform } from "@/lib/use-media";
 import type { Resume } from "@/lib/types";
 
-/** S4-4：成功 toast 轻度人格调味，失败态中性 + 行动指引；集中常量维护避免漂移 */
 const TOAST_COPY = {
-  pdfOk: "PDF 已出炉，拿去投吧",
+  pdfOk: "PDF 已生成并开始下载",
   pdfFail: "PDF 导出失败，请重试一次",
-  importOk: "已导入，内容原样回来了",
-  importFail: "导入没成功：文件不是 Easy Resume 的 JSON 备份",
-  saveErrorHint: "保存失败，点「重试」再来一次；怕丢可先导出 JSON 备份",
+  importOk: "已导入 JSON 内容并覆盖当前简历",
+  importFail: "导入失败：文件不是有效的 Easy Resume JSON 备份",
+  saveErrorHint: "保存失败，点「重试」再来一次；建议先导出 JSON 备份",
 };
 
-/** 相对时间：<10s 显示「刚刚」，<60s 显示「X 秒前」，再往上按分钟；每 30s 重算一次 */
 function useRelativeSaved(): string | null {
   const lastSaved = useEditor((s) => s.lastSaved);
-  // 初始 now 取 lastSaved（sec=0 → 「刚刚」），后续由 interval 用真实 Date.now() 推进
   const [now, setNow] = useState<number | null>(lastSaved);
   useEffect(() => {
     if (lastSaved == null) return;
@@ -62,11 +74,31 @@ function useRelativeSaved(): string | null {
 
 function SaveStatus({ resume }: { resume: Resume }) {
   const saveStatus = useEditor((s) => s.saveStatus);
+  const saveErrorReason = useEditor((s) => s.saveErrorReason);
   const retrySave = useEditor((s) => s.retrySave);
   const rel = useRelativeSaved();
+  const storageMode = useSyncExternalStore(
+    subscribeStorageMode,
+    getStorageMode,
+    () => "persistent"
+  );
 
-  // F8-3：保存失败不再静默——重试入口 + 导出备份兜底
+  if (storageMode === "ephemeral") {
+    return (
+      <div className="flex items-center gap-1.5 text-xs text-warning">
+        <CircleAlert className="size-3.5 shrink-0" aria-hidden />
+        <span className="truncate">仅暂存于本页（刷新会丢）</span>
+      </div>
+    );
+  }
+
   if (saveStatus === "error") {
+    const label =
+      saveErrorReason === "quota"
+        ? "存储空间已满，点我重试"
+        : saveErrorReason === "conflict"
+          ? "存在跨标签页冲突"
+          : "保存失败，点我重试";
     return (
       <div className="flex items-center gap-1.5 text-xs">
         <CircleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />
@@ -77,14 +109,14 @@ function SaveStatus({ resume }: { resume: Resume }) {
           title={TOAST_COPY.saveErrorHint}
         >
           <RefreshCw className="size-3" aria-hidden />
-          保存失败，点我重试
+          {label}
         </button>
         <button
           type="button"
           onClick={() => exportResumeJSON(resume)}
           className="hidden text-muted-foreground underline underline-offset-2 hover:text-foreground sm:inline"
         >
-          先导出 JSON 备份
+          导出 JSON 备份
         </button>
       </div>
     );
@@ -99,11 +131,8 @@ function SaveStatus({ resume }: { resume: Resume }) {
         </>
       ) : saveStatus === "saved" ? (
         <>
-          {/* I6-④：手写 emerald → 语义 success token（对比度过 AA） */}
           <Check className="size-3.5 text-success" aria-hidden />
-          <span>
-            已保存到本地{rel ? ` · ${rel}` : ""}
-          </span>
+          <span>已保存到本地{rel ? ` · ${rel}` : ""}</span>
         </>
       ) : (
         <span>未保存</span>
@@ -114,23 +143,22 @@ function SaveStatus({ resume }: { resume: Resume }) {
 
 const LOCAL_NOTICE_KEY = "er:local-first-notice";
 
-/** 首次进编辑器的一次性提示：Local First 心智，关闭后 localStorage 标记不再弹 */
-function LocalFirstNotice() {
-  // null=尚未判定（避免 SSR/首帧 hydration 不一致），挂载后读 localStorage 决定显隐
+/** 首次进编辑器的一次性提示；空白冷启动遮罩开启时延后显示，避免双重提示叠加 */
+function LocalFirstNotice({ suppress }: { suppress: boolean }) {
   const [show, setShow] = useState<boolean | null>(null);
   useEffect(() => {
     let seen = false;
     try {
       seen = !!window.localStorage.getItem(LOCAL_NOTICE_KEY);
     } catch {
-      /* 忽略读取失败，按未见过处理 */
+      /* 忽略读取失败 */
     }
     if (!seen) {
       const id = requestAnimationFrame(() => setShow(true));
       return () => cancelAnimationFrame(id);
     }
   }, []);
-  if (!show) return null;
+  if (!show || suppress) return null;
   const dismiss = () => {
     setShow(false);
     try {
@@ -146,7 +174,7 @@ function LocalFirstNotice() {
     >
       <HardDrive className="size-3.5 shrink-0 text-primary" aria-hidden />
       <span className="min-w-0 flex-1">
-        编辑内容保存在这个浏览器；主动运行真实 AI 时会发送所需内容。换设备或清缓存前记得导出 JSON 备份。
+        简历仅保存在当前浏览器；主动使用 AI 功能时才会发送所需正文。换设备或清缓存前请导出 JSON 备份。
       </span>
       <button
         type="button"
@@ -167,12 +195,31 @@ export function TopBar() {
   const canUndo = useEditor((s) => s.past.length > 0);
   const canRedo = useEditor((s) => s.future.length > 0);
   const setActive = useEditor((s) => s.setActive);
+  const updateMetaTitle = useEditor((s) => s.updateMetaTitle);
+  const isApple = useIsApplePlatform();
+
   const [exporting, setExporting] = useState(false);
-  // I6-②：隐藏 file input 必须渲染在 DropdownMenuContent 之外——
-  // Radix 关菜单即卸载内容，从将卸载节点弹文件选择框会被浏览器拒绝
+  const [importOpen, setImportOpen] = useState(false);
+  const [pendingJson, setPendingJson] = useState<Resume | null>(null);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!resume) return null;
+
+  const displayTitle = resumeDisplayName(resume);
+  const undoShortcut = isApple ? "⌘Z" : "Ctrl+Z";
+  const redoShortcut = isApple ? "⌘⇧Z" : "Ctrl+Shift+Z / Ctrl+Y";
+
+  const startTitleEdit = () => {
+    setTitleDraft(resume.meta.title?.trim() || resume.basics.name?.trim() || "");
+    setEditingTitle(true);
+  };
+
+  const commitTitleEdit = () => {
+    updateMetaTitle(titleDraft);
+    setEditingTitle(false);
+  };
 
   const handleExportPDF = async () => {
     try {
@@ -194,15 +241,18 @@ export function TopBar() {
     }
   };
 
-  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     try {
       const imported = await importResumeJSON(file);
-      // 保留当前 id 以覆盖当前简历
-      setActive({ ...imported, id: resume.id });
-      toast.success(TOAST_COPY.importOk);
+      if (isResumeBlank(resume)) {
+        setActive({ ...imported, id: resume.id });
+        toast.success(TOAST_COPY.importOk);
+      } else {
+        setPendingJson(imported);
+      }
     } catch (err) {
       console.error(err);
       toast.error(err instanceof Error ? err.message : TOAST_COPY.importFail);
@@ -211,90 +261,168 @@ export function TopBar() {
 
   return (
     <>
-      <LocalFirstNotice />
+      <LocalFirstNotice suppress={isResumeBlank(resume)} />
       <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-border bg-background/90 px-3 backdrop-blur">
-      <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
-        <Link href="/dashboard">
-          <ArrowLeft className="size-4" />
-        </Link>
-      </Button>
+        <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
+          <Link href="/dashboard">
+            <ArrowLeft className="size-4" />
+          </Link>
+        </Button>
 
-      <div className="hidden min-w-0 sm:block">
-        <p className="max-w-[160px] truncate text-sm font-medium">
-          {resume.basics.name?.trim() || "未命名简历"}
-        </p>
-      </div>
+        {/* 独立文档名：修改不影响简历抬头 basics.name 与 PDF 姓名 */}
+        <div className="hidden min-w-0 sm:block">
+          {editingTitle ? (
+            <Input
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitleEdit}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") commitTitleEdit();
+                if (e.key === "Escape") setEditingTitle(false);
+              }}
+              placeholder="输入文档名称（不影响简历姓名）"
+              className="h-7 w-44 text-xs"
+              autoFocus
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={startTitleEdit}
+              title="点击修改文档名称（仅用于列表区分，不影响简历中的姓名）"
+              className="group inline-flex max-w-[180px] items-center gap-1 rounded px-1.5 py-1 text-left text-sm font-medium hover:bg-muted"
+            >
+              <span className="truncate">{displayTitle}</span>
+              <Pencil className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" aria-hidden />
+            </button>
+          )}
+        </div>
 
-      <SaveStatus resume={resume} />
+        <SaveStatus resume={resume} />
 
-      <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
+        <div className="mx-1 hidden h-5 w-px bg-border sm:block" />
 
-      {/* Q3-2：撤销/重做移动端常显（原 hidden sm:flex 移动端无撤销入口）；tooltip 提示快捷键 */}
-      <div className="flex items-center gap-0.5">
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" onClick={undo} disabled={!canUndo} aria-label="撤销（Ctrl+Z）">
-              <Undo2 className="size-4" />
+        <div className="flex items-center gap-0.5">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={undo}
+                disabled={!canUndo}
+                aria-label={`撤销（${undoShortcut}）`}
+              >
+                <Undo2 className="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>撤销（{undoShortcut}）</TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={redo}
+                disabled={!canRedo}
+                aria-label={`重做（${redoShortcut}）`}
+              >
+                <Redo2 className="size-4" />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>重做（{redoShortcut}）</TooltipContent>
+          </Tooltip>
+        </div>
+
+        <div className="flex-1" />
+
+        {/* 统一导入入口（支持粘贴文本 / PDF / OCR / JSON 备份） */}
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setImportOpen(true)}
+          aria-label="导入简历"
+          title="粘贴文本或上传 PDF 导入"
+        >
+          <FileUp className="size-4" />
+          <span className="hidden lg:inline">导入</span>
+        </Button>
+
+        <DesignPanel />
+
+        {/* 导出 */}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" aria-label="导出" disabled={exporting}>
+              {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
+              <span className="hidden sm:inline">导出</span>
             </Button>
-          </TooltipTrigger>
-          <TooltipContent>撤销（Ctrl+Z）</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button variant="ghost" size="icon" onClick={redo} disabled={!canRedo} aria-label="重做（Ctrl+Shift+Z / Ctrl+Y）">
-              <Redo2 className="size-4" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>重做（Ctrl+Shift+Z / Ctrl+Y）</TooltipContent>
-        </Tooltip>
-      </div>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={handleExportPDF}>
+              <Download className="size-4" /> 导出 PDF
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => exportResumeJSON(resume)}>
+              <FileJson className="size-4" /> 导出 JSON 备份
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => exportResumeMarkdown(resume)}>
+              <FileCode2 className="size-4" /> 导出 Markdown
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onSelect={(e) => {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }}
+            >
+              <FileUp className="size-4" /> 从 JSON 覆盖恢复…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
 
-      <div className="flex-1" />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={handleImportJsonFile}
+          aria-hidden
+          tabIndex={-1}
+        />
 
-      <DesignPanel />
+        <ThemeToggle />
+      </header>
 
-      {/* 导出 / 导入 */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" aria-label="导出" disabled={exporting}>
-            {exporting ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
-            <span className="hidden sm:inline">导出</span>
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={handleExportPDF}>
-            <Download className="size-4" /> 导出 PDF
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => exportResumeJSON(resume)}>
-            <FileJson className="size-4" /> 导出 JSON
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => exportResumeMarkdown(resume)}>
-            <FileCode2 className="size-4" /> 导出 Markdown
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={(e) => {
-              // I6-②：菜单项可达可键盘操作；同步触发菜单外的隐藏 input
-              e.preventDefault();
-              fileInputRef.current?.click();
-            }}
-          >
-            <FileUp className="size-4" /> 导入 JSON
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {/* 隐藏 file input：渲染在菜单之外，关菜单不影响文件选择框弹出 */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".json,application/json"
-        className="hidden"
-        onChange={handleImport}
-        aria-hidden
-        tabIndex={-1}
+      <ImportResumeDialog
+        open={importOpen}
+        onOpenChange={setImportOpen}
+        targetResume={resume}
       />
 
-      <ThemeToggle />
-    </header>
+      {/* JSON 覆盖二次确认弹窗，避免误操作直接覆盖当前简历 */}
+      <Dialog open={Boolean(pendingJson)} onOpenChange={(v) => !v && setPendingJson(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>确认用 JSON 覆盖当前简历？</DialogTitle>
+            <DialogDescription>
+              即将把「{pendingJson ? resumeDisplayName(pendingJson) : ""}」的内容覆盖到当前简历「{displayTitle}」。若想保留当前版本，请先取消或去「我的简历」以新建副本方式导入。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPendingJson(null)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (!pendingJson) return;
+                setActive({ ...pendingJson, id: resume.id });
+                setPendingJson(null);
+                toast.success(TOAST_COPY.importOk);
+              }}
+            >
+              确认覆盖
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

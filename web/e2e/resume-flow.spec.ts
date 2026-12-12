@@ -33,7 +33,7 @@ async function importText(page: Page) {
 async function download(page: Page, format: string, info: TestInfo, name: string) {
   await page.getByRole("button", { name: "导出", exact: true }).click();
   const pending = page.waitForEvent("download", { timeout: 60_000 });
-  await page.getByRole("menuitem", { name: `导出 ${format}`, exact: true }).click();
+  await page.getByRole("menuitem", { name: new RegExp(`^导出 ${format}`) }).click();
   const file = await pending;
   const path = info.outputPath(name);
   await file.saveAs(path);
@@ -56,10 +56,23 @@ async function readPdf(path: string) {
 }
 
 async function replaceJson(page: Page, resume: Resume) {
-  await page.locator('input[type="file"][accept=".json,application/json"]').setInputFiles({
-    name: "acceptance.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify({ resume })),
-  });
-  await expect(page.getByPlaceholder("请输入姓名").filter({ visible: true }).first()).toHaveValue(resume.basics.name);
+  const previousUrl = page.url();
+  await page.getByRole("button", { name: "导入简历" }).click();
+  await page.getByRole("tab", { name: "JSON 备份" }).click();
+  await page
+    .getByRole("dialog")
+    .locator('input[type="file"][accept=".json,application/json"]')
+    .setInputFiles({
+      name: "acceptance.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ resume })),
+    });
+  await expect(page.getByRole("dialog")).toBeHidden({ timeout: 15_000 });
+  await expect(page).not.toHaveURL(previousUrl, { timeout: 15_000 });
+  await expect(
+    page.getByPlaceholder("请输入姓名").filter({ visible: true }).first()
+  ).toHaveValue(resume.basics.name, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "导出", exact: true })).toBeVisible();
 }
 
 test("paste, correct, undo, save, export and reimport preserve resume information", async ({ page }, info) => {
@@ -70,9 +83,9 @@ test("paste, correct, undo, save, export and reimport preserve resume informatio
   const firstUrl = page.url();
   const name = page.getByPlaceholder("请输入姓名").filter({ visible: true }).first();
   await name.fill("林知远验收");
-  await page.getByRole("button", { name: "撤销（Ctrl+Z）" }).click();
+  await page.getByRole("button", { name: /撤销/ }).click();
   await expect(name).toHaveValue("林知远");
-  await page.getByRole("button", { name: "重做（Ctrl+Shift+Z / Ctrl+Y）" }).click();
+  await page.getByRole("button", { name: /重做/ }).click();
   await expect(name).toHaveValue("林知远验收");
   await expect(page.getByText(/已保存到本地/)).toBeVisible();
   await expect(page.getByText("本地实时", { exact: true })).toBeVisible();
@@ -106,7 +119,7 @@ test("paste, correct, undo, save, export and reimport preserve resume informatio
   expect(pdf.text).toContain("2024.12");
   await page.screenshot({ path: info.outputPath("desktop-editor.png"), fullPage: false });
   await page.goto("/dashboard");
-  await page.getByRole("button", { name: "导入旧简历" }).click();
+  await page.getByRole("button", { name: /导入旧简历/ }).click();
   await page.getByRole("tab", { name: "上传 PDF" }).click();
   await page.getByRole("dialog").locator('input[type="file"]').setInputFiles(pdfPath);
   await expect(page.getByRole("dialog")).toContainText("林知远验收", { timeout: 30_000 });
@@ -127,8 +140,9 @@ test("without a key the AI coach explains its preview and makes no model request
   const coach = page.getByRole("button", { name: /AI 深度陪练/ });
   if (!(await coach.isVisible())) await page.getByRole("button", { name: /^简历体检/ }).click();
   await coach.click();
-  await expect(page.getByRole("dialog")).toContainText("不会生成分数、诊断或改写");
-  await expect(page.getByRole("link", { name: "配置 API 解锁真实分析" })).toHaveAttribute("href", "/settings#ai-config");
+  await expect(page.getByRole("dialog")).toContainText("不会虚构分数或改写简历");
+  await page.getByRole("button", { name: /快捷配置 API/ }).click();
+  await expect(page.getByRole("dialog", { name: /快捷配置个人 AI 模型/ })).toBeVisible();
   expect(modelCalls).toEqual([]);
 });
 
@@ -217,7 +231,7 @@ test(`${mixed ? "mixed text and scan" : "image-only"} PDF is recognised locally 
   test.setTimeout(120_000);
   const producer = await context.newPage();
   await producer.setViewportSize({ width: 800, height: 1050 });
-  await producer.goto("/dashboard");
+  await producer.goto("/robots.txt");
   await producer.setContent(`<html><head><style>
     @font-face { font-family: Acceptance; src: url('${baseURL}/fonts/NotoSansSC-Regular.woff2'); }
     body { margin:0; padding:35px; font:24px Acceptance, sans-serif; line-height:1.7; }

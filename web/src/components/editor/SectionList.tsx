@@ -33,6 +33,8 @@ import {
   Trash2,
   ArrowUp,
   ArrowDown,
+  ChevronDown,
+  ChevronRight,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -56,13 +58,13 @@ const SECTION_OPTIONS: { type: SectionType; label: string; icon: React.ReactNode
   { type: "education", label: "教育经历", icon: <GraduationCap className="size-4" /> },
   { type: "skill", label: "专业技能", icon: <Wrench className="size-4" /> },
   { type: "selfEvaluation", label: "自我评价", icon: <MessageSquare className="size-4" /> },
-  { type: "certificates", label: "证书作品", icon: <Trophy className="size-4" /> },
+  { type: "certificates", label: "证书荣誉", icon: <Trophy className="size-4" /> },
   { type: "custom", label: "自定义模块", icon: <Type className="size-4" /> },
 ];
 
 function AddModuleMenu({ triggerClassName }: { triggerClassName?: string }) {
   const addSection = useEditor((s) => s.addSection);
-  const setSelectedModule = useEditor((s) => s.setSelectedModule);
+  const selectModuleForEdit = useEditor((s) => s.selectModuleForEdit);
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -76,7 +78,7 @@ function AddModuleMenu({ triggerClassName }: { triggerClassName?: string }) {
             key={opt.type}
             onClick={() => {
               const id = addSection(opt.type);
-              setSelectedModule(id);
+              selectModuleForEdit(id);
             }}
           >
             {opt.icon} {opt.label}
@@ -87,13 +89,20 @@ function AddModuleMenu({ triggerClassName }: { triggerClassName?: string }) {
   );
 }
 
-/** 去掉拖拽/显隐/删除等交互控件的宽度，便于标题/摘要独占一行截断显示 */
 const stripTags = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 function sectionSummary(section: Section): { summary: string; hidden: number } {
   const vis = section.items.filter((i) => i.visible ?? true);
   const hidden = section.items.length - vis.length;
   if (vis.length === 0) return { summary: section.items.length === 0 ? "无条目" : "条目已隐藏", hidden };
+  if (section.type === "certificates") {
+    const imgCount = vis.filter((i) => Boolean(i.photoUrl)).length;
+    const textCount = vis.length - imgCount;
+    const parts: string[] = [];
+    if (textCount > 0) parts.push(`${textCount} 条文字`);
+    if (imgCount > 0) parts.push(`${imgCount} 张图片`);
+    return { summary: parts.join(" · ") || `${vis.length} 项`, hidden };
+  }
   const first = vis[0];
   let text = first.heading || itemSubheading(first, section.type) || stripTags(first.text);
   if (!text) text = "未命名条目";
@@ -101,13 +110,9 @@ function sectionSummary(section: Section): { summary: string; hidden: number } {
   return { summary: text, hidden };
 }
 
-// ---------------------------------------------------------------------------
-// 顶部选中模块卡（始终置顶）
-// ---------------------------------------------------------------------------
-
 function SelectedBasicsCard() {
   return (
-    <section className="rounded-xl border border-border bg-card p-3">
+    <section data-section-id="basics" className="rounded-xl border border-border bg-card p-3">
       <h2 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
         <UserRound className="size-4 text-muted-foreground" aria-hidden />
         基本信息
@@ -121,14 +126,18 @@ function SelectedSectionCard({ section }: { section: Section }) {
   return <SectionCard section={section} />;
 }
 
-// ---------------------------------------------------------------------------
-// 模块块（基本信息块 + 分区块）
-// ---------------------------------------------------------------------------
-
 const BLOCK_SHELL =
   "group relative flex items-stretch gap-1 rounded-lg border border-border bg-card px-1 py-1.5 transition-colors hover:border-primary/50";
 
-function BasicsModuleBlock({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
+function BasicsModuleBlock({
+  selected,
+  expanded,
+  onSelect,
+}: {
+  selected: boolean;
+  expanded: boolean;
+  onSelect: () => void;
+}) {
   const basics = useEditor((s) => s.resume?.basics);
   if (!basics) return null;
   const summary =
@@ -141,13 +150,18 @@ function BasicsModuleBlock({ selected, onSelect }: { selected: boolean; onSelect
       aria-pressed={selected}
       onClick={onSelect}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect();
         }
       }}
-      title="选中编辑（再次点击取消选中）"
-      className={cn(BLOCK_SHELL, "cursor-pointer", selected && "border-primary bg-primary/5 ring-1 ring-primary/30")}
+      title="点击展开或收起基本信息表单"
+      className={cn(
+        BLOCK_SHELL,
+        "cursor-pointer",
+        selected && "border-primary bg-primary/5 ring-1 ring-primary/30"
+      )}
     >
       <div className="min-w-0 flex-1 px-1.5 py-0.5">
         <div className="flex min-w-0 items-center gap-1.5">
@@ -155,40 +169,26 @@ function BasicsModuleBlock({ selected, onSelect }: { selected: boolean; onSelect
           <span className="truncate text-sm font-semibold">基本信息</span>
         </div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">{summary}</p>
-        <p className="mt-0.5 text-[10px] text-muted-foreground/70">布局三选 · 头像 · 基础/自定义字段 · GitHub</p>
+        <p className="mt-0.5 text-[10px] text-muted-foreground/70">
+          头像 · 基础字段 · 自定义字段 · GitHub
+        </p>
       </div>
-      <div className="flex shrink-0 flex-col items-center justify-between gap-0.5">
-        <span
-          role="button"
-          tabIndex={0}
-          aria-label="选择手柄"
-          title="选择手柄（触屏点按选中）"
-          className="cursor-pointer rounded p-1 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect();
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.preventDefault();
-              e.stopPropagation();
-              onSelect();
-            }
-          }}
-        >
-          <GripVertical className="size-3.5" />
-        </span>
+      <div className="flex shrink-0 items-center pr-0.5">
         <Button
           variant="ghost"
           size="icon-xs"
-          aria-label={selected ? "取消选中" : "选中编辑"}
-          title={selected ? "取消选中" : "选中编辑"}
+          aria-label={selected && expanded ? "收起编辑表单" : "展开编辑表单"}
+          title={selected && expanded ? "收起编辑表单" : "展开编辑表单"}
           onClick={(e) => {
             e.stopPropagation();
             onSelect();
           }}
         >
-          {selected ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+          {selected && expanded ? (
+            <ChevronDown className="size-3.5 text-primary" />
+          ) : (
+            <ChevronRight className="size-3.5 text-muted-foreground" />
+          )}
         </Button>
       </div>
     </div>
@@ -228,12 +228,14 @@ function SortableSectionModuleBlock({
       style={{ transform: CSS.Transform.toString(transform), transition }}
       onClick={onSelect}
       onKeyDown={(e) => {
+        // 输入框/按钮等子控件内部按键不触发外层折叠或选择
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect();
         }
       }}
-      title="选中编辑（再次点击取消选中）"
+      title="选中编辑（再次点击收起表单）"
       className={cn(
         BLOCK_SHELL,
         "cursor-pointer",
@@ -245,12 +247,14 @@ function SortableSectionModuleBlock({
         <div className="flex min-w-0 items-center gap-1.5">
           <TitleField section={section} className="truncate text-sm" placeholder="模块标题" />
           {!visible && (
-            <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground">已隐藏</span>
+            <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground">
+              已隐藏
+            </span>
           )}
         </div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          {section.type === "certificates" ? `${section.items.length} 张证书/作品图` : summary}
-          {hidden > 0 && section.type !== "certificates" ? ` · ${hidden} 隐藏` : ""}
+          {summary}
+          {hidden > 0 ? ` · ${hidden} 隐藏` : ""}
         </p>
         {section.type === "custom" && (
           <span className="mt-0.5 inline-block rounded-sm border border-dashed border-border px-1 text-[10px] text-muted-foreground">
@@ -260,7 +264,6 @@ function SortableSectionModuleBlock({
       </div>
       <div className="flex shrink-0 flex-col items-center justify-between gap-0.5">
         {coarse ? (
-          /* 移动/触屏：拖拽降级为上移/下移按钮 */
           <div className="flex flex-col">
             <Button
               variant="ghost"
@@ -304,8 +307,8 @@ function SortableSectionModuleBlock({
         <Button
           variant="ghost"
           size="icon-xs"
-          title={visible ? "隐藏模块" : "显示模块"}
-          aria-label={visible ? "隐藏模块" : "显示模块"}
+          title={visible ? "在简历中隐藏此模块" : "在简历中显示此模块"}
+          aria-label={visible ? "在简历中隐藏此模块" : "在简历中显示此模块"}
           onClick={(e) => {
             e.stopPropagation();
             toggleSectionVisible(section.id);
@@ -337,17 +340,17 @@ function SortableSectionModuleBlock({
   );
 }
 
-// ---------------------------------------------------------------------------
-// 模块分块导航（E①）：顶部选中卡 + 模块列表
-// showSelectedCard=false 时只渲染模块列表（三栏式左栏用），选中卡由中栏单独渲染。
-// ---------------------------------------------------------------------------
-
+/**
+ * 模块分块导航：
+ * - 桌面左栏（showSelectedCard=false）：仅渲染模块列表；
+ * - 移动端编辑页（showSelectedCard=true）：把模块切换条置顶，方便在长表单上方随时切换模块。
+ */
 export function SectionList({ showSelectedCard = true }: { showSelectedCard?: boolean }) {
   const resume = useEditor((s) => s.resume);
   const reorderSections = useEditor((s) => s.reorderSections);
-  const reorderItems = useEditor((s) => s.reorderItems);
   const selectedModule = useEditor((s) => s.selectedModule);
   const setSelectedModule = useEditor((s) => s.setSelectedModule);
+  const selectModuleForEdit = useEditor((s) => s.selectModuleForEdit);
   const moduleCollapsed = useEditor((s) => s.moduleCollapsed);
   const [navOpen, setNavOpen] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
@@ -376,47 +379,93 @@ export function SectionList({ showSelectedCard = true }: { showSelectedCard?: bo
     if (activeId === overId) return;
 
     const activeSectionIdx = sections.findIndex((s) => s.id === activeId);
-    if (activeSectionIdx >= 0) {
-      const overSectionIdx = sections.findIndex((s) => s.id === overId);
-      if (overSectionIdx >= 0) reorderSections(activeSectionIdx, overSectionIdx);
-      return;
-    }
-
-    for (const section of sections) {
-      const activeItemIdx = section.items.findIndex((i) => i.id === activeId);
-      if (activeItemIdx >= 0) {
-        const overItemIdx = section.items.findIndex((i) => i.id === overId);
-        if (overItemIdx >= 0) reorderItems(section.id, activeItemIdx, overItemIdx);
-        return;
-      }
+    const overSectionIdx = sections.findIndex((s) => s.id === overId);
+    if (activeSectionIdx >= 0 && overSectionIdx >= 0) {
+      reorderSections(activeSectionIdx, overSectionIdx);
     }
   };
 
-  // 选中/折叠/展开统一下发 store：同模块再点在「折叠↔展开」间切换（保留选中态）
-  const pick = (id: string) => setSelectedModule(id);
+  const currentModuleTitle =
+    selectedId === "basics"
+      ? "基本信息"
+      : selectedSection?.title || "选择模块";
+
+  const pick = (id: string) => {
+    if (showSelectedCard) {
+      selectModuleForEdit(id);
+      setNavOpen(false);
+    } else {
+      setSelectedModule(id);
+    }
+  };
 
   return (
     <div className="space-y-3">
-      {/* 顶部选中模块卡（折叠时收起，仅保留模块列表中的选中态）；三栏式左栏隐藏，由中栏渲染 */}
-      {showSelectedCard && expanded && selectedId === "basics" && <SelectedBasicsCard />}
-      {showSelectedCard && expanded && selectedSection && <SelectedSectionCard section={selectedSection} />}
+      {/* 移动端：模块切换置顶（横向快选 + 可展开管理列表），避免埋在长表单底部 */}
+      {showSelectedCard && (
+        <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-2">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              className="flex flex-1 items-center justify-between rounded-md px-1.5 py-1 text-xs font-medium text-foreground"
+              aria-expanded={navOpen}
+              onClick={() => setNavOpen((v) => !v)}
+            >
+              <span>
+                当前模块：{currentModuleTitle}（共 {1 + sections.length} 个）
+              </span>
+              <span className="text-muted-foreground" aria-hidden>
+                {navOpen ? "收起管理 ▴" : "管理模块 ▾"}
+              </span>
+            </button>
+          </div>
+          {!navOpen && (
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              <button
+                type="button"
+                onClick={() => selectModuleForEdit("basics")}
+                className={cn(
+                  "shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                  selectedId === "basics"
+                    ? "border-primary bg-primary text-primary-foreground"
+                    : "border-border bg-background text-muted-foreground"
+                )}
+              >
+                基本信息
+              </button>
+              {sections.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => selectModuleForEdit(s.id)}
+                  className={cn(
+                    "shrink-0 rounded-full border px-2.5 py-1 text-xs transition-colors",
+                    selectedId === s.id
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-background text-muted-foreground",
+                    (s.visible ?? true) === false && "opacity-55"
+                  )}
+                >
+                  {s.title}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
-      {/* 移动端：模块导航折叠（桌面始终展开） */}
-      <button
-        type="button"
-        className="flex w-full items-center justify-between rounded-md px-1 py-1 text-xs font-medium text-muted-foreground md:hidden"
-        aria-expanded={navOpen}
-        onClick={() => setNavOpen((v) => !v)}
+      {/* 模块列表（桌面左栏常显；移动端展开管理时显示） */}
+      <div
+        ref={navRef}
+        data-module-nav
+        className={cn("space-y-1.5", showSelectedCard && !navOpen && "hidden")}
       >
-        模块导航（{1 + sections.length} 个模块）
-        <span aria-hidden>{navOpen ? "▴" : "▾"}</span>
-      </button>
+        <BasicsModuleBlock
+          selected={selectedId === "basics"}
+          expanded={expanded}
+          onSelect={() => pick("basics")}
+        />
 
-      <div ref={navRef} data-module-nav className={cn("space-y-1.5", !navOpen && "hidden md:block")}>
-        {/* 基本信息块（固定首位） */}
-        <BasicsModuleBlock selected={selectedId === "basics"} onSelect={() => pick("basics")} />
-
-        {/* 分区块（可拖拽排序） */}
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
           <SortableContext items={sections.map((s) => s.id)} strategy={verticalListSortingStrategy}>
             <div className="space-y-1.5">
@@ -439,18 +488,11 @@ export function SectionList({ showSelectedCard = true }: { showSelectedCard?: bo
         </div>
       </div>
 
-      {/* 隐藏分区：保留 data-section-id 供体检/预览定位（display:none，重渲染成本可忽略） */}
-      {expanded &&
-        selectedSection &&
-        sections
-          .filter((s) => s.id !== selectedSection.id)
-          .map((s) => (
-            <div key={s.id} data-section-id={s.id} className="hidden" aria-hidden>
-              {s.items.map((it) => (
-                <div key={it.id} data-item-id={it.id} />
-              ))}
-            </div>
-          ))}
+      {/* 移动端：选中模块表单紧跟顶部导航条 */}
+      {showSelectedCard && expanded && selectedId === "basics" && <SelectedBasicsCard />}
+      {showSelectedCard && expanded && selectedSection && (
+        <SelectedSectionCard section={selectedSection} />
+      )}
     </div>
   );
 }

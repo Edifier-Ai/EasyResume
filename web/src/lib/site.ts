@@ -17,16 +17,16 @@ const ENV_URL = process.env.NEXT_PUBLIC_SITE_URL?.trim();
 /** 规范站点源（origin），无尾斜杠。 */
 export const SITE_URL: string = (ENV_URL && ENV_URL.replace(/\/+$/, "")) || "https://resume.esaylab.com";
 
-/** 品牌与品类口径（实体识别统一，避免「大师/陪练」混用） */
+/** 品牌与品类口径（全站统一为 Easy Resume · AI 简历陪练） */
 export const SITE_NAME = "Easy Resume";
-export const SITE_NAME_ZH = "AI简历大师";
-export const SITE_TAGLINE = "Local First AI 简历陪练";
-/** 功能一句话：五种招聘视角的 AI 模拟首筛 */
-export const SITE_FEATURE = "5种招聘视角的 AI 模拟首筛";
+export const SITE_NAME_ZH = "AI 简历陪练";
+export const SITE_TAGLINE = "隐私优先的 AI 简历陪练";
+/** 功能一句话：5 种招聘视角的 AI 模拟首筛 */
+export const SITE_FEATURE = "5 种招聘视角的 AI 模拟首筛";
 
 /** 默认分享描述（无 PII，用于 OG / Twitter / 分享兜底） */
 export const SITE_DESCRIPTION =
-  "隐私优先（Local First）的 AI 简历陪练：免费在线简历制作、AI 简历体检、ATS 兼容性检查，再用 5种招聘视角的 AI 模拟首筛帮你挑刺。简历数据只存浏览器本地，无需注册。";
+  "隐私优先的 AI 简历陪练：免费在线编辑、12 套模板、本地七维体检、JD 关键词匹配与 PDF/OCR 导入导出开箱可用；配置个人 API 密钥后可开启 5 种招聘视角真实首筛、深度体检与对话改写。数据只存浏览器本地，无需注册。";
 
 /** 默认 OG / Twitter 图（绝对 URL，1200×630） */
 export const SITE_OG_IMAGE = `${SITE_URL}/opengraph-image.png`;
@@ -90,3 +90,8 @@ export const PUBLIC_STATIC_ROUTES: PublicStaticRoute[] = [
   { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-11" },
   { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-11-13" },
 ];
+
+/** 按静态路由读取与 sitemap 完全一致的内容更新时间（单一事实来源） */
+export function getStaticRouteLastModified(path: string): string {
+  return PUBLIC_STATIC_ROUTES.find((r) => r.path === path)?.lastModified ?? "2026-11-13";
+}

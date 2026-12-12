@@ -45,7 +45,7 @@ export function SelectedModulePane() {
   return (
     <div className="space-y-4 p-4">
       {selectedModule === "basics" ? (
-        <section className="rounded-xl border border-border bg-card p-3">
+        <section data-section-id="basics" className="rounded-xl border border-border bg-card p-3">
           <h2 className="mb-2 flex items-center gap-1.5 text-sm font-semibold">
             <UserRound className="size-4 text-muted-foreground" aria-hidden />
             基本信息

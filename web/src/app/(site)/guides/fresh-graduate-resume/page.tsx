@@ -1,11 +1,12 @@
 import { CheckCircle2, XCircle } from "lucide-react";
 import { Byline, ContentCta, ContentHero, Prose, RelatedLinks, SectionTitle, SubTitle, Tldr } from "@/components/content/ContentPage";
 import { seoPage } from "@/lib/seo";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 const TITLE = "应届生没有实习经历，简历怎么写？";
 
 export const metadata = seoPage({
-  title: `${TITLE}课程项目与校园经历写法`,
+  title: `${TITLE}｜课程项目与校园经历写法`,
   description: "应届生没有实习经历也能写好简历：用课程项目、毕业设计、社团职责、竞赛和个人作品证明能力，附内容排序、改写示例与投递前检查清单。",
   path: "/guides/fresh-graduate-resume",
   ogDescription: "没有实习经历时，用真实项目、校园职责和作品证明岗位需要的能力。",
@@ -14,10 +15,11 @@ export const metadata = seoPage({
 });
 
 export default function FreshGraduateResumeGuidePage() {
-  return <div className="min-h-screen">
-    <ContentHero badge="校招指南" title={TITLE} desc="没有实习不等于没有经历。招聘方真正需要判断的是：你是否做过与岗位相关的事，遇到问题时怎样行动，最终交付了什么。" back={{ href: "/guides", label: "返回指南中心" }} />
+  const updated = getStaticRouteLastModified("/guides/fresh-graduate-resume");
+  return <div>
+    <ContentHero badge="校招指南" title={TITLE} desc="招聘方看校招简历时并不只认实习盖章，他们真正关心的是：你有没有做过贴近目标岗位的事、怎么推进、交付了什么。" back={{ href: "/guides", label: "返回指南中心" }} />
     <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-      <Byline updated="2026-08-14" method="按岗位相关性、个人行动与证据三项整理" article={{ title: TITLE, path: "/guides/fresh-graduate-resume" }} />
+      <Byline updated={updated} method="按岗位相关性、个人行动与证据三项整理" article={{ title: TITLE, path: "/guides/fresh-graduate-resume" }} />
       <Tldr>没有实习时，把简历重点放在 2–3 个与目标岗位相关的课程项目、毕业设计、社团职责或个人作品上。每条写清任务、你的行动和结果；数字只写能够解释和验证的事实。</Tldr>
 
       <section className="space-y-4">

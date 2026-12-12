@@ -103,7 +103,7 @@ describe("local database lifecycle", () => {
           Object.defineProperty(request.result, "transaction", {
             configurable: true,
             value() {
-              throw new DOMException("transactions blocked", "QuotaExceededError");
+              throw new DOMException("transactions blocked", "InvalidStateError");
             },
           });
         },
@@ -119,6 +119,54 @@ describe("local database lifecycle", () => {
 
     expect(db.getStorageMode()).toBe("ephemeral");
     expect((await db.getResume(resume.id))?.id).toBe(resume.id);
+  });
+
+  it("surfaces QuotaExceededError instead of silently falling back to ephemeral mode", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const factory = new IDBFactory();
+    const originalOpen = factory.open.bind(factory);
+    factory.open = ((name: string, version?: number) => {
+      const request = version === undefined ? originalOpen(name) : originalOpen(name, version);
+      request.addEventListener(
+        "success",
+        () => {
+          Object.defineProperty(request.result, "transaction", {
+            configurable: true,
+            value() {
+              throw new DOMException("disk full", "QuotaExceededError");
+            },
+          });
+        },
+        { once: true }
+      );
+      return request;
+    }) as IDBFactory["open"];
+    const db = await loadDb(factory);
+    const resume = createResume();
+    resume.id = "quota-exceeded-resume";
+
+    await expect(db.saveResume(resume)).rejects.toMatchObject({ kind: "quota" });
+    expect(db.getStorageMode()).toBe("persistent");
+  });
+
+  it("does not mutate resume.meta.updatedAt in place and detects version conflicts", async () => {
+    const db = await loadDb(new IDBFactory());
+    const resume = createResume();
+    resume.id = "versioned-resume";
+    const originalUpdatedAt = "2020-01-01T00:00:00.000Z";
+    resume.meta.updatedAt = originalUpdatedAt;
+    resume.meta.version = 2;
+
+    await db.saveResume(resume);
+    expect(resume.meta.updatedAt).toBe(originalUpdatedAt);
+
+    const stale = { ...resume, meta: { ...resume.meta, version: 2 } };
+    await expect(
+      db.saveResume(stale, { expectedStoredVersion: 1 })
+    ).rejects.toMatchObject({ kind: "conflict", remoteVersion: 2 });
+
+    await db.saveResume(stale, { expectedStoredVersion: 1, force: true });
+    expect((await db.getResume(resume.id))?.meta.version).toBe(2);
   });
 
   it("serializes concurrent report index updates without losing either report", async () => {

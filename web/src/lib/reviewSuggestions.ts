@@ -37,6 +37,8 @@ export type ReviewSuggestionInput = Omit<
 
 interface ReviewSuggestionState {
   suggestions: ReviewSuggestion[];
+  focusedSuggestionId: string | null;
+  focusSeq: number;
   /** 同一简历、同一来源的新结果原子替换旧结果，避免过期标识叠加。 */
   replaceSource: (
     resumeId: string,
@@ -49,6 +51,7 @@ interface ReviewSuggestionState {
     source: ReviewSuggestionSource,
     suggestions: readonly ReviewSuggestionInput[]
   ) => void;
+  focusSuggestion: (id: string | null) => void;
   dismiss: (id: string) => void;
   clearItem: (resumeId: string, sectionId: string, itemId: string) => void;
   clearSection: (resumeId: string, sectionId: string) => void;
@@ -61,7 +64,7 @@ export const REVIEW_SOURCE_LABELS: Record<ReviewSuggestionSource, string> = {
   "deep-checkup": "AI 深度体检",
   coach: "AI 简历陪练",
   "jd-semantic": "JD 语义分析",
-  screening: "面试官初筛",
+  screening: "招聘视角首筛",
 };
 
 /** 比较写回基线时忽略编辑器结构产生的空白差异，但不忽略正文标点或字词。 */
@@ -141,9 +144,17 @@ export const useReviewSuggestions = create<ReviewSuggestionState>()((set) => {
 
   return {
     suggestions: [],
+    focusedSuggestionId: null,
+    focusSeq: 0,
 
     replaceSource,
     replaceSuggestions: replaceSource,
+
+    focusSuggestion: (id) =>
+      set((state) => ({
+        focusedSuggestionId: id,
+        focusSeq: state.focusSeq + 1,
+      })),
 
     dismiss: (id) =>
       set((state) => ({

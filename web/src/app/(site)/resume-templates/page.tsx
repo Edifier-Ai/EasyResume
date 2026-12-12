@@ -10,15 +10,17 @@ import {
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
+import { PublicTemplatePreview } from "@/components/content/PublicTemplatePreview";
 import { TEMPLATE_LIST, type AtsRisk } from "@/lib/content/templates";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
   title: "12 套免费简历模板总览（含 ATS 风险实测）",
   description:
-    "Easy Resume 12 套免费简历模板：经典单栏（最 ATS 友好）、现代双栏、极简、典雅、页眉/侧边栏/时间线/紧凑/卡片。每套标注单双栏、适用岗位与 ATS 文本提取实测风险，一键使用。",
+    "Easy Resume 12 套免费简历模板：经典单栏（最 ATS 友好）、现代双栏、极简、典雅、页眉/侧边栏/时间线/紧凑/卡片。按 ATS 风险从低到高排列，带实景预览图与一键套用。",
   path: "/resume-templates",
   ogDescription:
-    "12 套免费简历模板，每套标注单双栏、适用岗位与 ATS 实测风险，一键使用、跟随强调色。",
+    "12 套免费简历模板，按 ATS 实测风险从低到高排列，支持在线预览与一键带模板建稿。",
   keywords: ["简历模板", "免费简历模板", "ATS 简历模板", "双栏简历模板", "单栏简历模板"],
 });
 
@@ -37,58 +39,79 @@ function RiskBadge({ risk }: { risk: AtsRisk }) {
 }
 
 export default function ResumeTemplatesPage() {
+  const updated = getStaticRouteLastModified("/resume-templates");
   return (
-    <div className="min-h-screen">
+    <div>
       <ContentHero
         badge="简历模板"
         title="12 套简历模板：先选对结构，再谈设计"
-        desc="每套模板都标注单/双栏、适用岗位与 ATS 文本提取实测风险。网申走 ATS 选单栏，人对人传递再考虑双栏的设计感。全部跟随强调色、一键切换不丢内容。"
+        desc="模板没有绝对的好看，关键看投递渠道是网申机器解析还是直接发给 HR。所有模板支持编辑器内一键切换不丢内容。"
       />
       <div className="mx-auto max-w-4xl space-y-10 px-4 py-12">
         <Byline
-          updated="2026-08-09"
-          method="ATS 风险为文本提取实测结论，方法见 /methodology/resume-checkup"
+          updated={updated}
+          method="ATS 风险来自 12 套模板 PDF 文本提取实测，方法见 /methodology/resume-checkup#ats-testing"
           article={{ title: "12 套简历模板：先选对结构，再谈设计", path: "/resume-templates" }}
         />
 
         <Tldr>
-          模板先按场景选结构：网申走 ATS 选经典单栏/极简/紧凑（低风险），
-          国企事业单位选典雅，直接发 HR 或面试可考虑双栏/侧边栏/时间线换设计感。
-          全部跟随强调色、一键切换不丢内容。
+          走网申 ATS 选经典单栏、极简或紧凑商务（低风险）；国企事业单位选典雅（宋体居中）；
+          直接发 HR 或现场面试可用现代双栏、侧边栏或时间线换设计感。极简为纯黑白，其余 11 套跟随强调色。
         </Tldr>
 
         <Prose>
           <p>
-            模板没有绝对的「好看」，只有「适不适合你的投递场景」。下面的表格按
-            ATS 风险从低到高排列——先确定你的简历会被机器读还是被人读，再挑结构。
+            以下 12 套模板卡片严格按实测 ATS 风险从低到高排列——每张卡片均提供同款渲染缩略图，
+            点击「直接套用」即可携带所选模板进入工作台建稿。
           </p>
         </Prose>
 
-        {/* 模板卡片网格 */}
-        <div className="grid gap-4 sm:grid-cols-2">
+        {/* 模板卡片网格（带真实视觉缩略图，按 ATS 风险低→中→高排列） */}
+        <div className="grid gap-5 sm:grid-cols-2">
           {TEMPLATE_LIST.map((t) => (
-            <Link
+            <div
               key={t.id}
-              href={`/resume-templates/${t.id}`}
-              className="group rounded-2xl border border-border bg-card p-5 transition-all hover:border-primary/50 hover:shadow-md"
+              className="group flex flex-col rounded-2xl border border-border bg-card p-4 transition-all hover:border-primary/50 hover:shadow-md"
             >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h2 className="text-lg font-bold group-hover:text-primary">{t.label}</h2>
+              <div className="flex gap-4">
+                <Link
+                  href={`/resume-templates/${t.id}`}
+                  aria-label={`预览 ${t.label} 模板详情`}
+                  className="w-24 shrink-0 sm:w-28"
+                >
+                  <PublicTemplatePreview templateId={t.id} />
+                </Link>
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <Link href={`/resume-templates/${t.id}`}>
+                      <h2 className="text-base font-bold group-hover:text-primary">{t.label}</h2>
+                    </Link>
+                    <RiskBadge risk={t.atsRisk} />
+                  </div>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     {t.columns} · {t.shortDesc}
                   </p>
+                  <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{t.layout}</p>
+                  <p className="mt-1.5 text-xs text-foreground/80">
+                    适合：{t.bestFor.join("、")}
+                  </p>
+                  <div className="mt-auto flex flex-wrap items-center gap-3 pt-3 text-xs font-medium">
+                    <Link
+                      href={`/dashboard?template=${t.id}`}
+                      className="text-primary hover:underline"
+                    >
+                      直接套用 →
+                    </Link>
+                    <Link
+                      href={`/resume-templates/${t.id}`}
+                      className="text-muted-foreground hover:text-foreground"
+                    >
+                      详情与实测
+                    </Link>
+                  </div>
                 </div>
-                <RiskBadge risk={t.atsRisk} />
               </div>
-              <p className="mt-3 text-sm text-muted-foreground">{t.layout}</p>
-              <p className="mt-2 text-sm text-foreground/80">
-                适合：{t.bestFor.join("、")}
-              </p>
-              <span className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary">
-                查看详情与实测 <span aria-hidden>→</span>
-              </span>
-            </Link>
+            </div>
           ))}
         </div>
 
@@ -97,14 +120,14 @@ export default function ResumeTemplatesPage() {
           <ul className="mt-2 space-y-1.5 text-sm text-muted-foreground">
             <li>· 网申 / 大厂官网投递（走 ATS）→ 经典单栏、极简、紧凑商务（低风险）</li>
             <li>· 国企 / 事业单位 → 典雅（宋体居中，正式）</li>
-            <li>· 直接发 HR / 猎头、现场面试 → 现代双栏、侧边栏、时间线（中高风险换设计感）</li>
             <li>· 想要一点设计感又不冒险 → 弧形/平直/深色页眉、卡片分区（低风险单栏）</li>
+            <li>· 直接发 HR / 猎头、现场面试 → 时间线、现代双栏、左/右侧边栏（中高风险换设计感）</li>
           </ul>
         </section>
 
         <ContentCta
           title="免费套用这 12 套模板"
-          desc="无需注册，一键切换不丢内容。选完模板先跑 ATS 检查再导出。"
+          desc="无需注册，一键切换不丢内容。选完模板先跑本地七维与 ATS 检查再导出。"
         />
 
         <RelatedLinks

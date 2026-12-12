@@ -57,16 +57,22 @@ fi
 
 install -d -m 0700 "$BACKUP_DIR"
 [[ -n "$CURRENT_NGINX" ]] && cp -a "$CURRENT_NGINX" "$BACKUP_DIR/nginx.conf"
-[[ -L "$NGINX_ENABLED" ]] && readlink "$NGINX_ENABLED" > "$BACKUP_DIR/nginx.enabled-link"
+if [[ -L "$NGINX_ENABLED" ]]; then
+  readlink -f "$NGINX_ENABLED" > "$BACKUP_DIR/nginx.enabled-resolved"
+  readlink "$NGINX_ENABLED" > "$BACKUP_DIR/nginx.enabled-link"
+fi
 [[ -f "$LOGROTATE_DST" ]] && cp -a "$LOGROTATE_DST" "$BACKUP_DIR/logrotate.conf"
 echo "已备份到 $BACKUP_DIR"
 
 rollback() {
   echo "!! 回滚到备份" >&2
   rm -f "$NGINX_ENABLED"
-  if [[ -f "$BACKUP_DIR/nginx.enabled-link" ]]; then
-    cp -a "$BACKUP_DIR/nginx.conf" "$(cat "$BACKUP_DIR/nginx.enabled-link")"
-    ln -s "$(cat "$BACKUP_DIR/nginx.enabled-link")" "$NGINX_ENABLED"
+  if [[ -f "$BACKUP_DIR/nginx.enabled-resolved" && -f "$BACKUP_DIR/nginx.conf" ]]; then
+    local resolved_target orig_link
+    resolved_target="$(cat "$BACKUP_DIR/nginx.enabled-resolved")"
+    orig_link="$(cat "$BACKUP_DIR/nginx.enabled-link")"
+    cp -a "$BACKUP_DIR/nginx.conf" "$resolved_target"
+    ln -sfn "$orig_link" "$NGINX_ENABLED"
   elif [[ -f "$BACKUP_DIR/nginx.conf" ]]; then
     cp -a "$BACKUP_DIR/nginx.conf" "$NGINX_ENABLED"
   fi
@@ -75,7 +81,7 @@ rollback() {
   else
     rm -f "$LOGROTATE_DST"
   fi
-  nginx -t && systemctl reload nginx
+  nginx -t && systemctl reload nginx || true
 }
 
 install -d -m 0755 /var/www/certbot
@@ -88,7 +94,11 @@ if ! nginx -t || ! logrotate -d /etc/logrotate.conf; then
   rollback
   exit 1
 fi
-systemctl reload nginx
+if ! systemctl reload nginx; then
+  rollback
+  echo "nginx reload 失败，已回滚" >&2
+  exit 1
+fi
 
 ok=false
 for _ in $(seq 1 10); do

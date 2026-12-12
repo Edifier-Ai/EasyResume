@@ -1,7 +1,7 @@
 import type { AgentPersona, Resume, ScreeningResult } from "../types";
-import { htmlToText } from "../richtext";
 import type { Provider } from "../settings";
 import { callModelText, ModelError, PROVIDER_PRESETS, type ModelConfig } from "./provider";
+import { resumeToSafePromptText } from "./pii";
 
 /**
  * LLM 客户端（Epic 5 隐私架构）。
@@ -51,50 +51,7 @@ export class LlmError extends Error {
 }
 
 export function resumeToPromptText(resume: Resume): string {
-  const b = resume.basics;
-  const lines: string[] = [];
-  lines.push(`【基本信息】`);
-  lines.push(
-    [
-      b.name && `姓名：${b.name}`,
-      b.label && `求职意向：${b.label}`,
-      b.status && `状态：${b.status}`,
-      b.birthDate && `生日：${b.birthDate}`,
-      b.email && `邮箱：${b.email}`,
-      b.phone && `电话：${b.phone}`,
-      b.location && `城市：${b.location}`,
-      b.url && `主页：${b.url}`,
-    ]
-      .filter(Boolean)
-      .join("，")
-  );
-  const customs = b.customFields
-    .filter((c) => (c.visible ?? true) && c.label && c.value)
-    .map((c) => `${c.label}：${c.value}`)
-    .join("，");
-  if (customs) lines.push(customs);
-  if (b.summary) lines.push(`简介：${b.summary}`);
-
-  for (const section of resume.sections.filter((s) => s.visible ?? true)) {
-    lines.push(`\n【${section.title}｜sectionId:${section.id}】`);
-    for (const item of section.items.filter((i) => i.visible ?? true)) {
-      const edu =
-        section.type === "education"
-          ? [item.major, item.degree, item.gpa ? `GPA ${item.gpa}` : ""].filter(Boolean).join(" · ")
-          : "";
-      const head = [item.heading, section.type === "education" ? edu : item.subheading]
-        .filter(Boolean)
-        .join(" · ");
-      const dates = item.dates?.start
-        ? `（${item.dates.start} ~ ${item.dates.end || "至今"}）`
-        : "";
-      if (head) lines.push(`- [itemId:${item.id}] ${head}${dates}`);
-      if (section.type === "project" && item.link) lines.push(`  链接：${item.linkLabel || item.link}`);
-      const text = htmlToText(item.text);
-      if (text) lines.push(`  ${text.replace(/\n/g, "\n  ")}`);
-    }
-  }
-  return lines.join("\n");
+  return resumeToSafePromptText(resume);
 }
 
 /**
@@ -312,7 +269,8 @@ export async function callByok(
           maxTokens,
           temperature: attempt === 0 ? 0.4 : 0.2,
           signal,
-          timeoutMs: 90_000,
+          timeoutMs: 120_000,
+          purpose: `首筛 · ${agent.displayName}`,
         });
         return parseScreeningResult(raw, agent.id, resumeText);
       } catch (error) {

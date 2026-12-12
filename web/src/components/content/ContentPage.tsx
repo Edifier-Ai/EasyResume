@@ -133,21 +133,25 @@ export function Byline({
   );
 }
 
-/** 页底 CTA：导流到编辑器 */
+/** 页底 CTA：导流到编辑器（支持携带 ?template= / ?example= 上下文） */
 export function ContentCta({
   title = "现在，免费做一份能过筛的简历",
-  desc = "简历数据只存你的浏览器本地，无需注册。体检 + 5种招聘视角的 AI 模拟首筛，投递前先把关。",
+  desc = "编辑器、12 套模板与本地七维体检开箱免费，数据只存你的浏览器；配置个人 API 密钥后可开启 5 种招聘视角的真实 AI 首筛。",
+  href = "/dashboard",
+  buttonLabel = "免费制作简历",
 }: {
   title?: string;
   desc?: string;
+  href?: string;
+  buttonLabel?: string;
 }) {
   return (
     <div className="rounded-2xl border border-border bg-gradient-to-b from-muted/50 to-muted/20 p-8 text-center">
       <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
       <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">{desc}</p>
       <Button size="lg" asChild className="mt-6 h-11 px-7 text-base">
-        <Link href="/dashboard">
-          免费制作简历 <ArrowRight className="size-4" />
+        <Link href={href}>
+          {buttonLabel} <ArrowRight className="size-4" />
         </Link>
       </Button>
     </div>

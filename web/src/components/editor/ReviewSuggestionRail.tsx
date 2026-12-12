@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -13,6 +13,7 @@ import {
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RewriteButton } from "@/components/checkup/RewriteButton";
+import { TextDiffView } from "@/components/shared/TextDiffView";
 import { htmlToText } from "@/lib/richtext";
 import { rewriteStructuredHtmlForItem } from "@/lib/rewrite";
 import {
@@ -37,9 +38,11 @@ interface ReviewSuggestionRailProps {
 function SuggestionCard({
   suggestion,
   currentItemHtml,
+  highlighted,
 }: {
   suggestion: ReviewSuggestion;
   currentItemHtml?: string;
+  highlighted?: boolean;
 }) {
   const checkboxId = useId();
   const [verified, setVerified] = useState(false);
@@ -65,7 +68,6 @@ function SuggestionCard({
       return;
     }
 
-    // 点击时重新读取 store，不能只信渲染时 props，防止并发输入覆盖用户刚改的正文。
     const activeResume = useEditor.getState().resume;
     const currentItem = activeResume?.sections
       .find((section) => section.id === suggestion.sectionId)
@@ -83,16 +85,26 @@ function SuggestionCard({
       return;
     }
 
-    // updateItem 走离散 commit：一次采纳对应一个独立撤销步骤，不与连续打字合并。
     updateItem(suggestion.sectionId, suggestion.itemId, {
       text: rewriteStructuredHtmlForItem(suggestion.suggested),
     });
     clearItem(suggestion.resumeId, suggestion.sectionId, suggestion.itemId);
-    toast.success("已采纳并写回原文，可用顶部撤销恢复");
+    toast.success("已采纳并写回原文", {
+      action: {
+        label: "撤销",
+        onClick: () => useEditor.getState().undo(),
+      },
+    });
   };
 
   return (
-    <article className="rounded-lg border border-border/70 bg-background/80 p-2.5" aria-label={`${REVIEW_SOURCE_LABELS[suggestion.source]}建议`}>
+    <article
+      className={cn(
+        "rounded-lg border bg-background/80 p-2.5 transition-colors",
+        highlighted ? "border-primary ring-1 ring-primary/40" : "border-border/70"
+      )}
+      aria-label={`${REVIEW_SOURCE_LABELS[suggestion.source]}建议`}
+    >
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -128,10 +140,8 @@ function SuggestionCard({
 
       {suggestion.suggested && (
         <div className="mt-2 rounded-md bg-primary/[0.055] p-2 ring-1 ring-primary/15">
-          <p className="text-[10px] font-medium text-primary">建议改为</p>
-          <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed">
-            {suggestion.suggested}
-          </p>
+          <p className="mb-1 text-[10px] font-medium text-primary">改写对比</p>
+          <TextDiffView before={currentText || suggestion.baseItemText} after={suggestion.suggested} />
         </div>
       )}
 
@@ -199,7 +209,7 @@ function SuggestionCard({
   );
 }
 
-/** 原文上方的建议入口；具体证据同时由 Tiptap Decoration 瞬时高亮。 */
+/** 原文上方的建议入口；点击正文波浪线可自动展开对应建议卡。 */
 export function ReviewSuggestionRail({
   resumeId,
   sectionId,
@@ -210,12 +220,22 @@ export function ReviewSuggestionRail({
   const regionId = useId();
   const [expanded, setExpanded] = useState(false);
   const allSuggestions = useReviewSuggestions((state) => state.suggestions);
+  const focusedSuggestionId = useReviewSuggestions((state) => state.focusedSuggestionId);
+  const focusSeq = useReviewSuggestions((state) => state.focusSeq);
   const suggestions = useMemo(() => {
     if (!resumeId) return [];
     return itemId
       ? itemReviewSuggestions(allSuggestions, resumeId, sectionId, itemId)
       : sectionReviewSuggestions(allSuggestions, resumeId, sectionId);
   }, [allSuggestions, itemId, resumeId, sectionId]);
+
+  useEffect(() => {
+    if (!focusedSuggestionId) return;
+    if (suggestions.some((s) => s.id === focusedSuggestionId)) {
+      const id = requestAnimationFrame(() => setExpanded(true));
+      return () => cancelAnimationFrame(id);
+    }
+  }, [focusedSuggestionId, focusSeq, suggestions]);
 
   if (suggestions.length === 0) return null;
 
@@ -245,6 +265,7 @@ export function ReviewSuggestionRail({
               key={`${suggestion.id}:${suggestion.baseItemText}:${suggestion.suggested ?? ""}:${suggestion.warnings.join("|")}`}
               suggestion={suggestion}
               currentItemHtml={currentItemHtml}
+              highlighted={focusedSuggestionId === suggestion.id}
             />
           ))}
         </div>

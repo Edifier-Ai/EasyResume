@@ -214,12 +214,18 @@ export interface LayoutSettings {
 }
 
 export interface ResumeMeta {
+  /** 独立文档标题（与简历抬头 basics.name 解耦，避免重命名或复制污染 PDF 姓名） */
+  title?: string;
+  /** 投递岗位/用途标签（如「大厂前端」「秋招版」），便于多简历筛选 */
+  tags?: string[];
+  /** 是否为官方示例简历（用于顶部示例提示条与一键清空示例内容） */
+  isSample?: boolean;
   templateId: TemplateId;
   theme: ResumeTheme;
   layout: LayoutSettings;
   createdAt: string;
   updatedAt: string;
-  /** 乐观锁，为 M2+ 多端同步预留 */
+  /** 乐观锁，用于跨标签页并发写冲突检测与同步 */
   version: number;
 }
 
@@ -233,7 +239,14 @@ export interface Resume {
 /** 简历列表页用的轻量元数据 */
 export interface ResumeSummary {
   id: string;
-  name: string; // 展示名（取 basics.name 或"未命名简历"）
+  /** 展示名（优先取 meta.title，其次 basics.name，否则"未命名简历"） */
+  name: string;
+  /** 独立文档标题（若已设置） */
+  title?: string;
+  /** 投递岗位标签 */
+  tags?: string[];
+  /** 是否示例简历 */
+  isSample?: boolean;
   label: string;
   updatedAt: string;
   templateId: TemplateId;
@@ -316,6 +329,9 @@ export interface ScreeningReport {
   resumeId: string;
   /** 简历内容哈希，简历一改旧报告自动标"已过期" */
   resumeVersionHash: string;
+  /** 产出该报告时的犀利度与模型名，用于避免切换参数后误命中旧缓存 */
+  roastLevel?: "mild" | "sharp";
+  model?: string;
   results: ScreeningResult[];
   createdAt: string;
   /**
@@ -466,4 +482,26 @@ export interface CheckupSnapshot {
   contentHash: string;
   /** 旧快照无此字段；只有版本相同的快照才应比较分数趋势。 */
   methodologyVersion?: string;
+}
+
+/** 持久化在 IndexedDB 的 AI 陪练记录（深度体检 / 对话 / JD 语义） */
+export interface PersistedCoachSession {
+  resumeId: string;
+  updatedAt: string;
+  deep?: unknown;
+  semantic?: unknown;
+  jdText?: string;
+  messages?: Array<{ role: "user" | "assistant"; content: string }>;
+  chatEdits?: unknown[];
+  appliedKeys?: string[];
+}
+
+/** 持久化在 IndexedDB 的 HR 二/三轮追问记录 */
+export interface PersistedFollowupSession {
+  reportId: string;
+  resumeId: string;
+  updatedAt: string;
+  round2: Array<{ agentId: string; question: string; intent: string; feedback?: string }>;
+  round3: Array<{ agentId: string; question: string; intent: string; feedback?: string }>;
+  answers: Record<string, string>;
 }

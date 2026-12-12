@@ -53,11 +53,11 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
   {
     id: "modern",
     label: "现代双栏",
-    shortDesc: "侧栏强调",
+    shortDesc: "左彩栏·右主栏",
     columns: "双栏",
     atsRisk: "中",
     bestFor: ["互联网产品/设计/运营", "直接发给 HR/猎头", "现场面试"],
-    layout: "左主栏经历 + 右侧栏技能/教育",
+    layout: "左侧彩栏（信息/技能）+ 右主栏（经历）",
     atsNote: "双栏在部分 ATS 中会把左右栏文本交错提取，打乱「公司—职位—时间」的对应关系。建议仅用于人对人传递，网申请换经典单栏。",
     accent: ACCENT_ALL,
     tldr: "互联网产品/设计/运营、要直接发 HR 或现场面试，可用现代双栏换设计感；但走 ATS 网申请改用经典单栏，避免双栏被机器交错误读。",
@@ -65,14 +65,14 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
   {
     id: "minimal",
     label: "极简",
-    shortDesc: "无彩色·细线",
+    shortDesc: "纯黑白·细线",
     columns: "单栏",
     atsRisk: "低",
     bestFor: ["设计/学术/外企", "内容本身很强的人"],
-    layout: "单栏无彩色、细分隔线，留白大",
-    atsNote: "单栏线性结构，ATS 解析稳定；无彩色对打印友好。",
-    accent: "仅点缀色跟随强调色",
-    tldr: "设计/学术/外企、内容本身很强的人适合极简：单栏无彩色、大留白，ATS 解析稳定、打印友好，让内容自己说话。",
+    layout: "单栏纯黑白、细分隔线，留白大",
+    atsNote: "单栏线性结构，ATS 解析稳定；纯黑白无彩色对打印友好。",
+    accent: "纯黑白无彩色，不跟随强调色，打印与阅读更克制",
+    tldr: "设计/学术/外企、内容本身很强的人适合极简：单栏纯黑白、大留白，ATS 解析稳定、打印友好，让内容自己说话。",
   },
   {
     id: "elegant",
@@ -113,19 +113,19 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
   {
     id: "header-dark",
     label: "深色页眉",
-    shortDesc: "主题色·沉稳",
+    shortDesc: "深底眉·沉稳",
     columns: "单栏",
     atsRisk: "低",
     bestFor: ["金融/咨询/管理岗", "想显得沉稳"],
-    layout: "顶部深色页眉 + 单栏正文",
+    layout: "顶部深色页眉 + 强调色细条 + 单栏正文",
     atsNote: "深色仅作用于页眉背景，正文单栏线性，解析稳定。",
-    accent: ACCENT_ALL,
+    accent: "深色页眉配强调色底条与标题，一键换色不改内容",
     tldr: "金融/咨询/管理岗想显得沉稳，选深色页眉：深色只压在页眉背景，正文单栏线性，ATS 解析稳定，气质更稳重。",
   },
   {
     id: "sidebar-left",
     label: "左侧边栏",
-    shortDesc: "彩栏·技能",
+    shortDesc: "左彩栏·技能",
     columns: "双栏",
     atsRisk: "高",
     bestFor: ["设计/创意岗", "直接发给 HR/猎头"],
@@ -137,7 +137,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
   {
     id: "sidebar-right",
     label: "右侧边栏",
-    shortDesc: "主栏在左",
+    shortDesc: "左主栏·右彩栏",
     columns: "双栏",
     atsRisk: "高",
     bestFor: ["设计/创意岗", "直接发给 HR/猎头"],
@@ -161,7 +161,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
   {
     id: "compact",
     label: "紧凑商务",
-    shortDesc: "高密度",
+    shortDesc: "高密度单栏",
     columns: "单栏",
     atsRisk: "低",
     bestFor: ["经历较多的人", "一页装不下的中高级岗"],
@@ -188,5 +188,9 @@ export function getTemplateDetail(id: TemplateId): TemplateDetail | undefined {
   return TEMPLATE_DETAILS.find((t) => t.id === id);
 }
 
-/** 模板列表页用（顺序即展示顺序，详情已含 shortDesc） */
-export const TEMPLATE_LIST = TEMPLATE_DETAILS;
+const RISK_ORDER: Record<AtsRisk, number> = { 低: 0, 中: 1, 高: 2 };
+
+/** 模板列表页用：按 ATS 风险从低到高排列，与页面文案说明完全一致 */
+export const TEMPLATE_LIST: TemplateDetail[] = [...TEMPLATE_DETAILS].sort(
+  (a, b) => RISK_ORDER[a.atsRisk] - RISK_ORDER[b.atsRisk]
+);

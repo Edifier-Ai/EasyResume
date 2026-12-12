@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import type { Resume, ScreeningReport, ShareSnapshot } from "./types";
 import { AGENTS } from "./agents";
 import { sanitizeScreeningResultForShare } from "./share-safety";
@@ -281,8 +280,10 @@ export async function generateShareImage(
 
     ctx.font = `26px ${FONT}`;
     ctx.fillStyle = "#94a3b8";
-    const roast = r.roast.length > 30 ? r.roast.slice(0, 30) + "…" : r.roast;
-    ctx.fillText(`“${roast}”`, 184, y + 100);
+    // 为右侧分数列（右对齐于 W - 90，宽约 130px）留足安全边距，按像素宽度精确截断
+    const maxRoastWidth = W - 90 - 130 - 184;
+    const roast = truncateToWidth(ctx, `“${r.roast}”`, maxRoastWidth);
+    ctx.fillText(roast, 184, y + 100);
 
     ctx.font = "bold 44px sans-serif";
     ctx.fillStyle = r.passed ? "#34d399" : "#f87171";
@@ -307,6 +308,7 @@ export async function generateShareImage(
   ctx.fill();
 
   // 二维码以 2x 生成再缩绘，保证清晰度
+  const QRCode = (await import("qrcode")).default;
   const qrCanvas = document.createElement("canvas");
   await QRCode.toCanvas(qrCanvas, url, {
     width: (qrPad - 20) * 2,

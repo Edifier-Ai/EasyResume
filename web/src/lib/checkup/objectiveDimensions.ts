@@ -3,6 +3,7 @@ import type {
   DimensionFacet,
   SectionType,
 } from "../types";
+import { effectiveTextLength } from "./lexicon";
 
 export type ObjectiveIssueDraft = Omit<CheckupIssue, "id" | "dimension">;
 
@@ -540,11 +541,11 @@ export function evaluateReadability(
       .split(/\n+/)
       .map((line) => line.trim())
       .filter(Boolean);
-    const compactLength = item.text.replace(/\s+/g, "").length;
+    const compactLength = effectiveTextLength(item.text);
     const longestLine = [...lines].sort(
-      (a, b) => b.replace(/\s+/g, "").length - a.replace(/\s+/g, "").length
+      (a, b) => effectiveTextLength(b) - effectiveTextLength(a)
     )[0] ?? "";
-    const longestLength = longestLine.replace(/\s+/g, "").length;
+    const longestLength = effectiveTextLength(longestLine);
     const label = targetLabel(item);
     const target = {
       targetSectionId: item.sectionId,

@@ -87,9 +87,27 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function extractShortOrgNames(heading: string | undefined): string[] {
+  const trimmed = heading?.trim();
+  if (!trimmed || trimmed.length < 2) return [];
+  const out = [trimmed];
+  const stripped = trimmed
+    .replace(
+      /(?:股份)?(?:有限)?(?:责任)?公司$|信息科技有限公司$|网络科技有限公司$|科技有限公司$|集团有限公司$|集团$|科技$|网络$|信息$|研究院$|大学$|学院$/g,
+      ""
+    )
+    .trim();
+  if (stripped.length >= 2 && stripped !== trimmed) {
+    out.push(stripped);
+  }
+  return out;
+}
+
 function resumeIdentityValues(resume?: Resume): string[] {
   if (!resume) return [];
   const basics = resume.basics;
+  const rawUrl = basics.url?.trim() ?? "";
+  const urlWithoutProtocol = rawUrl.replace(/^https?:\/\//i, "").replace(/\/+$/, "");
   const candidates = [
     basics.name,
     basics.label,
@@ -97,10 +115,15 @@ function resumeIdentityValues(resume?: Resume): string[] {
     basics.email,
     basics.phone,
     basics.birthDate,
+    rawUrl,
+    urlWithoutProtocol,
+    basics.githubUsername,
     ...(basics.customFields ?? [])
       .filter((field) => field.visible ?? true)
       .map((field) => field.value),
-    ...resume.sections.flatMap((section) => section.items.map((item) => item.heading)),
+    ...resume.sections.flatMap((section) =>
+      section.items.flatMap((item) => extractShortOrgNames(item.heading))
+    ),
   ];
   return [...new Set(candidates.map((value) => value?.trim()).filter(Boolean) as string[])]
     .filter((value) => value.length >= 2 && value.length <= 80)
@@ -113,8 +136,8 @@ function truncateText(value: string, maxLength: number): string {
 }
 
 /**
- * 分享专用文本清洗：去除标记/控制字符，遮盖常见邮箱、电话、证件号、长号码与 URL。
- * 客户端还会传入当前简历里的身份字段，服务端则再次执行通用模式兜底。
+ * 分享专用文本清洗：去除标记/控制字符，遮盖邮箱、手机/座机/海外号码、微信号、证件号、独立长编号与 URL。
+ * 保留评语中带业务单位的正常大额指标（如 1000000+ / 5000000次 / 1000000元）。
  */
 export function sanitizeShareText(
   input: string,
@@ -130,8 +153,14 @@ export function sanitizeShareText(
     .replace(/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, " ")
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[邮箱已隐藏]")
     .replace(/(^|[^\d])(?:\+?86[-\s]?)?1[3-9]\d(?:[-\s]?\d){8}(?!\d)/g, "$1[电话已隐藏]")
+    .replace(/(^|[^\d])0\d{2,3}-\d{7,8}(?!\d)/g, "$1[电话已隐藏]")
+    .replace(/(^|[^\d])\+\d{1,3}[-\s]?\d{2,4}[-\s]?\d{3,4}[-\s]?\d{3,4}(?!\d)/g, "$1[电话已隐藏]")
+    .replace(/((?:微信|微信号|WeChat|wx)\s*[:：]?\s*)[A-Za-z][A-Za-z0-9_-]{4,19}/gi, "$1[微信号已隐藏]")
     .replace(/(^|[^\d])\d{17}[\dXx](?![\dXx])/g, "$1[证件号已隐藏]")
-    .replace(/(^|[^\d])\d{7,}(?!\d)/g, "$1[号码已隐藏]")
+    .replace(
+      /(^|[^\d])\d{7,}(?!\d|\s*(?:\+|%|万|亿|次|条|份|人|户|元|美元|美金|PV|UV|DAU|MAU|QPS|TPS|GMV|MB|GB|TB|KB|ms|users?))/gi,
+      "$1[号码已隐藏]"
+    )
     .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "[链接已隐藏]")
     .replace(/\s+/g, " ")
     .trim();
@@ -148,7 +177,7 @@ export function sanitizeScreeningResultForShare(
     .filter(
       (keyword) =>
         Boolean(keyword) &&
-        !/^\[(?:个人信息|邮箱|电话|证件号|号码|链接)已隐藏\]$/.test(keyword)
+        !/^\[(?:个人信息|邮箱|电话|微信号|证件号|号码|链接)已隐藏\]$/.test(keyword)
     );
   const rememberedKeywords = [...new Set(keywords)].slice(0, 5);
   const roast = sanitizeShareText(result.roast, MAX_ROAST_LENGTH, identityValues);

@@ -37,6 +37,7 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useEditor } from "@/lib/store";
+import { defaultFieldOrder } from "@/lib/schema";
 import { fileToPhotoDataUrl } from "@/lib/photo";
 import { webFontStack } from "@/lib/layout";
 import { validateEmail, validatePhone } from "@/lib/validate";
@@ -275,7 +276,10 @@ function CustomFieldRow({
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn("flex items-center gap-1", !field.visible && "opacity-50")}
+      className={cn(
+        "flex flex-wrap items-center gap-1.5 rounded-md border border-border/50 p-1.5 sm:flex-nowrap sm:border-0 sm:p-0",
+        !field.visible && "opacity-50"
+      )}
     >
       {coarse ? (
         /* 移动/触屏：拖拽降级为上移/下移按钮 */
@@ -317,33 +321,35 @@ function CustomFieldRow({
         value={field.label}
         onChange={(e) => updateCustomField(id, { label: e.target.value })}
         placeholder="标签"
-        className="h-8 w-24 text-xs"
+        className="h-8 min-w-[76px] flex-1 text-xs sm:w-24 sm:flex-none"
       />
       <Input
         value={field.value}
         onChange={(e) => updateCustomField(id, { value: e.target.value })}
         placeholder="值，例：https://…"
-        className="h-8 flex-1 text-xs"
+        className="h-8 min-w-[140px] flex-[2] text-xs"
       />
-      <div className="flex items-center gap-1" title="预览中显示标签文字">
-        <Switch
-          checked={field.displayLabel}
-          onCheckedChange={(v) => updateCustomField(id, { displayLabel: v })}
-          className="scale-75"
-        />
-        <span className="text-[10px] text-muted-foreground">显示标签</span>
+      <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="flex items-center gap-1" title="预览中显示标签文字">
+          <Switch
+            checked={field.displayLabel}
+            onCheckedChange={(v) => updateCustomField(id, { displayLabel: v })}
+            className="scale-75"
+          />
+          <span className="text-[10px] text-muted-foreground">显示标签</span>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => updateCustomField(id, { visible: !field.visible })}
+          aria-label={field.visible ? "隐藏字段" : "显示字段"}
+        >
+          {field.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+        </Button>
+        <Button variant="ghost" size="icon-xs" onClick={() => removeCustomField(id)} aria-label="删除字段">
+          <Trash2 className="size-3.5 text-destructive" />
+        </Button>
       </div>
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        onClick={() => updateCustomField(id, { visible: !field.visible })}
-        aria-label={field.visible ? "隐藏字段" : "显示字段"}
-      >
-        {field.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-      </Button>
-      <Button variant="ghost" size="icon-xs" onClick={() => removeCustomField(id)} aria-label="删除字段">
-        <Trash2 className="size-3.5 text-destructive" />
-      </Button>
     </div>
   );
 }
@@ -363,6 +369,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
   const setPhoto = useEditor((s) => s.setPhoto);
   const setPhotoConfig = useEditor((s) => s.setPhotoConfig);
   const setFieldOrder = useEditor((s) => s.setFieldOrder);
+  const restoreBasicField = useEditor((s) => s.restoreBasicField);
   const reorderCustomFields = useEditor((s) => s.reorderCustomFields);
   const addCustomField = useEditor((s) => s.addCustomField);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -485,6 +492,28 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
               ))}
             </div>
           </SortableContext>
+          {(() => {
+            const presentKeys = new Set(basics.fieldOrder.map((f) => f.key));
+            const missingFields = defaultFieldOrder().filter((f) => !presentKeys.has(f.key));
+            if (missingFields.length === 0) return null;
+            return (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="text-[11px] text-muted-foreground">恢复已删字段：</span>
+                {missingFields.map((f) => (
+                  <Button
+                    key={f.key}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-[11px]"
+                    onClick={() => restoreBasicField(f.key)}
+                  >
+                    <Plus className="size-3" /> {FIELD_LABELS[f.key]}
+                  </Button>
+                ))}
+              </div>
+            );
+          })()}
         </div>
 
         {/* 自定义字段 */}

@@ -11,14 +11,15 @@ import {
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
   title: "ATS 简历检查：原理、检测项与常见失败案例",
   description:
-    "ATS（求职者追踪系统）如何解析你的简历？本文讲清 ATS 文本提取原理、Easy Resume 的 ATS 检测项，以及双栏排版、图标替字、缺关键字段等让简历被误读的真实失败案例。",
+    "ATS（求职者追踪系统）如何解析你的简历？本文讲清 ATS 文本提取原理、Easy Resume 的自动体检覆盖项，以及双栏排版、图片文字等导致简历被误读的常见失败案例。",
   path: "/ats-resume-check",
   ogDescription:
-    "ATS 怎么读你的简历？原理 + 检测项 + 真实失败案例，帮你避开「简历被机器误读」的坑。",
+    "ATS 怎么读你的简历？原理 + 真实检测项 + 常见失败案例，帮你避开简历被机器误读的坑。",
   keywords: ["ATS", "ATS 简历", "ATS 优化", "简历 ATS 检查", "求职者追踪系统"],
 });
 
@@ -51,24 +52,24 @@ const FAILURES = [
 ];
 
 export default function AtsResumeCheckPage() {
+  const updated = getStaticRouteLastModified("/ats-resume-check");
   return (
-    <div className="min-h-screen">
+    <div>
       <ContentHero
         badge="ATS 简历检查"
         title="ATS 简历检查：让机器先读懂，才轮到人"
-        desc="很多简历不是被人刷掉的，而是根本没被 ATS 正确解析。本页讲清 ATS 的文本提取原理、Easy Resume 的检测项，以及最常踩的五类坑。"
+        desc="很多简历不是被 HR 刷掉的，而是投进网申系统后文本提取错位，导致机器根本没正确归档你的经历。"
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
-          updated="2026-08-09"
-          method="失败案例来自 12 套模板的文本提取实测，方法见 /methodology/resume-checkup"
+          updated={updated}
+          method="风险分级来自 12 套模板 PDF 文本提取实测，方法见 /methodology/resume-checkup#ats-testing"
           article={{ title: "ATS 简历检查：让机器先读懂，才轮到人", path: "/ats-resume-check" }}
         />
 
         <Tldr>
-          ATS 会先剥掉排版只提纯文本，再按模块名归位——所以「单栏线性结构 + 标准模块名 +
-          文字层可选中 + 关键信息不放图片/页眉」是简历被机器读懂的底线。网申用单栏，
-          双栏只用于人对人发送。
+          ATS 会先剥掉排版只提纯文本，再按模块名归位——因此「单栏线性结构 + 标准模块名 +
+          真实可选中文字层 + 关键信息不放图片」是投递网申的底线。网申优先单栏，双栏仅用于人对人发送。
         </Tldr>
 
         <section className="space-y-4">
@@ -89,21 +90,44 @@ export default function AtsResumeCheckPage() {
             <p className="text-sm font-semibold">一句话记住</p>
             <p className="mt-1 text-sm text-muted-foreground">
               ATS 友好 = 单栏线性结构 + 标准模块名 + 文字层真实可选中 + 关键信息不放图片/页眉。
-              Easy Resume 导出的 PDF 文字层是真实可选中的文字，天然对 ATS 友好。
+              Easy Resume 导出的 PDF 文字层是真实可选中的文字，天然避免「整页图片型简历」。
             </p>
           </div>
         </section>
 
         <section className="space-y-4">
-          <SectionTitle>Easy Resume 的 ATS 检测项</SectionTitle>
+          <SectionTitle>Easy Resume 实际会帮你查哪些项目</SectionTitle>
+          <Prose>
+            <p className="text-sm text-muted-foreground">
+              以下如实列出本地引擎会自动检测的维度与导出保障（时间线模板等装饰性提醒则在模板详情页与实测表中标注）：
+            </p>
+          </Prose>
           <ul className="grid gap-3 sm:grid-cols-2">
             {[
-              { t: "模板结构风险", d: "识别双栏/侧边栏/时间线模板，提示交错提取风险并建议网申改单栏。" },
-              { t: "关键字段完整性", d: "检查姓名、求职意向、电话、邮箱等是否齐全、为可读文字。" },
-              { t: "日期规范性", d: "核对起止日期格式是否统一、是否缺年份、时间线是否自洽。" },
-              { t: "标准模块命名", d: "提示使用标准模块标题，便于 ATS 正确归区。" },
-              { t: "文本层可用性", d: "导出 PDF 文字层真实可选中、可复制，避免「图片型简历」。" },
-              { t: "篇幅与密度", d: "提示内容过少或排版过密，影响机器与真人的读取。" },
+              {
+                t: "ATS 维度：双栏模板自动预警",
+                d: "引擎直接识别「现代双栏」「左侧边栏」「右侧边栏」3 套双栏模板，提示左右栏交错提取风险并建议网申改用单栏。",
+              },
+              {
+                t: "导出保障：真实 PDF 文字层",
+                d: "客户端原生排版导出 PDF，内置中文字体子集，保证姓名、日期、经历均可直接选中复制，非截图拼图。",
+              },
+              {
+                t: "信息完整度维度：关键字段检查",
+                d: "自动检查姓名、求职意向、至少一种可见联系方式以及核心经历条目是否缺失。",
+              },
+              {
+                t: "时间线维度：日期自洽检查",
+                d: "核对起止时间倒挂、未来入职日期与超过阈值且未说明的职业空窗（并兼容在读学生预计毕业时间）。",
+              },
+              {
+                t: "结构默认：标准模块命名",
+                d: "内置默认分区标题采用「工作经历 / 项目经历 / 教育经历 / 专业技能」等常规名称，方便招聘系统归类。",
+              },
+              {
+                t: "阅读效率与篇幅维度",
+                d: "检查字号、行高、单段密度与估算页数，避免排得过密或过长影响机器分段与 HR 扫读。",
+              },
             ].map((c) => (
               <li key={c.t} className="rounded-xl border border-border bg-card p-4">
                 <p className="flex items-center gap-2 text-sm font-semibold">
@@ -147,20 +171,22 @@ export default function AtsResumeCheckPage() {
             网申走 ATS：优先「经典单栏 / 极简 / 紧凑商务」这类单栏模板（低风险）。
             人对人传递（发 HR 微信、现场面试）：可以用双栏/侧边栏换设计感。
             每套模板的实测 ATS 风险，见
-            <Link href="/resume-templates" className="text-primary hover:underline"> 模板总览</Link>。
+            <Link href="/resume-templates" className="text-primary hover:underline"> 模板总览</Link>；
+            实测过程见
+            <Link href="/methodology/resume-checkup#ats-testing" className="text-primary hover:underline"> 文本提取实测方法</Link>。
           </p>
         </section>
 
         <ContentCta
           title="免费检查你的简历 ATS 兼容性"
-          desc="无需注册。写完先跑 ATS 检查，再用 5种招聘视角的 AI 模拟首筛。"
+          desc="本地七维体检与 ATS 双栏检测开箱免费，无需注册；配置个人 API 密钥后还能接 5 种招聘视角的真实 AI 首筛。"
         />
 
         <RelatedLinks
           links={[
             { href: "/resume-templates", label: "12 套模板的 ATS 风险实测" },
-            { href: "/ai-resume-review", label: "AI 简历体检：七维打分" },
-            { href: "/methodology/resume-checkup", label: "体检方法论与实测方法" },
+            { href: "/ai-resume-review", label: "本地七维简历体检" },
+            { href: "/methodology/resume-checkup#ats-testing", label: "体检方法论与文本提取实测" },
             { href: "/resume-builder", label: "免费在线简历制作器" },
           ]}
         />

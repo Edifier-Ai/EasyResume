@@ -1,11 +1,12 @@
 import { CheckCircle2, Search, XCircle } from "lucide-react";
 import { Byline, ContentCta, ContentHero, Prose, RelatedLinks, SectionTitle, SubTitle, Tldr } from "@/components/content/ContentPage";
 import { seoPage } from "@/lib/seo";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 const TITLE = "ATS 简历关键词怎么写？";
 
 export const metadata = seoPage({
-  title: `${TITLE}从 JD 提取、放置与检查`,
+  title: `${TITLE}｜从 JD 提取、放置与检查`,
   description: "ATS 简历关键词实用指南：从职位描述提取技能、职责、行业和工具词，放进真实经历与技能区，避免关键词堆砌，并完成投递前文本检查。",
   path: "/guides/ats-keywords",
   ogDescription: "从 JD 提取关键词，自然写入真实经历，并用可复制文本检查简历。",
@@ -14,10 +15,11 @@ export const metadata = seoPage({
 });
 
 export default function AtsKeywordsGuidePage() {
-  return <div className="min-h-screen">
-    <ContentHero badge="ATS 指南" title={TITLE} desc="关键词的作用是让系统和招聘方快速确认“你的真实经历是否覆盖岗位要求”。它不是通关密码，也不能替代与岗位相关的成果证据。" back={{ href: "/guides", label: "返回指南中心" }} />
+  const updated = getStaticRouteLastModified("/guides/ats-keywords");
+  return <div>
+    <ContentHero badge="ATS 指南" title={TITLE} desc="关键词不是机械堆出来的通关密码，它的意义是帮招聘系统与 HR 快速确认你的真实经历覆盖了岗位核心要求。" back={{ href: "/guides", label: "返回指南中心" }} />
     <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-      <Byline updated="2026-08-14" method="按 JD 词类提取并结合文本可读性检查" article={{ title: TITLE, path: "/guides/ats-keywords" }} />
+      <Byline updated={updated} method="按 JD 词类提取并结合文本可读性检查" article={{ title: TITLE, path: "/guides/ats-keywords" }} />
       <Tldr>从 JD 中提取反复出现的技能、工具、职责和业务场景词，优先写进对应的真实经历，其次放进技能区。保持职位名、日期和章节标题清晰，并从导出的 PDF 复制文本检查顺序；不要隐藏或机械堆砌关键词。</Tldr>
 
       <section className="space-y-4">

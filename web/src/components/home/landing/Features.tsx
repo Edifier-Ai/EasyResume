@@ -4,13 +4,16 @@ import {
   Activity,
   Crosshair,
   FileDown,
+  FileUp,
   Gauge,
   HardDrive,
   KeyRound,
   Lock,
   MapPin,
+  MessageSquareMore,
   ScanLine,
-  ServerOff,
+  SearchCheck,
+  ShieldCheck,
   Users,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +59,7 @@ function CheckupGraphic() {
       <div className="flex items-center justify-between border-b border-border pb-3">
         <div className="flex items-center gap-2">
           <Activity className="size-4 text-primary" />
-          <span className="text-sm font-semibold">简历体检报告</span>
+          <span className="text-sm font-semibold">本地七维体检报告</span>
         </div>
         <Badge variant="secondary" className="font-mono">实时</Badge>
       </div>
@@ -65,7 +68,7 @@ function CheckupGraphic() {
         <p className="text-xs leading-relaxed text-muted-foreground">
           停笔即出分，
           <br />
-          问题可一键定位到段落。
+          问题可一键定位到具体段落。
         </p>
       </div>
       <div className="mt-4 space-y-2.5">
@@ -82,7 +85,7 @@ function CheckupGraphic() {
 }
 
 /* ------------------------------------------------------------------ */
-/* 图形二：5 位 HR 首筛结果卡片（原创 mock）                             */
+/* 图形二：5 种招聘视角首筛结果卡片（原创 mock）                         */
 /* ------------------------------------------------------------------ */
 
 function ScreeningGraphic() {
@@ -91,7 +94,7 @@ function ScreeningGraphic() {
       <div className="flex items-center justify-between border-b border-border pb-3">
         <div className="flex items-center gap-2">
           <ScanLine className="size-4 text-primary" />
-          <span className="text-sm font-semibold">5种招聘视角的 AI 模拟首筛</span>
+          <span className="text-sm font-semibold">5 种招聘视角的 AI 模拟首筛</span>
         </div>
         <Badge variant="secondary" className="font-mono">4/5 通过</Badge>
       </div>
@@ -183,27 +186,26 @@ export function Features() {
             为什么用 Easy Resume 写简历？
           </h2>
           <p className="mt-3 text-muted-foreground">
-            不只免费：语法检查、AI 润色一应俱全。我们还把互联网、外企、体制内等
-            五种典型招聘视角做成 AI 模拟首筛，助你在投递前看清简历的真实表现，
-            赢在起跑线。
+            把「旧简历导入 → 排版编辑 → 本地七维体检与 JD 匹配 → 5 种招聘视角首筛与追问」串成一条完整链路，
+            帮你在投递前先发现硬伤与盲区。
           </p>
         </FadeIn>
 
         <div className="mt-14 space-y-20">
           <FeaturePanel
-            label="本地引擎 · AI 驱动"
-            title="实时体检，七维拆解"
-            desc="边写边体检，停笔即出分。0–100 总分之外，用七个可解释维度拆开表达、证据、完整度、阅读效率与投递兼容性。"
+            label="开箱免费 · 本地引擎"
+            title="实时体检，七维拆解 + JD 关键词匹配"
+            desc="边写边体检，停笔即出分。除 0–100 总分外，用七个权重公开的维度拆开表达、证据、完整度、阅读效率与投递兼容性，并支持对照目标岗位 JD 检查关键词覆盖。"
             points={[
               {
                 icon: <Gauge className="size-4" />,
                 title: "七个维度，逐项打分",
-                desc: "表达可信度 / 成果证据 / 信息完整度 / 阅读效率 / ATS / 时间线 / 篇幅，权重公开透明。",
+                desc: "表达可信度 / 成果证据 / 信息完整度 / 阅读效率 / ATS / 时间线 / 篇幅，规则与权重全部公开。",
               },
               {
                 icon: <MapPin className="size-4" />,
-                title: "定位、预览、再采纳",
-                desc: "每条建议关联原文；安全格式项可直接修复，内容改写先预览再写回。",
+                title: "定位到段落，先预览再采纳",
+                desc: "每条问题都能直接跳到对应段落；改写建议展示前后差异，确认后再写回，并支持一键撤销。",
               },
             ]}
             graphic={<CheckupGraphic />}
@@ -211,54 +213,91 @@ export function Features() {
 
           <FeaturePanel
             reverse
-            label="多人格 · AI 首筛"
-            title="5种招聘视角，六秒定去留"
-            desc="一键触发 5 个风格迥异的 AI 招聘视角并行首筛：有人盯数据，有人数「我」和「我们」，有人逐月核对时间线。每个视角给出六秒记住的关键词、第一印象分、过或不过，外加一句犀利点评和一条能落地的建议。它们不是真人，而是模拟不同招聘方关注点的 Agent。"
+            label="配置个人 API 密钥 · 多视角陪练"
+            title="5 种招聘视角首筛 + 二/三轮追问"
+            desc="配置个人 API 密钥后，可一键让 5 种典型招聘视角并行扫读：有人盯数据，有人看协作，有人逐月核对时间线。除首筛印象分、过/不过与可落地建议外，还能进入二/三轮面试式追问与对话改写。无密钥时提供明确标注的效果预览。"
             points={[
               {
                 icon: <Users className="size-4" />,
-                title: "五种视角，各有所盯",
-                desc: "宇宙厂看数据、企鹅厂看协作、福报厂看业务、外企看深度、体制内看稳定。",
+                title: "5 种招聘视角，各有所盯",
+                desc: "宇宙厂看数据、企鹅厂看协作、福报厂看业务、外企看深度、体制内看稳定（非真人，不代表真实公司）。",
               },
               {
                 icon: <Crosshair className="size-4" />,
-                title: "犀利但能落地",
-                desc: "每一句点评都配一条可操作建议，指到具体段落。",
+                title: "犀利点评 + 可落地改写闭环",
+                desc: "每条点评指到具体段落，二/三轮追问后可直接转入 AI 陪练把补充事实写回简历。",
               },
             ]}
             graphic={<ScreeningGraphic />}
           />
         </div>
+
+        {/* 已上线高效能力条（M1.5 能力展示） */}
+        <FadeIn className="mt-16 grid gap-4 sm:grid-cols-3">
+          {[
+            {
+              icon: <FileUp className="size-4" />,
+              badge: "开箱免费",
+              title: "旧简历 PDF / OCR / 文本导入",
+              desc: "支持拖拽 PDF（文本直提 + 扫描件本地 OCR 兜底）、粘贴纯文本与 JSON 备份恢复，导入前可预览微调。",
+            },
+            {
+              icon: <SearchCheck className="size-4" />,
+              badge: "开箱免费",
+              title: "JD 关键词匹配与同义词识别",
+              desc: "粘贴目标岗位描述，自动提取技能与职责词，中英文按词边界和同义词归一化匹配，改完正文实时更新。",
+            },
+            {
+              icon: <MessageSquareMore className="size-4" />,
+              badge: "配密钥可用",
+              title: "深度体检、对话改写与追问留档",
+              desc: "围绕薄弱经历多轮对话打磨，对比词级修改差异；追问与陪练记录自动保存在本地，关窗不丢失。",
+            },
+          ].map((item) => (
+            <div key={item.title} className="rounded-xl border border-border bg-card p-5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  {item.icon}
+                </span>
+                <Badge variant="outline" className="text-[11px] font-normal">
+                  {item.badge}
+                </Badge>
+              </div>
+              <p className="mt-3 text-sm font-semibold">{item.title}</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.desc}</p>
+            </div>
+          ))}
+        </FadeIn>
       </div>
 
-      {/* 隐私区：三句话 */}
+      {/* 隐私区：三张互不重复的边界说明 */}
       <div className="border-t border-border">
         <div className="mx-auto max-w-5xl px-4 py-16">
           <FadeIn className="mx-auto max-w-2xl text-center">
-            <Badge variant="secondary">隐私优先 · Local First</Badge>
+            <Badge variant="secondary">隐私优先 · 本地保存</Badge>
             <h2 className="mt-3 text-3xl font-bold tracking-tight">
               你的简历，只存在你的设备里
             </h2>
             <p className="mt-3 text-muted-foreground">
-              没有账号，没有云端数据库。三句话说清楚我们的边界：
+              没有账号，没有云端简历库。三条边界说清楚：
             </p>
           </FadeIn>
           <div className="mt-10 grid gap-4 sm:grid-cols-3">
             {[
               {
                 icon: <Lock className="size-4" />,
-                title: "只存在你的设备里",
-                desc: "简历默认只保存在你的浏览器；主动运行真实 AI 时，会发送完成任务所需的简历内容。",
+                title: "默认只存当前浏览器",
+                desc: "简历、体检历史与界面偏好默认全部保存在你本机浏览器里；编辑、换模板与本地体检完全不上传服务器。",
               },
               {
-                icon: <ServerOff className="size-4" />,
-                title: "AI 用完即走",
-                desc: "真实 AI 可能需要完整简历；预设模型经无状态代理，自定义接口浏览器直连。",
+                icon: <ShieldCheck className="size-4" />,
+                title: "发给模型前自动脱敏",
+                desc: "只有主动调用真实 AI 时才发送任务所需正文；外发前会自动剥离隐藏项与联系方式，预设通道仅临时中转不留存。",
               },
               {
                 icon: <KeyRound className="size-4" />,
-                title: "极客模式 BYOK",
-                desc: "配置自己的 API：预设模型无状态转发，自定义兼容接口浏览器直连。",
+                title: "自备密钥，请求全程可核对",
+                desc: "支持 DeepSeek、OpenAI、Gemini、阿里云百炼等 10 种主流预设及自定义接口，内置网络请求检查器随时自查外发记录。",
               },
             ].map((c) => (
               <FadeIn key={c.title} className="rounded-xl border border-border bg-card p-5">
@@ -272,13 +311,13 @@ export function Features() {
           </div>
           <FadeIn delay={0.1} className="mt-8 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
             <span className="inline-flex items-center gap-1.5">
-              <HardDrive className="size-3.5" /> 服务端不留简历（分享快照 30 天删除）
+              <HardDrive className="size-3.5" /> 服务端不留简历（主动分享的脱敏快照 30 天自动删除）
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <FileDown className="size-3.5" /> PDF / JSON / Markdown 导出
+              <FileDown className="size-3.5" /> PDF / JSON / Markdown 免费导出
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <ScanLine className="size-3.5" /> 内置网络请求检查器，可自行审计
+              <ScanLine className="size-3.5" /> 内置网络请求检查器，可自行核对
             </span>
           </FadeIn>
         </div>

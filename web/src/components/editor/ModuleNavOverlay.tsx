@@ -19,10 +19,13 @@ export function ModuleNavOverlay() {
     shown === total ? `${total} 个模块` : `${total} 个模块 · ${shown} 显示`;
 
   const scrollToNav = () => {
-    const panel = document.querySelector<HTMLElement>("[data-edit-panel]");
+    const sideScroll = document.querySelector<HTMLElement>("[data-side-scroll]");
     const nav = document.querySelector<HTMLElement>("[data-module-nav]");
-    if (!panel || !nav) return;
-    panel.scrollTo({ top: nav.offsetTop - 8, behavior: "smooth" });
+    if (sideScroll) {
+      sideScroll.scrollTo({ top: 0, behavior: "smooth" });
+      return;
+    }
+    nav?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   return (

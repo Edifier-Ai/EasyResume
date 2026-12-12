@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useEditor } from "@/lib/store";
+import { urlToPhotoDataUrl } from "@/lib/photo";
 import type { PhotoAspectRatio, PhotoBorderRadius } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -75,6 +76,7 @@ export function PhotoConfigDialog({ open, onOpenChange }: { open: boolean; onOpe
   const setPhoto = useEditor((s) => s.setPhoto);
   const setPhotoConfig = useEditor((s) => s.setPhotoConfig);
   const [url, setUrl] = useState("");
+  const [loadingUrl, setLoadingUrl] = useState(false);
   if (!config) return null;
 
   const ratio = RATIOS.find((r) => r.id === config.aspectRatio) ?? RATIOS[0];
@@ -120,15 +122,27 @@ export function PhotoConfigDialog({ open, onOpenChange }: { open: boolean; onOpe
           ? config.customBorderRadius
           : 0;
 
-  const loadUrl = () => {
+  const loadUrl = async () => {
     const v = url.trim();
     if (!/^https?:\/\//.test(v)) {
       toast.error("请输入 http(s) 图片链接");
       return;
     }
-    setPhoto(v);
-    setUrl("");
-    toast.success("已使用在线图片（仅存链接，不上传）");
+    setLoadingUrl(true);
+    try {
+      const dataUrl = await urlToPhotoDataUrl(v);
+      setPhoto(dataUrl);
+      setUrl("");
+      toast.success("已转换为本地头像，离线预览与 PDF 导出均可用");
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "该图片不支持跨域读取或格式受限，请保存后直接本地上传"
+      );
+    } finally {
+      setLoadingUrl(false);
+    }
   };
 
   return (
@@ -157,16 +171,17 @@ export function PhotoConfigDialog({ open, onOpenChange }: { open: boolean; onOpe
               </div>
             )}
             <div className="flex-1 space-y-1">
-              <Label className="text-xs text-muted-foreground">在线链接</Label>
+              <Label className="text-xs text-muted-foreground">在线图片链接（自动转存本地）</Label>
               <div className="flex gap-1.5">
                 <Input
                   value={url}
                   onChange={(e) => setUrl(e.target.value)}
                   placeholder="https://… 图片链接"
                   className="h-8 text-xs"
+                  disabled={loadingUrl}
                 />
-                <Button variant="outline" size="sm" onClick={loadUrl}>
-                  使用
+                <Button variant="outline" size="sm" onClick={() => void loadUrl()} disabled={loadingUrl}>
+                  {loadingUrl ? "转换中…" : "使用"}
                 </Button>
               </div>
             </div>

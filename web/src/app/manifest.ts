@@ -12,20 +12,37 @@ export default function manifest(): MetadataRoute.Manifest {
     name: `${SITE_NAME} · ${SITE_NAME_ZH}`,
     short_name: SITE_NAME,
     description: SITE_DESCRIPTION,
-    start_url: "/",
+    start_url: "/dashboard",
     scope: "/",
     display: "standalone",
-    orientation: "portrait",
     background_color: "#0b1220",
     theme_color: "#2563eb",
     lang: "zh-CN",
     categories: ["productivity", "utilities"],
     icons: [
       {
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/icon-192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "maskable",
+      },
+      {
         src: "/icon.png",
         sizes: "512x512",
         type: "image/png",
         purpose: "any",
+      },
+      {
+        src: "/icon.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable",
       },
       {
         src: "/apple-icon.png",
@@ -38,6 +55,5 @@ export default function manifest(): MetadataRoute.Manifest {
         type: "image/x-icon",
       },
     ],
-    // apple-icon 底板铺满无透明边，可直接兼作 maskable 用途
   };
 }

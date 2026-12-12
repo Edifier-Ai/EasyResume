@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, Palette, X } from "lucide-react";
+import { ChevronDown, Palette, RotateCcw, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
@@ -17,11 +18,53 @@ import { TemplateGallery, TemplateThumb, TEMPLATES } from "@/components/shared/T
 import { subscribePageEstimate, type PageEstimate } from "@/components/preview/PreviewPane";
 import { useEditor } from "@/lib/store";
 import { FONT_OPTIONS } from "@/lib/layout";
-import { FONT_SIZE_OPTIONS } from "@/lib/schema";
+import { DEFAULT_LAYOUT, FONT_SIZE_OPTIONS } from "@/lib/schema";
 import { cn } from "@/lib/utils";
-import type { FontFamilyId } from "@/lib/types";
+import type { FontFamilyId, LayoutSettings, Resume, TemplateId } from "@/lib/types";
 
 const ACCENT_PRESETS = ["#2563eb", "#0ea5e9", "#059669", "#f59e0b", "#dc2626", "#8b5cf6", "#0f172a"];
+
+const TWO_COLUMN_TEMPLATES = new Set<TemplateId>(["modern", "sidebar-left", "sidebar-right"]);
+
+const DENSITY_PRESETS: Array<{
+  id: string;
+  label: string;
+  patch: Partial<LayoutSettings>;
+}> = [
+  {
+    id: "compact",
+    label: "紧凑",
+    patch: {
+      fontSize: 12,
+      lineHeight: 1.38,
+      pageMargin: 28,
+      sectionSpacing: 18,
+      paragraphSpacing: 8,
+    },
+  },
+  {
+    id: "standard",
+    label: "标准",
+    patch: {
+      fontSize: DEFAULT_LAYOUT.fontSize,
+      lineHeight: DEFAULT_LAYOUT.lineHeight,
+      pageMargin: DEFAULT_LAYOUT.pageMargin,
+      sectionSpacing: DEFAULT_LAYOUT.sectionSpacing,
+      paragraphSpacing: DEFAULT_LAYOUT.paragraphSpacing,
+    },
+  },
+  {
+    id: "relaxed",
+    label: "宽松",
+    patch: {
+      fontSize: 13,
+      lineHeight: 1.65,
+      pageMargin: 46,
+      sectionSpacing: 36,
+      paragraphSpacing: 16,
+    },
+  },
+];
 
 const MODES = [
   ["useIconMode", "图标模式", "基础信息用图标而非“标签:”前缀"],
@@ -31,9 +74,32 @@ const MODES = [
 ] as const;
 
 /**
- * Q2：滑杆拖动不逐 tick 压历史——onValueChange 仅本地受控预览，
- * onValueCommit（松手/键盘结束）才走一次 setLayout（单步历史）。
- * 外部值变化（撤销/重做/其他入口）在渲染期同步回本地（React 派生状态模式）。
+ * 节流缩略图样本：正文高频打字时不逐键重渲染 12 套模板缩略图，仅在停顿 600ms 或切模板/配色时刷新。
+ */
+function useThrottledThumbResume(resume: Resume | null): Resume | null {
+  const [snap, setSnap] = useState<Resume | null>(resume);
+  const lastMetaKey = snap
+    ? `${snap.id}:${snap.meta.templateId}:${snap.meta.theme.accentColor}:${snap.meta.layout.fontFamily}`
+    : "";
+  const nextMetaKey = resume
+    ? `${resume.id}:${resume.meta.templateId}:${resume.meta.theme.accentColor}:${resume.meta.layout.fontFamily}`
+    : "";
+
+  if (resume && (!snap || lastMetaKey !== nextMetaKey)) {
+    setSnap(resume);
+  }
+
+  useEffect(() => {
+    if (!resume) return;
+    const t = window.setTimeout(() => setSnap(resume), 600);
+    return () => window.clearTimeout(t);
+  }, [resume]);
+
+  return snap;
+}
+
+/**
+ * 排版滑杆：拖动时通过 onPreview 实时刷新预览（不压入撤销栈），松手 onValueCommit 一次入栈。
  */
 function LayoutSlider({
   label,
@@ -42,6 +108,7 @@ function LayoutSlider({
   max,
   step,
   format,
+  onPreview,
   onCommit,
 }: {
   label: string;
@@ -50,6 +117,7 @@ function LayoutSlider({
   max: number;
   step: number;
   format: (v: number) => string;
+  onPreview: (v: number) => void;
   onCommit: (v: number) => void;
 }) {
   const [local, setLocal] = useState(value);
@@ -70,7 +138,10 @@ function LayoutSlider({
         max={max}
         step={step}
         aria-label={label}
-        onValueChange={([v]) => setLocal(v)}
+        onValueChange={([v]) => {
+          setLocal(v);
+          onPreview(v);
+        }}
         onValueCommit={([v]) => {
           setLocal(v);
           onCommit(v);
@@ -80,10 +151,6 @@ function LayoutSlider({
   );
 }
 
-/**
- * Q2：拾色器 onChange 高频触发，按 600ms 短时窗口合并为一次 commit；
- * blur 时立即兜底提交。预设色块为离散点击，直接单次 commit。
- */
 function AccentColorField() {
   const accent = useEditor((s) => s.resume?.meta.theme.accentColor) ?? ACCENT_PRESETS[0];
   const setAccentColor = useEditor((s) => s.setAccentColor);
@@ -92,13 +159,11 @@ function AccentColorField() {
   const timerRef = useRef<number | null>(null);
   const pendingRef = useRef<string | null>(null);
 
-  // 外部值变化（撤销/预设点击落库）：渲染期同步本地（React 派生状态模式）
   if (accent !== syncedFrom) {
     setSyncedFrom(accent);
     setLocal(accent);
   }
   useEffect(() => {
-    // 外部已有新值落库时，丢弃尚未合并的拾色中间值
     pendingRef.current = null;
   }, [accent]);
   useEffect(
@@ -122,7 +187,7 @@ function AccentColorField() {
     setLocal(c);
     pendingRef.current = c;
     if (timerRef.current != null) window.clearTimeout(timerRef.current);
-    timerRef.current = window.setTimeout(flush, 600);
+    timerRef.current = window.setTimeout(flush, 300);
   };
 
   return (
@@ -161,28 +226,28 @@ function cnRing(active: boolean): string {
   }`;
 }
 
-/** 设计面板内容（模板库 + 排版细调 + 强调色），供右侧面板与左侧栏复用 */
 function DesignControls() {
   const resume = useEditor((s) => s.resume);
   const setTemplate = useEditor((s) => s.setTemplate);
   const setLayout = useEditor((s) => s.setLayout);
+  const previewLayout = useEditor((s) => s.previewLayout);
   const [pageInfo, setPageInfo] = useState<PageEstimate | null>(null);
-  // 12 套模板默认折叠态：只露当前模板缩略条，点击展开完整画廊，选择后自动收起
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const thumbResume = useThrottledThumbResume(resume);
 
   useEffect(() => {
-    const unsubscribe = subscribePageEstimate(setPageInfo);
-    return unsubscribe;
+    return subscribePageEstimate(setPageInfo);
   }, []);
 
   if (!resume) return null;
 
   const l = resume.meta.layout;
-  // I4：autoOnePage 开关旁的页数估算提示（测量数据来自 PreviewPane 订阅）
+  const isTwoColumn = TWO_COLUMN_TEMPLATES.has(resume.meta.templateId);
+
   let autoOnePageHint: string | null = null;
   if (pageInfo && pageInfo.pages > 1) {
     if (!l.autoOnePage) autoOnePageHint = `当前内容约 ${pageInfo.pages} 页`;
-    else if (pageInfo.clamped) autoOnePageHint = "缩放已达上限，仍有内容超出";
+    else if (pageInfo.clamped) autoOnePageHint = "缩放已达 60% 下限，仍有内容超出";
     else autoOnePageHint = "已压缩至一页";
   }
 
@@ -190,7 +255,7 @@ function DesignControls() {
 
   return (
     <div className="space-y-6">
-      {/* 模板库（一键切换不丢内容，预览即时联动；默认折叠只露当前模板） */}
+      {/* 模板库 */}
       <div>
         <Label className="mb-2 block text-xs text-muted-foreground">模板（一键切换不丢内容）</Label>
         <button
@@ -199,7 +264,9 @@ function DesignControls() {
           aria-expanded={templatesOpen}
           className="flex w-full items-center gap-3 rounded-lg border border-border p-2 text-left transition-colors hover:border-primary/50"
         >
-          <TemplateThumb resume={resume} id={resume.meta.templateId} className="w-12 shrink-0" />
+          {thumbResume && (
+            <TemplateThumb resume={thumbResume} id={resume.meta.templateId} delay={0} className="w-12 shrink-0" />
+          )}
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-medium">{currentTemplate?.label ?? "经典单栏"}</span>
             <span className="block text-[11px] text-muted-foreground">
@@ -214,10 +281,10 @@ function DesignControls() {
             />
           </span>
         </button>
-        {templatesOpen && (
+        {templatesOpen && thumbResume && (
           <div className="mt-3">
             <TemplateGallery
-              resume={resume}
+              resume={thumbResume}
               selected={resume.meta.templateId}
               onSelect={(id) => {
                 setTemplate(id);
@@ -227,6 +294,39 @@ function DesignControls() {
             />
           </div>
         )}
+      </div>
+
+      {/* 密度预设与一键恢复默认 */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <Label className="text-xs text-muted-foreground">排版密度预设</Label>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+            onClick={() => {
+              setLayout({ ...DEFAULT_LAYOUT });
+              toast.success("已恢复默认排版参数");
+            }}
+          >
+            <RotateCcw className="size-3" /> 恢复默认
+          </Button>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5">
+          {DENSITY_PRESETS.map((preset) => (
+            <Button
+              key={preset.id}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs"
+              onClick={() => setLayout(preset.patch)}
+            >
+              {preset.label}
+            </Button>
+          ))}
+        </div>
       </div>
 
       {/* 排版细调 */}
@@ -278,6 +378,7 @@ function DesignControls() {
           max={2}
           step={0.05}
           format={(v) => v.toFixed(2)}
+          onPreview={(v) => previewLayout({ lineHeight: v })}
           onCommit={(v) => setLayout({ lineHeight: v })}
         />
         <LayoutSlider
@@ -287,6 +388,7 @@ function DesignControls() {
           max={100}
           step={2}
           format={(v) => `${v}px`}
+          onPreview={(v) => previewLayout({ pageMargin: v })}
           onCommit={(v) => setLayout({ pageMargin: v })}
         />
         <LayoutSlider
@@ -296,6 +398,7 @@ function DesignControls() {
           max={100}
           step={1}
           format={(v) => `${v}px`}
+          onPreview={(v) => previewLayout({ sectionSpacing: v })}
           onCommit={(v) => setLayout({ sectionSpacing: v })}
         />
         <LayoutSlider
@@ -305,19 +408,22 @@ function DesignControls() {
           max={100}
           step={1}
           format={(v) => `${v}px`}
+          onPreview={(v) => previewLayout({ paragraphSpacing: v })}
           onCommit={(v) => setLayout({ paragraphSpacing: v })}
         />
-        <LayoutSlider
-          label="侧栏宽度（双栏）"
-          value={l.sidebarWidthPct}
-          min={26}
-          max={42}
-          step={1}
-          format={(v) => `${v}%`}
-          onCommit={(v) => setLayout({ sidebarWidthPct: v })}
-        />
+        {isTwoColumn && (
+          <LayoutSlider
+            label="侧栏宽度（双栏）"
+            value={l.sidebarWidthPct}
+            min={26}
+            max={42}
+            step={1}
+            format={(v) => `${v}%`}
+            onPreview={(v) => previewLayout({ sidebarWidthPct: v })}
+            onCommit={(v) => setLayout({ sidebarWidthPct: v })}
+          />
+        )}
 
-        {/* 模式（对齐 Magic Resume 模式卡片） */}
         <div className="space-y-2 rounded-lg border border-border/60 p-2">
           <Label className="text-xs font-medium">模式</Label>
           {MODES.map(([key, label, hint]) => (
@@ -346,16 +452,10 @@ function DesignControls() {
   );
 }
 
-/** 左侧栏（三栏式）内联设计控件：主题色 + 排版 + 模板 */
 export function DesignSidebarControls() {
   return <DesignControls />;
 }
 
-/**
- * 模板与排版面板（TopBar「设计」按钮 → 非模态右侧面板）。
- * 无遮罩：右侧 PreviewPane 保持可见，调排版即时可见反馈；ESC / 关闭按钮收起。
- * open/onOpenChange 受控时与外部（如左侧栏）共享开关。
- */
 export function DesignPanel({
   open: openProp,
   onOpenChange,
@@ -365,11 +465,14 @@ export function DesignPanel({
 }) {
   const [openState, setOpenState] = useState(false);
   const open = openProp ?? openState;
-  const setOpen = useCallback((v: boolean | ((o: boolean) => boolean)) => {
-    const next = typeof v === "function" ? v(open) : v;
-    if (openProp === undefined) setOpenState(next);
-    onOpenChange?.(next);
-  }, [onOpenChange, open, openProp]);
+  const setOpen = useCallback(
+    (v: boolean | ((o: boolean) => boolean)) => {
+      const next = typeof v === "function" ? v(open) : v;
+      if (openProp === undefined) setOpenState(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange, open, openProp]
+  );
 
   useEffect(() => {
     if (!open) return;

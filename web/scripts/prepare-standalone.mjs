@@ -10,7 +10,7 @@ import {
   symlink,
   unlink,
 } from "node:fs/promises";
-import { dirname, isAbsolute, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 
 const projectRoot = resolve(".");
 const projectNodeModulesRoot = resolve(projectRoot, "node_modules");
@@ -144,10 +144,20 @@ async function repairWindowsPnpmLinks() {
   }
 }
 
+const skipAppleDouble = (src) => !basename(src).startsWith("._");
+
 await mkdir(".next/standalone/.next", { recursive: true });
 await Promise.all([
-  cp("public", ".next/standalone/public", { recursive: true, force: true }),
-  cp(".next/static", ".next/standalone/.next/static", { recursive: true, force: true }),
+  cp("public", ".next/standalone/public", {
+    recursive: true,
+    force: true,
+    filter: skipAppleDouble,
+  }),
+  cp(".next/static", ".next/standalone/.next/static", {
+    recursive: true,
+    force: true,
+    filter: skipAppleDouble,
+  }),
 ]);
 await repairWindowsPnpmLinks();
 

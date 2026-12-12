@@ -1,45 +1,41 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { ResumePreview } from "@/components/preview/ResumePreview";
 import { A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";
 import type { Resume, TemplateId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 /**
- * 共享模板画廊（I1：模板盲选 → 真实缩略）。
- * 缩略图用 ResumePreview 以固定 A4 宽度渲染后 CSS transform scale 缩小，
- * 所见即所得；懒渲染（骨架占位 + 逐卡 stagger 挂载）避免一次性多份完整渲染。
- *
- * 供 DesignPanel 与 dashboard 新建流程（F5）复用：
- * - TEMPLATES：模板元数据（id/名称/一句话说明）
- * - TemplateThumb：单张真实缩略
- * - TemplateGallery：可选中的模板卡网格
+ * 共享模板画廊：
+ * - React.memo 避免每次按键重渲染缩略图；
+ * - 缩略图内强制关闭 githubContributionsVisible，防止展开 12 套画廊时并发发起 12+ 次外网请求；
+ * - 模板一句话说明与真实渲染逻辑保持严格一致。
  */
 
 export const TEMPLATES: { id: TemplateId; label: string; desc: string }[] = [
   { id: "classic", label: "经典单栏", desc: "最 ATS 友好" },
-  { id: "modern", label: "现代双栏", desc: "侧栏强调" },
-  { id: "minimal", label: "极简", desc: "无彩色·细线" },
+  { id: "modern", label: "现代双栏", desc: "左彩栏·右主栏" },
+  { id: "minimal", label: "极简", desc: "纯黑白·细线" },
   { id: "elegant", label: "典雅", desc: "宋体·居中" },
-  { id: "banner-curve", label: "弧形页眉", desc: "彩眉·圆润" },
+  { id: "banner-curve", label: "弧形页眉", desc: "彩眉·弧底" },
   { id: "banner-flat", label: "平直页眉", desc: "彩眉·利落" },
-  { id: "header-dark", label: "深色页眉", desc: "主题色·沉稳" },
-  { id: "sidebar-left", label: "左侧边栏", desc: "彩栏·技能" },
-  { id: "sidebar-right", label: "右侧边栏", desc: "主栏在左" },
+  { id: "header-dark", label: "深色页眉", desc: "深底眉·沉稳" },
+  { id: "sidebar-left", label: "左侧边栏", desc: "左彩栏·技能" },
+  { id: "sidebar-right", label: "右侧边栏", desc: "左主栏·右彩栏" },
   { id: "timeline", label: "时间线", desc: "圆点脉络" },
-  { id: "compact", label: "紧凑商务", desc: "高密度" },
+  { id: "compact", label: "紧凑商务", desc: "高密度单栏" },
   { id: "card", label: "卡片分区", desc: "圆角分块" },
 ];
 
-/** 缩略容器：按自身实际宽度算 scale，A4 比例固定 */
-export function TemplateThumb({
+/** 缩略容器：按自身实际宽度算 scale，A4 比例固定，React.memo 节流防抖动 */
+export const TemplateThumb = memo(function TemplateThumb({
   resume,
   id,
   delay = 0,
   className,
 }: {
-  /** 内容样本简历；渲染时会把 templateId 覆盖为 id */
+  /** 内容样本简历；渲染时会把 templateId 覆盖为 id 并关闭外部 GitHub 拉取 */
   resume: Resume;
   id: TemplateId;
   /** 懒渲染延迟（ms），用于多卡 stagger 挂载 */
@@ -48,13 +44,13 @@ export function TemplateThumb({
 }) {
   const boxRef = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(delay === 0);
 
-  // 懒渲染：先骨架占位，稍后再挂真实 ResumePreview，避免打开面板瞬间 4 份完整渲染
   useEffect(() => {
-    const t = window.setTimeout(() => setReady(true), 60 + delay);
+    if (ready) return;
+    const t = window.setTimeout(() => setReady(true), 40 + delay);
     return () => window.clearTimeout(t);
-  }, [delay]);
+  }, [delay, ready]);
 
   useEffect(() => {
     const el = boxRef.current;
@@ -69,7 +65,25 @@ export function TemplateThumb({
     return () => ro.disconnect();
   }, []);
 
-  const sample: Resume = { ...resume, meta: { ...resume.meta, templateId: id } };
+  // 缩略图内关闭 GitHub 贡献图外网请求，且固定关闭 autoOnePage 避免重复 ResizeObserver 开销
+  const sample: Resume = useMemo(
+    () => ({
+      ...resume,
+      basics: {
+        ...resume.basics,
+        githubContributionsVisible: false,
+      },
+      meta: {
+        ...resume.meta,
+        templateId: id,
+        layout: {
+          ...resume.meta.layout,
+          autoOnePage: false,
+        },
+      },
+    }),
+    [resume, id]
+  );
 
   return (
     <div
@@ -97,21 +111,14 @@ export function TemplateThumb({
             transform: `scale(${scale})`,
           }}
         >
-          <ResumePreview resume={sample} />
+          <ResumePreview resume={sample} minSheetHeight={A4_HEIGHT_PX} />
         </div>
       )}
     </div>
   );
-}
+});
 
-/**
- * 模板卡网格。
- * @param resume 内容样本（真实缩略用当前简历内容渲染，切模板不丢内容所见即所得）
- * @param selected 当前选中模板 id
- * @param onSelect 点击模板卡回调
- * @param columns 网格列数（2=设计面板，3=设计面板多模板，4=dashboard 新建弹窗等宽场景）
- */
-export function TemplateGallery({
+export const TemplateGallery = memo(function TemplateGallery({
   resume,
   selected,
   onSelect,
@@ -128,7 +135,8 @@ export function TemplateGallery({
         "grid gap-3",
         columns === 4 ? "grid-cols-2 sm:grid-cols-4" : columns === 3 ? "grid-cols-3" : "grid-cols-2"
       )}
-    >      {TEMPLATES.map((t, i) => {
+    >
+      {TEMPLATES.map((t, i) => {
         const active = selected === t.id;
         return (
           <button
@@ -143,7 +151,7 @@ export function TemplateGallery({
                 : "border-border hover:border-primary/50"
             )}
           >
-            <TemplateThumb resume={resume} id={t.id} delay={i * 70} />
+            <TemplateThumb resume={resume} id={t.id} delay={i * 45} />
             <span className="text-sm font-medium">{t.label}</span>
             <span className="text-[11px] text-muted-foreground">{t.desc}</span>
           </button>
@@ -151,4 +159,4 @@ export function TemplateGallery({
       })}
     </div>
   );
-}
+});

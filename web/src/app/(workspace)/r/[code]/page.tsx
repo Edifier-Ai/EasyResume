@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
@@ -17,6 +18,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
+/** 同一次 SSR 请求中 generateMetadata 与页面正文共享一次 SQLite 查询 */
+const cachedLookupShare = cache((code: string) => lookupShare(code));
+
 const BASE_ROBOTS = {
   index: false,
   follow: true,
@@ -26,7 +30,7 @@ const BASE_ROBOTS = {
 function genericShareMetadata(): Metadata {
   const title = "简历 AI 模拟首筛报告";
   const description =
-    "Easy Resume 六秒首筛：5种招聘视角的 AI 模拟点评。你的简历能过几关？免费测，无需注册。";
+    "Easy Resume 六秒首筛：5 种招聘视角的 AI 模拟点评。你的简历能过几关？本地优先，无需注册。";
   return {
     title,
     description,
@@ -58,7 +62,7 @@ export async function generateMetadata({
   // SQLite, so the body render below is the request's only legacy read charge.
   if (!shouldLookupShareMetadata(code)) return genericShareMetadata();
 
-  const lookup = lookupShare(code);
+  const lookup = cachedLookupShare(code);
 
   // 不存在：noindex 兜底（页面本体 notFound）
   if (lookup.status === "missing") {
@@ -68,7 +72,7 @@ export async function generateMetadata({
   if (lookup.status === "expired") {
     const title = "这份简历首筛报告已过期";
     const description =
-      "该分享快照已按发布时的 30 天承诺自动删除。Easy Resume：5种招聘视角的 AI 模拟首筛，免费测你的简历能过几关。";
+      "该分享快照已按发布时的 30 天承诺自动删除。Easy Resume：5 种招聘视角的 AI 模拟首筛，欢迎免费体验。";
     return {
       title,
       description,
@@ -88,7 +92,7 @@ export async function generateMetadata({
   const snapshot = lookup.snapshot;
   const title = `一份简历的 AI 模拟首筛：${snapshot.passCount}/${snapshot.total} 个视角通过`;
   const description =
-    "Easy Resume 六秒首筛：5种招聘视角的 AI 模拟点评。你的简历能过几关？免费测，无需注册。";
+    "Easy Resume 六秒首筛：5 种招聘视角的 AI 模拟点评。你的简历能过几关？本地优先，无需注册。";
 
   return {
     title,
@@ -123,7 +127,7 @@ export default async function SharePage({
   }
 
   // F9-1：只有「不存在」才 404；过期态内联渲染承接回流流量
-  const lookup = lookupShare(code);
+  const lookup = cachedLookupShare(code);
   if (lookup.status === "missing") notFound();
   if (lookup.status === "expired") return <ExpiredShare />;
   return <ShareView snapshot={lookup.snapshot} />;
@@ -194,14 +198,14 @@ function ExpiredShare() {
           ))}
         </div>
         <p className="mt-4 text-sm text-slate-300">
-          5种招聘视角已就位，就等你的简历来试试。
+          5 种招聘视角已就位，就等你的简历来试试。
         </p>
 
         <Link
           href="/dashboard"
           className="mt-6 block rounded-xl bg-primary py-4 text-lg font-semibold text-white shadow-lg transition-transform hover:scale-[1.02]"
         >
-          现场做一个：免费测你的简历能过几关 →
+          现场做一个：免费体验简历体检与模拟首筛 →
         </Link>
 
         {/* 回流钩子：来历说明 + 首页入口（与正常分享页同款，不抢主 CTA） */}
@@ -212,7 +216,7 @@ function ExpiredShare() {
           <span className="text-slate-400">
             这份简历是用 <span className="font-medium text-slate-200">Easy Resume</span> 做的
             <span className="mx-1.5 text-slate-600">·</span>
-            免费在线简历制作 + AI 体检 + 5 位 HR 首筛
+            免费在线简历制作 + 本地七维体检 + 5 种招聘视角首筛
           </span>
           <span className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-300">
             我也要做一份
@@ -242,7 +246,7 @@ function ShareView({ snapshot }: { snapshot: ShareSnapshot }) {
             height={48}
             className="mx-auto mb-4 size-12 rounded-xl shadow-lg"
           />
-          <h1 className="text-2xl font-bold">这份简历，被 5种招聘视角犀利点评了</h1>
+          <h1 className="text-2xl font-bold">这份简历，被 5 种招聘视角犀利点评了</h1>
           <p className="mt-2 text-sm text-slate-400">Easy Resume · 六秒首筛</p>
           {/* S3-2：演示态角标——演示结果不能以「真实 HR 点评」面貌传播 */}
           {snapshot.isDemo && (

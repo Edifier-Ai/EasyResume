@@ -1,4 +1,5 @@
 import type { Provider } from "../settings";
+import { recordLastAiRequest } from "../privacy";
 
 export type ModelErrorKind =
   | "network"
@@ -50,60 +51,149 @@ export interface ModelConfig {
   model: string;
 }
 
-export const PROVIDER_PRESETS: Record<
-  Provider,
-  { label: string; baseUrl: string; model: string; keyPlaceholder: string }
-> = {
-  anthropic: {
-    label: "Anthropic（Claude）",
-    baseUrl: "https://api.anthropic.com/v1",
-    model: "claude-opus-5-5",
-    keyPlaceholder: "sk-ant-…",
-  },
+export interface ProviderPreset {
+  label: string;
+  baseUrl: string;
+  model: string;
+  models: readonly string[];
+  keyPlaceholder: string;
+  hint: string;
+  docsUrl?: string;
+}
+
+export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
   deepseek: {
     label: "DeepSeek",
     baseUrl: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
+    models: ["deepseek-chat", "deepseek-reasoner"],
     keyPlaceholder: "sk-…",
+    hint: "性价比高、中文理解稳定，单次 5 视角首筛约 ¥0.01–0.03",
+    docsUrl: "https://platform.deepseek.com/api_keys",
+  },
+  siliconflow: {
+    label: "硅基流动（SiliconFlow）",
+    baseUrl: "https://api.siliconflow.cn/v1",
+    model: "Qwen/Qwen2.5-72B-Instruct",
+    models: [
+      "Qwen/Qwen2.5-72B-Instruct",
+      "deepseek-ai/DeepSeek-V3",
+      "deepseek-ai/DeepSeek-R1",
+      "Qwen/Qwen2.5-7B-Instruct",
+    ],
+    keyPlaceholder: "sk-…",
+    hint: "国内直连速度快，新用户常有免费体验额度",
+    docsUrl: "https://cloud.siliconflow.cn/account/ak",
+  },
+  zhipu: {
+    label: "智谱清言（GLM）",
+    baseUrl: "https://open.bigmodel.cn/api/paas/v4",
+    model: "glm-4-flash",
+    models: ["glm-4-flash", "glm-4-air", "glm-4-plus"],
+    keyPlaceholder: "输入智谱 API Key",
+    hint: "glm-4-flash 提供免费/低价额度，适合先试用",
+    docsUrl: "https://open.bigmodel.cn/usercenter/apikeys",
+  },
+  dashscope: {
+    label: "阿里云百炼（通义千问）",
+    baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1",
+    model: "qwen-plus",
+    models: ["qwen-plus", "qwen-turbo", "qwen-max", "deepseek-v3"],
+    keyPlaceholder: "sk-…",
+    hint: "兼容 OpenAI 协议，中文表达自然",
+    docsUrl: "https://bailian.console.aliyun.com/",
+  },
+  moonshot: {
+    label: "Kimi（Moonshot）",
+    baseUrl: "https://api.moonshot.cn/v1",
+    model: "moonshot-v1-8k",
+    models: ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-k2-0711-preview"],
+    keyPlaceholder: "sk-…",
+    hint: "擅长长文本阅读与结构化总结",
+    docsUrl: "https://platform.moonshot.cn/console/api-keys",
+  },
+  openai: {
+    label: "OpenAI（GPT）",
+    baseUrl: "https://api.openai.com/v1",
+    model: "gpt-4.1-mini",
+    models: ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o"],
+    keyPlaceholder: "sk-…",
+    hint: "英文与双语简历表现优秀",
+    docsUrl: "https://platform.openai.com/api-keys",
+  },
+  gemini: {
+    label: "Google Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    model: "gemini-2.5-flash",
+    models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
+    keyPlaceholder: "AIza…",
+    hint: "Google AI Studio 提供免费试用额度，响应快",
+    docsUrl: "https://aistudio.google.com/apikey",
+  },
+  anthropic: {
+    label: "Anthropic（Claude）",
+    baseUrl: "https://api.anthropic.com/v1",
+    model: "claude-opus-5-5",
+    models: [
+      "claude-opus-5-5",
+      "claude-sonnet-5-5",
+      "claude-sonnet-4-5",
+      "claude-haiku-4-5",
+    ],
+    keyPlaceholder: "sk-ant-…",
+    hint: "细节推理与改写质量出色",
+    docsUrl: "https://console.anthropic.com/settings/keys",
   },
   "coding-plan": {
     label: "火山方舟 Coding Plan",
     baseUrl: "https://ark.cn-beijing.volces.com/api/coding/v3",
     model: "deepseek-v4-flash",
+    models: ["deepseek-v4-flash", "deepseek-v3", "doubao-1-5-pro-32k"],
     keyPlaceholder: "输入 Coding Plan API Key",
+    hint: "火山方舟包月/套餐用户可直接复用",
   },
   "openai-compatible": {
-    label: "自定义 OpenAI 兼容接口",
+    label: "自定义兼容接口（如本机 Ollama / 中转站）",
     baseUrl: "",
     model: "",
-    keyPlaceholder: "输入兼容接口的 API Key",
+    models: [],
+    keyPlaceholder: "输入兼容接口的 API Key（本地模型可填任意占位符）",
+    hint: "浏览器直接请求你填写的接口地址，支持本机 Ollama / LM Studio 或自建服务",
   },
 };
 
+export const PROVIDER_ORDER: readonly Provider[] = [
+  "deepseek",
+  "siliconflow",
+  "zhipu",
+  "dashscope",
+  "moonshot",
+  "openai",
+  "gemini",
+  "anthropic",
+  "coding-plan",
+  "openai-compatible",
+];
+
 /**
- * 接受两种用户输入：兼容接口的 Base URL，或完整 chat/completions 地址。
- * 例如 Coding Plan 的 /api/coding/v3 会正确拼到 /chat/completions。
+ * 接受两种用户输入：兼容接口的根地址，或完整 chat/completions 地址。
  */
 export function openAiChatEndpoint(baseUrl: string): string {
   const normalized = baseUrl.trim().replace(/\/+$/, "");
-  if (!normalized) throw new ModelError("config", "请填写 Base URL");
+  if (!normalized) throw new ModelError("config", "请填写接口地址");
   return normalized.endsWith("/chat/completions")
     ? normalized
     : `${normalized}/chat/completions`;
 }
 
-/**
- * Claude 新世代模型的请求面差异（按模型名判断，用户可在设置里填任意型号）：
- * - Opus 4.7+ / Sonnet 5+ / Haiku 5+ / Fable / Mythos 不再接受自定义 temperature，传了直接 400；
- * - Opus 5+ / Sonnet 5+ / Haiku 5+ / Fable / Mythos 默认开启思考，思考 token 计入 max_tokens，
- *   content 里 text 块前面会先出现 thinking 块。
- * 旧型号（如 claude-sonnet-4-5）保持原请求形态。
- */
 export function claudeModelTraits(model: string): {
   acceptsTemperature: boolean;
   thinksByDefault: boolean;
 } {
-  const match = model.trim().toLowerCase().match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:$|-)/);
+  const match = model
+    .trim()
+    .toLowerCase()
+    .match(/^claude-(opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?:$|-)/);
   if (!match) return { acceptsTemperature: true, thinksByDefault: false };
   const [, family, majorText, minorText] = match;
   const major = Number(majorText);
@@ -117,7 +207,6 @@ export function claudeModelTraits(model: string): {
   return { acceptsTemperature: true, thinksByDefault: false };
 }
 
-/** 思考常开的模型额外留给思考的输出额度（短任务用 low effort，通常远用不完） */
 const THINKING_HEADROOM_TOKENS = 4096;
 
 export function anthropicRequestBody(params: {
@@ -126,6 +215,7 @@ export function anthropicRequestBody(params: {
   system?: string;
   maxTokens?: number;
   temperature?: number;
+  stream?: boolean;
 }): Record<string, unknown> {
   const traits = claudeModelTraits(params.model);
   const maxTokens = params.maxTokens ?? 1200;
@@ -133,14 +223,13 @@ export function anthropicRequestBody(params: {
     model: params.model,
     max_tokens: traits.thinksByDefault ? maxTokens + THINKING_HEADROOM_TOKENS : maxTokens,
     ...(traits.acceptsTemperature ? { temperature: params.temperature ?? 0.3 } : {}),
-    // 简历体检/首筛都是短结构化任务，低思考强度即可，避免拖慢 5 路并发首筛。
     ...(traits.thinksByDefault ? { output_config: { effort: "low" } } : {}),
     ...(params.system ? { system: params.system } : {}),
+    ...(params.stream ? { stream: true } : {}),
     messages: [{ role: "user", content: params.prompt }],
   };
 }
 
-/** 从上游响应里取出全部可见文本，并把截断/拒答翻译成明确的错误。 */
 export function extractModelText(
   provider: Provider,
   data: unknown,
@@ -158,7 +247,9 @@ export function extractModelText(
       .map((block) => block.text)
       .join("");
     stop = body?.stop_reason ?? "";
-    if (stop === "refusal") throw new ModelError("refusal", "模型拒绝回答这次请求，可换个模型或调整内容后重试");
+    if (stop === "refusal") {
+      throw new ModelError("refusal", "模型拒绝回答这次请求，可换个模型或调整内容后重试");
+    }
     if (stop === "max_tokens") stop = "length";
   } else {
     const body = data as {
@@ -166,21 +257,97 @@ export function extractModelText(
     };
     const choice = body?.choices?.[0];
     const content = choice?.message?.content;
-    text = typeof content === "string"
-      ? content
-      : Array.isArray(content)
+    text =
+      typeof content === "string"
         ? content
-            .map((part) => (part && typeof part === "object" && typeof (part as { text?: unknown }).text === "string" ? (part as { text: string }).text : ""))
-            .join("")
-        : "";
+        : Array.isArray(content)
+          ? content
+              .map((part) =>
+                part &&
+                typeof part === "object" &&
+                typeof (part as { text?: unknown }).text === "string"
+                  ? (part as { text: string }).text
+                  : ""
+              )
+              .join("")
+          : "";
     stop = choice?.finish_reason ?? "";
-    if (stop === "content_filter") throw new ModelError("refusal", "模型服务的内容策略拦截了这次请求，可调整内容后重试");
+    if (stop === "content_filter") {
+      throw new ModelError("refusal", "模型服务的内容策略拦截了这次请求，可调整内容后重试");
+    }
   }
   if (stop === "length" && !options.allowTruncated) {
     throw new ModelError("truncated", "模型输出超出长度上限被截断，请重试");
   }
   if (!text.trim()) throw new ModelError("parse", "模型没有返回可用文本");
   return text;
+}
+
+/**
+ * 解析 SSE 流，把增量文本交给 onDelta，并在结束时返回完整拼接文本。
+ */
+async function consumeSseText(
+  response: Response,
+  onDelta?: (delta: string) => void
+): Promise<string> {
+  const reader = response.body?.getReader();
+  if (!reader) throw new ModelError("parse", "模型流式响应不可读");
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let full = "";
+  let stopReason = "";
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(payload) as Record<string, unknown>;
+      } catch {
+        continue;
+      }
+      if (typeof parsed.delta === "string") {
+        full += parsed.delta;
+        onDelta?.(parsed.delta);
+      } else if (parsed.type === "content_block_delta") {
+        const deltaObj = parsed.delta as { type?: string; text?: string } | undefined;
+        if (deltaObj?.type === "text_delta" && typeof deltaObj.text === "string") {
+          full += deltaObj.text;
+          onDelta?.(deltaObj.text);
+        }
+      } else if (Array.isArray(parsed.choices)) {
+        const choice = parsed.choices[0] as
+          | { delta?: { content?: string }; finish_reason?: string }
+          | undefined;
+        if (typeof choice?.delta?.content === "string") {
+          full += choice.delta.content;
+          onDelta?.(choice.delta.content);
+        }
+        if (choice?.finish_reason) stopReason = choice.finish_reason;
+      } else if (typeof parsed.error === "string") {
+        throw new ModelError(
+          isModelErrorKind(parsed.kind) ? parsed.kind : "http",
+          parsed.error
+        );
+      }
+      if (typeof parsed.stopReason === "string") stopReason = parsed.stopReason;
+    }
+  }
+  if (stopReason === "content_filter" || stopReason === "refusal") {
+    throw new ModelError("refusal", "模型服务拒绝回答这次请求");
+  }
+  if ((stopReason === "length" || stopReason === "max_tokens") && !full.trim()) {
+    throw new ModelError("truncated", "模型输出超出长度上限被截断，请重试");
+  }
+  if (!full.trim()) throw new ModelError("parse", "模型没有返回可用文本");
+  return full;
 }
 
 export async function callModelText(params: {
@@ -193,6 +360,12 @@ export async function callModelText(params: {
   timeoutMs?: number;
   /** 连接测试等只关心“能不能通”的调用，允许输出被截断 */
   allowTruncated?: boolean;
+  /** 审计标签：写入隐私检查器的调用用途 */
+  purpose?: string;
+  /** 审计计数：默认 1；传 true 跳过重复记录（如批量首筛由上层统一记 1 条或每路单独记） */
+  skipAudit?: boolean;
+  /** 可选流式增量回调（SSE 转发或直连流式输出） */
+  onDelta?: (delta: string) => void;
 }): Promise<string> {
   const { config, prompt, system, signal } = params;
   const apiKey = config.apiKey.trim();
@@ -200,15 +373,33 @@ export async function callModelText(params: {
   if (!apiKey) throw new ModelError("config", "请先配置 API Key");
   if (!model) throw new ModelError("config", "请填写模型名称");
 
-  // 模型服务偶发不结束连接时，不能让整块 AI UI 永久停在加载态。
-  // 高级分析默认给足两分钟；首筛等短任务可由调用方传更短时限。
+  const isBrowser = typeof window !== "undefined";
+  const wantsStream = Boolean(params.onDelta);
+
+  // 统一在 provider 层写入隐私请求检查器：覆盖全部 AI 功能（首筛、深度体检、JD 语义、陪练、追问、改写、导入增强、连接测试）
+  if (isBrowser && !params.skipAudit) {
+    const endpoint =
+      config.provider === "openai-compatible"
+        ? `${config.baseUrl.trim() || "自定义兼容接口"}（浏览器直连）`
+        : `/api/llm → ${PROVIDER_PRESETS[config.provider]?.label ?? config.provider}（仅中转不留存）`;
+    const auditPayload = system ? `[系统指令]\n${system}\n\n[请求内容]\n${prompt}` : prompt;
+    recordLastAiRequest({
+      at: new Date().toISOString(),
+      mode: "byok",
+      provider: config.provider,
+      model,
+      purpose: params.purpose ?? "AI 分析",
+      agentCount: 1,
+      endpoint,
+      sentContent: auditPayload.slice(0, 12_000),
+    });
+  }
+
   const timeoutSignal = AbortSignal.timeout(params.timeoutMs ?? 120_000);
   const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
 
-  // 国内常见模型接口通常不开放浏览器 CORS。预设模型通过 Easy Resume
-  // 无状态路由转发（Key 只存在单次请求内）；自定义兼容接口保留直连，
-  // 便于访问本机 Ollama / LM Studio 或自行开启 CORS 的服务。
-  if (typeof window !== "undefined" && config.provider !== "openai-compatible") {
+  // 预设模型经服务端无状态转发（避免浏览器跨域限制）；自定义兼容接口由浏览器直连
+  if (isBrowser && config.provider !== "openai-compatible") {
     let proxied: Response;
     try {
       proxied = await fetch("/api/llm", {
@@ -223,6 +414,7 @@ export async function callModelText(params: {
           maxTokens: params.maxTokens,
           temperature: params.temperature,
           allowTruncated: params.allowTruncated,
+          stream: wantsStream,
         }),
         signal: requestSignal,
       });
@@ -232,19 +424,25 @@ export async function callModelText(params: {
       }
       throw new ModelError("network", "网络请求未发出", { cause: error });
     }
+
+    const contentType = proxied.headers.get("content-type") ?? "";
+    if (proxied.ok && wantsStream && contentType.includes("text/event-stream")) {
+      return consumeSseText(proxied, params.onDelta);
+    }
+
     const data = (await proxied.json().catch(() => ({}))) as {
       text?: string;
       error?: string;
       kind?: unknown;
     };
     if (!proxied.ok) {
-      // 代理会回传上游错误的 kind，截断/拒答等需要区别处理的情况不被压扁成 http。
       const kind = isModelErrorKind(data.kind) && data.kind !== "config" ? data.kind : "http";
       throw new ModelError(kind, data.error || `模型服务返回 ${proxied.status}`, {
         status: proxied.status,
       });
     }
     if (!data.text?.trim()) throw new ModelError("parse", "模型没有返回可用文本");
+    params.onDelta?.(data.text);
     return data.text;
   }
 
@@ -252,14 +450,18 @@ export async function callModelText(params: {
   try {
     if (config.provider === "anthropic") {
       const endpoint = `${config.baseUrl.trim().replace(/\/+$/, "") || PROVIDER_PRESETS.anthropic.baseUrl}/messages`;
+      const headers: Record<string, string> = {
+        "content-type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      };
+      // 仅在浏览器直连时携带此 CORS 头，服务端 Node.js 转发绝不附带浏览器专用头
+      if (isBrowser) {
+        headers["anthropic-dangerous-direct-browser-access"] = "true";
+      }
       response = await fetch(endpoint, {
         method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "x-api-key": apiKey,
-          "anthropic-version": "2023-06-01",
-          "anthropic-dangerous-direct-browser-access": "true",
-        },
+        headers,
         body: JSON.stringify(
           anthropicRequestBody({
             model,
@@ -267,6 +469,7 @@ export async function callModelText(params: {
             system,
             maxTokens: params.maxTokens,
             temperature: params.temperature,
+            stream: wantsStream,
           })
         ),
         signal: requestSignal,
@@ -282,6 +485,7 @@ export async function callModelText(params: {
           model,
           max_tokens: params.maxTokens ?? 1200,
           temperature: params.temperature ?? 0.3,
+          ...(wantsStream ? { stream: true } : {}),
           messages: [
             ...(system ? [{ role: "system", content: system }] : []),
             { role: "user", content: prompt },
@@ -307,6 +511,11 @@ export async function callModelText(params: {
     );
   }
 
+  const ct = response.headers.get("content-type") ?? "";
+  if (wantsStream && ct.includes("text/event-stream")) {
+    return consumeSseText(response, params.onDelta);
+  }
+
   let data: unknown;
   try {
     data = await response.json();
@@ -314,5 +523,9 @@ export async function callModelText(params: {
     throw new ModelError("parse", "模型服务响应无法解析", { cause: error });
   }
 
-  return extractModelText(config.provider, data, { allowTruncated: params.allowTruncated });
+  const text = extractModelText(config.provider, data, {
+    allowTruncated: params.allowTruncated,
+  });
+  params.onDelta?.(text);
+  return text;
 }

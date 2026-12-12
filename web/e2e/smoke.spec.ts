@@ -27,7 +27,7 @@ test("public landing keeps the private app reachable under security headers", as
 
   await page.getByRole("link", { name: "免费制作简历" }).first().click();
   await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.getByRole("heading", { level: 1, name: "写简历，本该这么简单" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "我的简历工作台" })).toBeVisible();
   await expect(page.getByRole("button", { name: "新建简历" }).first()).toBeEnabled();
 });
 
@@ -72,7 +72,7 @@ test("a new local resume opens the editor", async ({ page }) => {
   await page.goto("/dashboard");
   const createButton = page.getByRole("button", { name: "新建简历" }).first();
   await createButton.click();
-  const dialog = page.getByRole("dialog", { name: "先挑个模板" });
+  const dialog = page.getByRole("dialog", { name: "新建简历" });
   await expect(dialog).toBeVisible();
 
   await page.keyboard.press("Escape");
@@ -90,10 +90,10 @@ test("settings controls have usable accessible names", async ({ page }) => {
   await page.goto("/settings");
   await expect(page.getByRole("heading", { level: 1, name: "设置" })).toBeVisible();
 
-  const byok = page.getByRole("switch", { name: "启用 BYOK" });
+  const byok = page.getByRole("switch", { name: "启用个人 AI 模型" });
   await expect(byok).toBeVisible();
   await byok.click();
-  await expect(page.getByRole("combobox", { name: "模型商" })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "模型服务商" })).toBeVisible();
   await expect(page.getByRole("combobox", { name: "点评犀利度" })).toBeVisible();
 });
 
@@ -155,7 +155,7 @@ test("dashboard fits a narrow mobile viewport without horizontal overflow", asyn
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/dashboard");
 
-  await expect(page.getByRole("heading", { level: 1, name: "写简历，本该这么简单" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "我的简历工作台" })).toBeVisible();
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
   ).toBe(true);

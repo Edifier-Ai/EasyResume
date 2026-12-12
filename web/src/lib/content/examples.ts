@@ -7,6 +7,19 @@
  * 重点演示「量化 + 动作 + 结果」的表达方式（与 /guides/quantify-achievements 呼应）。
  */
 
+import type { Resume, TemplateId } from "../types";
+import { createContentItem, createResume, createSection } from "../schema";
+import { extractDateRange } from "../llm/parseResume";
+
+export interface ExampleEducation {
+  school: string;
+  major: string;
+  degree: string;
+  period: string;
+  gpa?: string;
+  points?: string[];
+}
+
 export interface ExampleWork {
   company: string;
   role: string;
@@ -32,6 +45,8 @@ export interface ResumeExample {
   summary: string;
   /** 这份示例的写法要点（教学） */
   highlights: string[];
+  /** 教育经历（应届生置顶展示，其余角色也可作为完整范例参考） */
+  education?: ExampleEducation[];
   work: ExampleWork[];
   projects: ExampleProject[];
   /** 技能关键词 */
@@ -182,6 +197,19 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
       "实习和项目都量化，避免「学习了 XX」",
       "项目写清「你独立完成了什么」而非团队成果",
     ],
+    education: [
+      {
+        school: "某 211 高校",
+        major: "计算机科学与技术",
+        degree: "本科",
+        period: "2022.09 – 2026.06",
+        gpa: "3.7 / 4.0（专业前 10%）",
+        points: [
+          "主修课程：数据结构与算法（95）、操作系统（92）、计算机网络（91）、数据库原理",
+          "连续两年获校级一等奖学金，蓝桥杯全国软件设计大赛省一等奖",
+        ],
+      },
+    ],
     work: [
       {
         company: "某互联网公司（实习）",
@@ -246,4 +274,86 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
 
 export function getResumeExample(slug: string): ResumeExample | undefined {
   return RESUME_EXAMPLES.find((e) => e.slug === slug);
+}
+
+function pointsToHtml(points: string[] = []): string {
+  if (points.length === 0) return "";
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return `<ul>${points.map((p) => `<li><p>${esc(p)}</p></li>`).join("")}</ul>`;
+}
+
+/** 将公开范文页角色直接转换为可编辑的草稿简历（带 isSample 标记，一键可清空） */
+export function buildResumeFromExample(
+  example: ResumeExample,
+  templateId: TemplateId = "classic"
+): Resume {
+  const resume = createResume(templateId);
+  resume.meta.title = `${example.title}范文草稿`;
+  resume.meta.isSample = true;
+  resume.meta.tags = [example.title];
+  resume.basics = {
+    ...resume.basics,
+    name: "示例候选人",
+    label: example.title,
+    email: "candidate@example.com",
+    summary: example.summary,
+  };
+
+  const eduSection = createSection("education", {
+    items: (example.education ?? [
+      {
+        school: "某重点大学",
+        major: "相关专业",
+        degree: "本科",
+        period: "2018.09 – 2022.06",
+      },
+    ]).map((edu) =>
+      createContentItem({
+        heading: edu.school,
+        major: edu.major,
+        degree: edu.degree,
+        gpa: edu.gpa,
+        dates: extractDateRange(edu.period) ?? { start: "2018-09", end: "2022-06" },
+        text: pointsToHtml(edu.points),
+      })
+    ),
+  });
+
+  const workSection = createSection("work", {
+    title: example.slug === "fresh-graduate" ? "实习经历" : "工作经历",
+    items: example.work.map((w) =>
+      createContentItem({
+        heading: w.company,
+        subheading: w.role,
+        dates: extractDateRange(w.period) ?? { start: "2022-03", end: "" },
+        text: pointsToHtml(w.points),
+      })
+    ),
+  });
+
+  const projectSection = createSection("project", {
+    items: example.projects.map((p) =>
+      createContentItem({
+        heading: p.name,
+        subheading: p.role,
+        text: pointsToHtml(p.points),
+      })
+    ),
+  });
+
+  const skillSection = createSection("skill", {
+    items: [
+      createContentItem({
+        text: `<p>${example.skills.join(" · ")}</p>`,
+      }),
+    ],
+  });
+
+  resume.sections =
+    example.slug === "fresh-graduate"
+      ? [eduSection, workSection, projectSection, skillSection]
+      : [workSection, projectSection, eduSection, skillSection];
+
+  return resume;
 }

@@ -24,13 +24,13 @@ const GUIDES = [
 
 export default function GuidesPage() {
   return (
-    <div className="min-h-screen">
+    <div>
       <ContentHero
         badge="原创内容"
         title="简历写作指南"
         desc="按你的真实问题选择一篇：每个方法都强调事实边界、岗位相关性和可复核表达，不承诺所谓“包过 ATS”。"
       />
-      <main className="mx-auto max-w-5xl px-4 py-12">
+      <div className="mx-auto max-w-5xl px-4 py-12">
         <div className="grid gap-4 sm:grid-cols-2">
           {GUIDES.map(({ href, title, desc, icon: Icon, intent }) => (
             <Link key={href} href={href} className="group rounded-2xl border border-border bg-card p-6 transition-colors hover:border-primary/40 hover:bg-muted/30">
@@ -47,7 +47,7 @@ export default function GuidesPage() {
         <aside className="mt-10 rounded-xl border border-border bg-muted/40 p-5 text-sm leading-relaxed text-muted-foreground">
           <strong className="text-foreground">使用原则：</strong>先把目标岗位和真实事实写清，再调整关键词与版式。任何数字、职责或项目结果都应能由你本人解释；如果无法确认，就不要为了“优化”而补造。
         </aside>
-      </main>
+      </div>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import {
   assertPdfPageCount,
   bindAbortCleanup,
   onceAsyncCleanup,
+  PDF_OCR_PAGE_MIN_CHARS,
   throwIfAborted,
   waitForAbort,
 } from "./pdfPolicy";
@@ -233,7 +234,7 @@ export async function ocrPdf(
             throwIfAborted(signal);
             // Keep exact digital text in mixed PDFs; only recognise sparse/image pages.
             const existingText = pageTexts[pageNumber - 1] ?? "";
-            if (existingText.replace(/\s+/g, "").length >= 40) {
+            if (existingText.replace(/\s+/g, "").length >= PDF_OCR_PAGE_MIN_CHARS) {
               pages.push(existingText);
               continue;
             }

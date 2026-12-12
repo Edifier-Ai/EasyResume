@@ -3,6 +3,7 @@ import { htmlToText } from "../richtext";
 import { useSettings } from "../settings";
 import { callModelText, ModelError, type ModelConfig } from "./provider";
 import { resumeToPromptText } from "./client";
+import { redactPiiText, resumeToSafeJsonWithIds } from "./pii";
 
 export interface SuggestedEdit {
   sectionId: string;
@@ -144,59 +145,32 @@ function extractJson<T>(raw: string): T {
 }
 
 function resumeWithIds(resume: Resume): string {
-  return JSON.stringify(
-    {
-      basics: {
-        name: resume.basics.name,
-        label: resume.basics.label,
-        summary: resume.basics.summary,
-      },
-      sections: resume.sections
-        .filter((section) => section.visible ?? true)
-        .map((section) => ({
-          sectionId: section.id,
-          title: section.title,
-          type: section.type,
-          items: section.items
-            .filter((item) => item.visible ?? true)
-            .map((item) => ({
-              itemId: item.id,
-              heading: item.heading,
-              subheading: item.subheading,
-              dates: item.dates,
-              major: item.major,
-              degree: item.degree,
-              gpa: item.gpa,
-              link: item.link,
-              text: htmlToText(item.text),
-            })),
-        })),
-    },
-    null,
-    2
-  );
+  return resumeToSafeJsonWithIds(resume);
 }
 
 function resumeEvidenceCorpus(resume: Resume): string {
   return [
-    resume.basics.name,
     resume.basics.label,
     resume.basics.location,
     resume.basics.summary,
-    ...resume.sections.flatMap((section) => [
-      section.title,
-      ...section.items.flatMap((item) => [
-        item.heading,
-        item.subheading,
-        item.dates?.start,
-        item.dates?.end,
-        item.major,
-        item.degree,
-        item.gpa,
-        item.link,
-        htmlToText(item.text),
+    ...resume.sections
+      .filter((section) => section.visible ?? true)
+      .flatMap((section) => [
+        section.title,
+        ...section.items
+          .filter((item) => item.visible ?? true)
+          .flatMap((item) => [
+            item.heading,
+            item.subheading,
+            item.dates?.start,
+            item.dates?.end,
+            item.major,
+            item.degree,
+            item.gpa,
+            item.link,
+            htmlToText(item.text),
+          ]),
       ]),
-    ]),
   ]
     .filter(Boolean)
     .join("\n")
@@ -295,6 +269,7 @@ export async function runDeepCheckup(
       maxTokens: 3000,
       temperature: 0.2,
       signal,
+      purpose: "深度体检",
       system:
         "你是严谨的资深招聘顾问。你审计的是简历文本质量，不是给候选人的真实能力或人品下结论。只根据逐字证据判断，不编造经历；不确定时明确降低置信度。",
       prompt: `对这份简历做深度体检。下方本地规则报告是可解释基线，不要机械重复分数；重点补充岗位定位、经历叙事、成果证据、可信边界、信息层级和招聘决策风险。
@@ -361,12 +336,14 @@ export async function analyzeJdSemantic(
   signal?: AbortSignal
 ): Promise<JdSemanticResult> {
   const corpus = resumeEvidenceCorpus(resume);
+  const safeJd = redactPiiText(jd).redactedText;
   return callModelJson(
     {
       config: currentConfig(),
       maxTokens: 3000,
       temperature: 0.2,
       signal,
+      purpose: "JD 语义分析",
       system:
         "你是招聘需求分析师。区分必须项、加分项和表面关键词；没有证据的能力不能算匹配，也不能写进改写。",
       prompt: `分析简历与 JD 的语义差距，并给出可审阅的针对性改写。严禁为了命中 JD 编造经历、技能、数字或职责。
@@ -391,7 +368,7 @@ export async function analyzeJdSemantic(
 - 不得把个人简介中的宏观数字移植到某段经历，除非该经历原文自己也包含它。
 - 对缺失能力只放在 gaps.action 里让用户补证据，不要生成 rewrites。
 
-JD：${jd}
+JD：${safeJd}
 本地关键词基线：${JSON.stringify(localResult)}
 带定位 ID 的简历：${resumeWithIds(resume)}`,
     },
@@ -432,7 +409,10 @@ export async function chatResumeCoach(
 ): Promise<CoachResponse> {
   const history = messages
     .slice(-10)
-    .map((message) => `${message.role === "user" ? "用户" : "顾问"}：${message.content}`)
+    .map(
+      (message) =>
+        `${message.role === "user" ? "用户" : "顾问"}：${redactPiiText(message.content).redactedText}`
+    )
     .join("\n");
   return callModelJson(
     {
@@ -440,6 +420,7 @@ export async function chatResumeCoach(
       maxTokens: 2000,
       temperature: 0.35,
       signal,
+      purpose: "对话陪练",
       system:
         "你是循证的简历陪练。你的任务是帮助用户把已有事实表达清楚，而不是替用户虚构更漂亮的故事。先澄清目标和事实，再提出修改；所有改动必须让用户确认后才能应用。",
       prompt: `根据多轮对话回答用户，并保持上下文目标一致。
@@ -477,11 +458,22 @@ export async function runHrFollowup(params: {
   signal?: AbortSignal;
 }): Promise<HrFollowup[]> {
   const { resume, report, round, answers, signal } = params;
-  const allowed = new Set(report.results.map((result) => result.agentId));
+  const nonEmptyAnswers: Record<string, string> = {};
+  for (const [agentId, text] of Object.entries(answers ?? {})) {
+    const trimmed = text.trim();
+    if (trimmed) nonEmptyAnswers[agentId] = redactPiiText(trimmed).redactedText;
+  }
+  const answeredIds = Object.keys(nonEmptyAnswers);
+  const targetResults =
+    round === 3 && answeredIds.length > 0
+      ? report.results.filter((r) => answeredIds.includes(r.agentId))
+      : report.results;
+  const allowed = new Set(targetResults.map((result) => result.agentId));
+  const safeResumeText = resumeToPromptText(resume);
   const followupCorpus = [
-    resumeToPromptText(resume),
-    JSON.stringify(report.results),
-    ...Object.values(answers ?? {}),
+    safeResumeText,
+    JSON.stringify(targetResults),
+    ...Object.values(nonEmptyAnswers),
   ].join("\n");
   return callModelJson(
     {
@@ -489,22 +481,23 @@ export async function runHrFollowup(params: {
       maxTokens: 1800,
       temperature: 0.3,
       signal,
+      purpose: round === 2 ? "HR 二轮追问" : "HR 三轮追问",
       system:
-        "你模拟五位不同招聘偏好的面试官。追问必须紧扣简历、首筛意见和用户上一轮回答；只验证证据，不做人身攻击、不臆测、不诱导用户编造。",
-      prompt: `生成 HR 第 ${round} 轮追问，每位首筛 HR 恰好一题且关注点不得重复。
+        "你模拟不同招聘视角的筛选官。追问必须紧扣简历、首筛意见和用户上一轮回答；只验证证据，不做人身攻击、不臆测、不诱导用户编造。",
+      prompt: `生成第 ${round} 轮追问，为下方列表中的每位招聘视角各出恰好一题且关注点不得重复。
 
 追问协议：
-- 第二轮：从该 HR 的首筛 roast/suggestion 中选择一个最影响判断的证据缺口。优先追问角色边界、决策、方法、范围、产出、协作或权衡；只有原文声称了数字结果时才追问数字口径，不能把“没有数字”当成唯一问题。
-- 第三轮：先判断回答是否覆盖“情境/目标、本人动作、证据或产出、边界”四项，在 feedback 中明确写“已回答什么、仍缺什么”；用户诚实回答“不知道/未覆盖”时认可边界，不得逼迫编造。
+- 第二轮：从该招聘视角的首筛 roast/suggestion 中选择一个最影响判断的证据缺口。优先追问角色边界、决策、方法、范围、产出、协作或权衡；只有原文声称了数字结果时才追问数字口径，不能把“没有数字”当成唯一问题。
+- 第三轮：仅针对用户已作答的招聘视角给出评估；先判断回答是否覆盖“情境/目标、本人动作、证据或产出、边界”四项，在 feedback 中明确写“已回答什么、仍缺什么”；用户诚实回答“不知道/未覆盖”时认可边界，不得逼迫编造。
 - 第三轮问题必须承接该用户的实际回答，不能换题或重复第二轮；若回答已充分，则追问迁移能力、复盘或取舍。
 - question 必须包含一段来自简历、首筛意见或用户回答的短证据，用「」标出；intent 写本题用于验证哪项招聘判断。
 
 严格输出 JSON 数组：
-[{"agentId":"必须来自首筛结果","question":"具体追问","intent":"考察意图"${round === 3 ? ',"feedback":"对上一轮回答的简短反馈"' : ""}}]
+[{"agentId":"必须来自下方首筛结果","question":"具体追问","intent":"考察意图"${round === 3 ? ',"feedback":"对上一轮回答的简短反馈"' : ""}}]
 
-首筛报告：${JSON.stringify(report.results)}
-${round === 3 ? `第二轮回答：${JSON.stringify(answers ?? {})}` : ""}
-简历：${resumeToPromptText(resume)}`,
+首筛报告：${JSON.stringify(targetResults)}
+${round === 3 ? `第二轮回答：${JSON.stringify(nonEmptyAnswers)}` : ""}
+简历：${safeResumeText}`,
     },
     (raw) => {
       const seenAgents = new Set<string>();
@@ -527,7 +520,6 @@ ${round === 3 ? `第二轮回答：${JSON.stringify(answers ?? {})}` : ""}
           feedback: item.feedback ? String(item.feedback) : undefined,
         }));
       if (followups.length === 0) {
-        // 全部被证据校验过滤掉时重试一次，而不是给用户一个空白面板。
         throw new ModelError("parse", "模型生成的追问都无法在简历或首筛意见中找到依据");
       }
       return followups;

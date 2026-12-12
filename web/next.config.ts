@@ -51,26 +51,56 @@ const releaseBuiltAt = (() => {
     : new Date().toISOString();
 })();
 
-// Static CSP keeps public pages cacheable. Next/Tailwind and the print-accurate
-// preview currently require inline style support; script attributes remain
-// blocked, while Next's inline bootstrap and OCR WebAssembly stay compatible.
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://hm.baidu.com${isDevelopment ? " 'unsafe-eval'" : ""}`,
-  "script-src-attr 'none'",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https:",
-  "font-src 'self' data:",
-  `connect-src 'self' https:${isDevelopment ? " http: ws: wss:" : " http://localhost:* http://127.0.0.1:*"}`,
-  "worker-src 'self' blob: https:",
-  "child-src 'self' blob:",
-  "media-src 'self' data: blob:",
-  "manifest-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
+// Static CSP keeps public pages cacheable.
+// 公开页允许加载百度统计脚本且采用 strict-origin-when-cross-origin；
+// 工作台/隐私/分享等私密路由彻底禁止加载 hm.baidu.com 且强制 no-referrer。
+function buildCsp(allowBaidu: boolean): string {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${allowBaidu ? " https://hm.baidu.com" : ""}${isDevelopment ? " 'unsafe-eval'" : ""}`,
+    "script-src-attr 'none'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob: https:",
+    "font-src 'self' data:",
+    `connect-src 'self' https:${isDevelopment ? " http: ws: wss:" : " http://localhost:* http://127.0.0.1:*"}`,
+    "worker-src 'self' blob:",
+    "child-src 'self' blob:",
+    "media-src 'self' data: blob:",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+}
+
+const publicCsp = buildCsp(true);
+const workspaceCsp = buildCsp(false);
+
+const commonSecurityHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "X-Frame-Options", value: "DENY" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+  },
+  {
+    key: "Strict-Transport-Security",
+    value: "max-age=31536000; includeSubDomains",
+  },
+];
+
+const workspaceSources = [
+  "/dashboard",
+  "/dashboard/:path*",
+  "/editor",
+  "/editor/:path*",
+  "/settings",
+  "/settings/:path*",
+  "/privacy",
+  "/privacy/:path*",
+  "/r/:path*",
+];
 
 const nextConfig: NextConfig = {
   output: "standalone",
@@ -88,18 +118,45 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: [
-          { key: "Content-Security-Policy", value: contentSecurityPolicy },
+          { key: "Content-Security-Policy", value: publicCsp },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          ...commonSecurityHeaders,
+        ],
+      },
+      ...workspaceSources.map((source) => ({
+        source,
+        headers: [
+          { key: "Content-Security-Policy", value: workspaceCsp },
           { key: "Referrer-Policy", value: "no-referrer" },
-          { key: "X-Content-Type-Options", value: "nosniff" },
-          { key: "X-Frame-Options", value: "DENY" },
+          ...commonSecurityHeaders,
+        ],
+      })),
+      {
+        source: "/fonts/:path*",
+        headers: [
           {
-            key: "Permissions-Policy",
-            value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
           },
+        ],
+      },
+      {
+        source: "/ocr/:path*",
+        headers: [
           {
-            key: "Strict-Transport-Security",
-            value: "max-age=31536000; includeSubDomains",
+            key: "Cache-Control",
+            value: "public, max-age=31536000, immutable",
           },
+        ],
+      },
+      {
+        source: "/sw.js",
+        headers: [
+          {
+            key: "Cache-Control",
+            value: "no-cache, no-store, must-revalidate",
+          },
+          { key: "Service-Worker-Allowed", value: "/" },
         ],
       },
     ];

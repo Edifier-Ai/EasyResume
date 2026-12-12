@@ -1,13 +1,12 @@
 /**
  * JD 关键词匹配分析（纯本地、确定性，零 LLM 成本）。
  *
- * 思路与体检引擎一致：词表驱动 + 简单规则，不引入重型分词库。
+ * 思路与体检引擎一致：词表驱动 + 同义词归一化 + 词边界匹配。
  * 关键词来源三路并集：
- *   1. 技能词表最长匹配（技术栈 + 通用岗位技能，见 SKILL_LEXICON）
- *   2. 英文/数字技术 token（正则提取，含 React、C++、K8s 这类形态）
- *   3. 中文 2-4 gram 滑窗：对 JD 去停用词后的高频片段做候选，
- *      过滤孤立单字与纯虚词组合，只保留在 JD 中出现 ≥2 次的实义片段
- * 匹配度 = 简历全文命中的关键词数 / JD 提取的关键词总数。
+ *   1. 技能词表最长匹配（研发 + 产品/运营/设计/市场/销售/财务/人力/法务/供应链等岗位）
+ *   2. 英文/数字技术 token（正则提取，带完整英文停用词表）
+ *   3. 中文 2-4 gram 滑窗：对 JD 去停用词后的高频片段做候选
+ * 匹配时对英文/短缩写强制词边界校验，并对常见同义词组（如 K8s/Kubernetes、TS/TypeScript）双向归一化。
  */
 
 import type { Resume } from "../types";
@@ -38,13 +37,9 @@ export interface JdRequirementMatch {
 }
 
 // ---------------------------------------------------------------------------
-// 技能词表（技术 + 通用岗位技能；最长匹配优先）
+// 技能词表（研发 + 非研发通用岗位技能；最长匹配优先）
 // ---------------------------------------------------------------------------
 
-/**
- * 常见技术词。长短混排，匹配时按长度降序做最长匹配，
- * 避免 "Java" 抢在 "JavaScript" 前面命中。
- */
 const TECH_TERMS = [
   // 前端
   "JavaScript", "TypeScript", "React", "Vue", "Vue3", "Angular", "Next.js",
@@ -72,7 +67,7 @@ const TECH_TERMS = [
   "大模型", "LLM", "AIGC", "Prompt", "提示词", "RAG", "Agent", "微调", "SFT",
   "PyTorch", "TensorFlow", "Keras", "PaddlePaddle", "scikit-learn", "XGBoost",
   "Transformer", "BERT", "GPT", "推荐算法", "推荐系统", "搜索算法", "风控模型",
-  "数据分析", "数据挖掘", "统计分析", "AB测试", "A/B测试", "特征工程",
+  "数据分析", "数据挖掘", "统计分析", "AB测试", "A/B测试", "特征工程", "人工智能",
   // 运维 / 云 / 工程效能
   "Linux", "Docker", "Kubernetes", "K8s", "Jenkins", "GitLab CI", "CI/CD",
   "GitHub Actions", "DevOps", "AWS", "阿里云", "腾讯云", "华为云", "Azure", "GCP",
@@ -80,18 +75,80 @@ const TECH_TERMS = [
   "Prometheus", "Grafana", "ELK", "日志采集", "监控告警", "性能优化", "性能调优",
   "单元测试", "集成测试", "自动化测试", "测试用例", "压测", "JMeter", "Selenium",
   "pytest", "Jest", "Vitest", "Playwright", "Cypress", "代码评审", "Code Review",
-  // 设计 / 产品 / 运营通用技能
-  "Photoshop", "PS", "Illustrator", "AI软件", "Figma", "Sketch", "XD",
-  "Axure", "墨刀", "即时设计", "PRD", "MRD", "BRD", "原型设计", "交互设计",
-  "用户研究", "用研", "竞品分析", "需求分析", "数据分析能力", "增长黑客",
-  "SQL查询", "Excel", "VBA", "PPT", "Word", "Xmind", "思维导图",
+  // 设计 / 产品 / 运营
+  "Photoshop", "PS", "Illustrator", "Figma", "Sketch", "XD", "After Effects", "AE",
+  "Premiere", "C4D", "Blender", "Axure", "墨刀", "即时设计", "PRD", "MRD", "BRD",
+  "原型设计", "交互设计", "视觉设计", "用户体验", "UI设计", "UX设计",
+  "用户研究", "用研", "竞品分析", "需求分析", "用户增长", "留存转化", "漏斗分析",
+  "内容运营", "社群运营", "活动运营", "新媒体运营", "私域运营", "电商运营",
+  "直播运营", "达人投放", "信息流投放", "SEO", "SEM", "ASO", "转化率优化", "ROI",
+  "GMV", "DAU", "MAU", "LTV", "CAC", "复购率", "拉新促活", "裂变增长",
+  // 市场 / 品牌 / 销售 / 客户成功
+  "品牌营销", "整合营销", "公关传播", "媒介投放", "市场调研", "活动策划",
+  "大客户销售", "渠道拓展", "商务拓展", "BD", "招投标", "CRM", "Salesforce",
+  "客户成功", "续费率", "SaaS", "B2B", "B2C", "ToB", "ToC", "解决方案",
+  // 财务 / 人力 / 法务 / 供应链 / 职能
+  "财务分析", "预算管理", "成本核算", "合并报表", "税务筹划", "审计", "内控",
+  "SAP", "ERP", "用友", "金蝶", "财务建模", "投融资", "尽职调查",
+  "招聘管理", "薪酬绩效", "员工关系", "组织发展", "OD", "HRBP", "培训体系", "人才盘点",
+  "合同审核", "合规风控", "知识产权", "劳动法", "公司法",
+  "供应链管理", "采购管理", "库存管理", "WMS", "物流调度", "供应商管理", "精益生产",
+  // 办公 / 项目 / 语言 / 资质
+  "SQL查询", "Excel", "VBA", "PPT", "Word", "Xmind", "思维导图", "Notion", "飞书",
   "项目管理", "PMP", "敏捷", "Agile", "Scrum", "看板", "OKR", "KPI",
   "跨部门协作", "沟通协调", "团队协作", "owner意识", "自驱", "抗压",
-  "英语", "英语口语", "英语读写", "CET-4", "CET-6", "雅思", "托福",
-  // 学历 / 资质硬词
+  "英语", "英语口语", "英语读写", "CET-4", "CET-6", "雅思", "托福", "日语",
   "本科", "硕士", "博士", "研究生", "统招", "全日制", "985", "211", "双一流",
-  "软考", "PMP证书", "CPA", "CFA", "教师资格证",
+  "软考", "PMP证书", "CPA", "CFA", "ACCA", "法律职业资格", "教师资格证",
 ] as const;
+
+/** 双向同义词表：JD 写任一别名、简历写另一别名均视为命中 */
+const SYNONYM_GROUPS: readonly (readonly string[])[] = [
+  ["TypeScript", "TS"],
+  ["JavaScript", "JS"],
+  ["Kubernetes", "K8s"],
+  ["Elasticsearch", "ES"],
+  ["PostgreSQL", "PG", "Postgres"],
+  ["React Native", "RN"],
+  ["Node.js", "Node", "NodeJS"],
+  ["Vue", "Vue3", "Vue.js"],
+  ["TailwindCSS", "Tailwind"],
+  ["UniApp", "uni-app"],
+  ["Go", "Golang"],
+  ["Spring Boot", "SpringBoot"],
+  ["AI", "人工智能"],
+  ["大模型", "LLM"],
+  ["自然语言处理", "NLP"],
+  ["计算机视觉", "CV"],
+  ["数据仓库", "数仓"],
+  ["用户研究", "用研"],
+  ["AB测试", "A/B测试", "A/B Test"],
+  ["Photoshop", "PS"],
+  ["After Effects", "AE"],
+  ["HTML5", "HTML"],
+  ["CSS3", "CSS"],
+  ["RESTful", "REST"],
+  ["CI/CD", "持续集成"],
+  ["商务拓展", "BD"],
+  ["组织发展", "OD"],
+  ["B2B", "ToB"],
+  ["B2C", "ToC"],
+  ["提示词", "Prompt"],
+  ["性能调优", "性能优化"],
+];
+
+const SYNONYM_MAP = new Map<string, string[]>();
+for (const group of SYNONYM_GROUPS) {
+  const unique = [...new Set(group)];
+  for (const term of unique) {
+    SYNONYM_MAP.set(term.toLowerCase(), unique);
+  }
+}
+
+/** 获取某个关键词的全部等价写法（含自身） */
+function keywordAliases(keyword: string): string[] {
+  return SYNONYM_MAP.get(keyword.toLowerCase()) ?? [keyword];
+}
 
 /** 在招聘 JD 语境下无鉴别力的泛词（单字/双字高频噪声），命中也剔除。 */
 const LOW_SIGNAL_TERMS = new Set([
@@ -100,16 +157,12 @@ const LOW_SIGNAL_TERMS = new Set([
   "系统", "平台", "服务", "应用", "工具", "框架", "语言", "本科", "硕士",
 ]);
 
-/**
- * 词表按长度降序（最长匹配优先）。模块加载时排序一次即可。
- * 先剔除低鉴别力词，避免 "ES"（ElasticSearch 缩写）、"Java"（JavaScript 子串）这类误伤。
- */
 const SORTED_TERMS = [...TECH_TERMS]
   .filter((t) => !LOW_SIGNAL_TERMS.has(t))
   .sort((a, b) => b.length - a.length);
 
 // ---------------------------------------------------------------------------
-// 停用词（中文虚词 + JD 模板话术高频字）
+// 停用词（中文虚词 + 英文常见 JD 模板停用词）
 // ---------------------------------------------------------------------------
 
 const STOPWORDS = new Set([
@@ -121,30 +174,88 @@ const STOPWORDS = new Set([
   "完成", "具备", "熟悉", "了解", "掌握", "精通", "任职", "要求", "职责",
   "岗位", "职位", "工作", "能力", "经验", "学历", "公司", "团队", "我们",
   "以及", "良好", "较强", "优秀", "一定", "及以上", "以上者", "者优",
-  "使用", "利用", "基于", "针对", "通过", "包括", "含", "等", "各大",
+  "使用", "利用", "基于", "针对", "通过", "包括", "含", "各大",
 ]);
 
-/** 这些短词单独出现时噪声大（"等优先""及以上"），不进入 n-gram 候选。 */
+const ENGLISH_STOPWORDS = new Set([
+  "and", "or", "the", "with", "for", "etc", "vs", "to", "of", "in", "on", "at",
+  "by", "as", "an", "be", "is", "are", "was", "were", "will", "can", "may",
+  "must", "should", "have", "has", "had", "our", "your", "you", "we", "they",
+  "their", "this", "that", "these", "those", "from", "into", "over", "under",
+  "about", "more", "than", "such", "also", "well", "good", "strong", "great",
+  "experience", "experiences", "skills", "skill", "ability", "abilities",
+  "team", "teams", "work", "working", "role", "job", "position", "company",
+  "years", "year", "plus", "preferred", "required", "requirements", "requirement",
+  "qualifications", "qualification", "responsibilities", "responsibility",
+  "knowledge", "understanding", "familiarity", "proficiency", "proficient",
+  "excellent", "communication", "collaborate", "collaboration", "build",
+  "building", "develop", "developing", "development", "design", "designing",
+  "support", "supporting", "using", "use", "used", "manage", "managing",
+  "bachelor", "master", "degree", "computer", "science", "related", "field",
+  "nice", "bonus", "looking", "candidate", "ideal", "join", "across", "within",
+  "high", "quality", "fast", "paced", "environment", "environments", "problem", "solving",
+  "including", "various", "multiple", "new", "existing", "based", "level",
+  "senior", "junior", "staff", "lead", "engineer", "engineering", "developer",
+  "production", "solid", "capabilities", "capability",
+]);
+
 function isMeaningfulGram(gram: string): boolean {
   if (gram.length < 2) return false;
-  // 纯停用词组合
   if ([...gram].every((ch) => STOPWORDS.has(ch))) return false;
-  // 含数字/标点的不收（n-gram 段已在分句时切开，这里兜底）
   if (/[\d\s，。；：、（）()【】\[\]！!？?]/.test(gram)) return false;
   return true;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 英文/ASCII 词边界匹配，避免 Go→Google、Java→JavaScript、ES→REST、AI→email 误命中 */
+function isAsciiKeyword(term: string): boolean {
+  return /^[\x20-\x7e]+$/.test(term);
+}
+
+function countTermInText(textLower: string, term: string): number {
+  const needle = term.toLowerCase();
+  if (isAsciiKeyword(term)) {
+    const escaped = escapeRegExp(needle);
+    const re = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "gi");
+    return (textLower.match(re) ?? []).length;
+  }
+  let count = 0;
+  let idx = textLower.indexOf(needle);
+  while (idx !== -1) {
+    count += 1;
+    idx = textLower.indexOf(needle, idx + needle.length);
+  }
+  return count;
+}
+
+function textHasSingleTerm(textLower: string, term: string): boolean {
+  const needle = term.toLowerCase();
+  if (isAsciiKeyword(term)) {
+    const escaped = escapeRegExp(needle);
+    return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "i").test(textLower);
+  }
+  return textLower.includes(needle);
 }
 
 // ---------------------------------------------------------------------------
 // 关键词提取
 // ---------------------------------------------------------------------------
 
-/** 英文/混合技术 token：字母开头，可含 .+# 与数字（React、C++、K8s、Vue3）。
- *  故意不含 "/"：JD 里 "JavaScript/TypeScript" 是分隔符而非词的一部分。 */
 const EN_TOKEN = /[A-Za-z][A-Za-z0-9]*(?:[.+#-][A-Za-z0-9]+)*#?\+{0,2}/g;
 
-/** 英文 token 至少 2 字符才收（滤掉孤立单字母），C++/C# 这类由词表覆盖。 */
+function hasSynonymInMap(out: Map<string, number>, term: string): string | undefined {
+  for (const alias of keywordAliases(term)) {
+    for (const existing of out.keys()) {
+      if (existing.toLowerCase() === alias.toLowerCase()) return existing;
+    }
+  }
+  return undefined;
+}
+
 function extractEnglishTokens(text: string, out: Map<string, number>) {
-  // 命中的复合斜杠词（CI/CD、A/B测试）的 "/" 碎片，避免 "CI"/"CD" 各自成词
   const slashPieces = new Set<string>();
   for (const term of TECH_TERMS) {
     if (!term.includes("/")) continue;
@@ -154,21 +265,18 @@ function extractEnglishTokens(text: string, out: Map<string, number>) {
   for (const m of text.matchAll(EN_TOKEN)) {
     let tok = m[0];
     if (tok.length < 2) continue;
-    // 常见非技术词过滤（JD 模板里的 "and/or/the" 等）
     const lower = tok.toLowerCase();
-    if (["and", "or", "the", "with", "for", "etc", "vs", "to", "of", "in", "on"].includes(lower)) continue;
-    // 复合斜杠词的碎片（CI、CD）不单独成词
+    if (ENGLISH_STOPWORDS.has(lower)) continue;
     if (slashPieces.has(lower)) continue;
-    // 词表命中时归一到词表写法（大小写统一）
     const canonical = TECH_TERMS.find((t) => t.toLowerCase() === lower);
     if (canonical) tok = canonical;
-    // 已被词表收录的 token 跳过（避免与词表路重复计数）
-    if (out.has(tok)) continue;
-    // 若该 token 是某个已命中更长关键词的一部分（Cloud ⊂ Spring Cloud、
-    // Boot ⊂ Spring Boot、Spring ⊂ Spring Boot），视为碎片丢弃
+    if (out.has(tok) || hasSynonymInMap(out, tok)) continue;
     let isFragment = false;
     for (const key of out.keys()) {
-      if (key.length > tok.length && key.toLowerCase().includes(lower)) {
+      if (
+        key.length > tok.length &&
+        textHasSingleTerm(key.toLowerCase(), tok)
+      ) {
         isFragment = true;
         break;
       }
@@ -178,47 +286,34 @@ function extractEnglishTokens(text: string, out: Map<string, number>) {
   }
 }
 
-/**
- * 词表最长匹配：扫描 JD 文本，命中即记频。
- * 两条防误伤规则：
- *  - 短缩写（≤2 字符，如 ES、PS、Go、R）按「词边界」匹配，前后不得是字母/数字，
- *    避免 "ES" 命中 "RES"、"Go" 命中 "Google"；
- *  - 子串归并：若 A 是 B 的子串（Java ⊂ JavaScript、Node ⊂ Node.js），
- *    两者同现说明 JD 写的是长词，丢弃短词。
- */
 function extractLexiconHits(text: string, out: Map<string, number>) {
   const lower = text.toLowerCase();
   const raw = new Map<string, number>();
   for (const term of SORTED_TERMS) {
-    const needle = term.toLowerCase();
-    const needBoundary = /^[a-z]/i.test(term) && term.length <= 2;
-    let count = 0;
-    if (needBoundary) {
-      const re = new RegExp(`(?<![a-z0-9])${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9])`, "gi");
-      count = (lower.match(re) ?? []).length;
-    } else {
-      let idx = lower.indexOf(needle);
-      while (idx !== -1) {
-        count += 1;
-        idx = lower.indexOf(needle, idx + needle.length);
-      }
-    }
+    const count = countTermInText(lower, term);
     if (count > 0) raw.set(term, count);
   }
-  // 子串归并：长词已命中则短词不重复计。
-  // 含 "/" 的复合词（CI/CD、A/B测试）：若整串在原文出现，丢弃两侧的 "/" 碎片（CI、CD）。
+
+  // 子串归并（仅当长词本身完整包含了短词，如 Spring Boot 包含 Spring、A/B测试 含测试）
   const terms = [...raw.keys()].sort((a, b) => b.length - a.length);
   const dropped = new Set<string>();
   for (const long of terms) {
     if (dropped.has(long)) continue;
     for (const short of terms) {
       if (short === long || dropped.has(short)) continue;
-      if (long.toLowerCase().includes(short.toLowerCase())) dropped.add(short);
+      if (
+        isAsciiKeyword(short)
+          ? textHasSingleTerm(long.toLowerCase(), short)
+          : long.toLowerCase().includes(short.toLowerCase())
+      ) {
+        // 仅当短词所有出现都落在长词内部时才丢弃；若独立出现则保留
+        const longCount = raw.get(long) ?? 0;
+        const shortCount = raw.get(short) ?? 0;
+        if (shortCount <= longCount) dropped.add(short);
+      }
     }
   }
-  // 整串斜杠词命中校验：仅当复合词（如 "CI/CD"、"A/B测试"）本身在词表中，
-  // 才把 "/" 两侧的短碎片（CI、CD）视为切分残留丢弃；
-  // "JavaScript/TypeScript" 这类复合词不在词表，两侧都是完整技能词，保留。
+
   const slashCombos = lower.match(/[a-z0-9.+#-]+\/[a-z0-9.+#/一-龥-]+/gi) ?? [];
   for (const combo of slashCombos) {
     const comboInLexicon = SORTED_TERMS.some(
@@ -232,14 +327,19 @@ function extractLexiconHits(text: string, out: Map<string, number>) {
       if (hit) dropped.add(hit);
     }
   }
+
   for (const [term, count] of raw) {
-    if (!dropped.has(term)) out.set(term, Math.max(out.get(term) ?? 0, count));
+    if (dropped.has(term)) continue;
+    const existingSyn = hasSynonymInMap(out, term);
+    if (existingSyn) {
+      out.set(existingSyn, Math.max(out.get(existingSyn) ?? 0, count));
+      continue;
+    }
+    out.set(term, Math.max(out.get(term) ?? 0, count));
   }
 }
 
-/** 中文 n-gram（2-4）高频片段：仅保留在 JD 中出现 ≥2 次的实义组合。 */
 function extractChineseNgrams(text: string, out: Map<string, number>) {
-  // 只取中文字符段，按非中文切句
   const segments = text.match(/[一-龥]+/g) ?? [];
   const gramCount = new Map<string, number>();
   for (const seg of segments) {
@@ -252,10 +352,8 @@ function extractChineseNgrams(text: string, out: Map<string, number>) {
       }
     }
   }
-  // 频次阈值 ≥2；随后做子串归并：若长 gram 频次 ≥ 其任一子 gram，则保留长的、丢弃子的
   const candidates = [...gramCount.entries()].filter(([, c]) => c >= 2);
   const keep = new Map<string, number>();
-  // 长 gram 优先登记
   candidates.sort((a, b) => b[0].length - a[0].length || b[1] - a[1]);
   for (const [gram, count] of candidates) {
     let subsumed = false;
@@ -266,24 +364,22 @@ function extractChineseNgrams(text: string, out: Map<string, number>) {
       }
     }
     if (!subsumed) keep.set(gram, count);
-    if (keep.size >= 20) break; // n-gram 路只作补充，设上限防爆
+    if (keep.size >= 20) break;
   }
   for (const [gram, count] of keep) {
-    // 整词停用（"使用""基于"等逐字不在停用表但整词无意义）+ 低鉴别力泛词
-    // + 已被词表/英文路覆盖的跳过（避免重复）
     if (STOPWORDS.has(gram) || LOW_SIGNAL_TERMS.has(gram)) continue;
+    if (hasSynonymInMap(out, gram)) continue;
     let dup = false;
     for (const key of out.keys()) {
-      if (key.includes(gram) || gram.includes(key)) { dup = true; break; }
+      if (key.includes(gram) || gram.includes(key)) {
+        dup = true;
+        break;
+      }
     }
     if (!dup) out.set(gram, (out.get(gram) ?? 0) + count);
   }
 }
 
-/**
- * 从 JD 文本提取关键词（有序：词表命中 → 英文 token → 中文高频片段，
- * 各路内部按频次降序，整体截断到 maxKeywords）。
- */
 export function extractJdKeywords(jdText: string, maxKeywords = 30): string[] {
   const freq = new Map<string, number>();
   extractLexiconHits(jdText, freq);
@@ -300,7 +396,6 @@ export function extractJdKeywords(jdText: string, maxKeywords = 30): string[] {
 // 简历全文拼接
 // ---------------------------------------------------------------------------
 
-/** 把简历所有可检索文本拼成一段小写语料（含 heading/subheading/专业/学位等）。 */
 export function buildResumeCorpus(resume: Resume): string {
   const parts: string[] = [];
   const b = resume.basics;
@@ -328,16 +423,36 @@ export function buildResumeCorpus(resume: Resume): string {
 // 匹配度计算
 // ---------------------------------------------------------------------------
 
-/** 关键词命中判据：简历语料（已小写）包含该关键词（大小写不敏感）。 */
-function corpusHas(corpus: string, keyword: string): boolean {
-  return corpus.includes(keyword.toLowerCase());
+/** 关键词命中判据：支持同义词归一化与英文词边界校验 */
+export function corpusHas(corpus: string, keyword: string): boolean {
+  for (const alias of keywordAliases(keyword)) {
+    if (textHasSingleTerm(corpus, alias)) return true;
+  }
+  return false;
 }
 
+const SECTION_HEADING_RE =
+  /(岗位职责|工作职责|职位职责|工作内容|任职要求|岗位要求|职位要求|基本要求|资格要求|加分项|优先条件|preferred\s+qualifications?|nice\s+to\s+have|bonus\s+points?|requirements?|qualifications?|what\s+we(?:'re|\s+are)\s+looking\s+for|responsibilities|what\s+you(?:'ll|\s+will)\s+do)\s*[:：]?/gi;
+
 function requirementLevel(line: string, current: JdRequirementLevel): JdRequirementLevel {
-  if (/(加分项|优先条件|优先考虑|加分)/.test(line)) return "preferred";
-  if (/(任职要求|岗位要求|职位要求|基本要求|资格要求)/.test(line)) return "must";
-  if (/(岗位职责|工作职责|职位职责|工作内容)/.test(line)) return "responsibility";
+  if (/(加分项|优先条件|优先考虑|加分|preferred|nice\s+to\s+have|bonus)/i.test(line)) {
+    return "preferred";
+  }
+  if (/(任职要求|岗位要求|职位要求|基本要求|资格要求|requirements?|qualifications?|what\s+we(?:'re|\s+are)\s+looking\s+for)/i.test(line)) {
+    return "must";
+  }
+  if (/(岗位职责|工作职责|职位职责|工作内容|responsibilities|what\s+you(?:'ll|\s+will)\s+do)/i.test(line)) {
+    return "responsibility";
+  }
   return current;
+}
+
+function splitSentences(text: string): string[] {
+  // 按中文句号/分号/换行或英文句末句点（排除 Node.js、3.5 等词内点）切句
+  return text
+    .split(/(?:[\n。；;]+|(?<![A-Za-z0-9])\.(?=\s|$)|(?<=[a-z]{2})\.(?=\s+[A-Z]|\s*$))/)
+    .map((sentence) => sentence.trim())
+    .filter(Boolean);
 }
 
 function resumeEvidenceUnits(resume: Resume): string[] {
@@ -347,11 +462,9 @@ function resumeEvidenceUnits(resume: Resume): string[] {
       : section.items.flatMap((item) => {
           if (item.visible === false) return [];
           const prefix = [section.title, item.heading, item.subheading].filter(Boolean).join(" · ");
-          return htmlToText(item.text || "")
-            .split(/[。；;\n]+/)
-            .map((sentence) => sentence.trim())
-            .filter(Boolean)
-            .map((sentence) => `${prefix}：${sentence}`);
+          return splitSentences(htmlToText(item.text || "")).map(
+            (sentence) => `${prefix}：${sentence}`
+          );
         })
   );
 }
@@ -360,23 +473,16 @@ function findEvidence(units: string[], keywords: string[]): string | null {
   let best: { text: string; hits: number } | null = null;
   for (const unit of units) {
     const lower = unit.toLowerCase();
-    const hits = keywords.filter((keyword) => lower.includes(keyword.toLowerCase())).length;
+    const hits = keywords.filter((keyword) => corpusHas(lower, keyword)).length;
     if (hits > 0 && (!best || hits > best.hits)) best = { text: unit, hits };
   }
   if (!best) return null;
   return best.text.length > 120 ? `${best.text.slice(0, 117)}…` : best.text;
 }
 
-/**
- * 把 JD 标题语气转成 must / preferred / responsibility，并逐条给出简历证据。
- * 这不是语义模型：只在关键词确实命中时给证据，宁可标缺口也不臆测。
- */
 function analyzeRequirements(jdText: string, resume: Resume, corpus: string): JdRequirementMatch[] {
-  const normalized = jdText.replace(
-    /(岗位职责|工作职责|职位职责|工作内容|任职要求|岗位要求|职位要求|基本要求|资格要求|加分项|优先条件)[:：]?/g,
-    "\n$1："
-  );
-  const lines = normalized.split(/[\n。；;]+/).map((line) => line.trim()).filter(Boolean);
+  const normalized = jdText.replace(SECTION_HEADING_RE, "\n$1：");
+  const lines = splitSentences(normalized);
   const units = resumeEvidenceUnits(resume);
   const requirements: JdRequirementMatch[] = [];
   let level: JdRequirementLevel = "other";
@@ -384,7 +490,10 @@ function analyzeRequirements(jdText: string, resume: Resume, corpus: string): Jd
   for (const raw of lines) {
     level = requirementLevel(raw, level);
     const text = raw
-      .replace(/^(岗位职责|工作职责|职位职责|工作内容|任职要求|岗位要求|职位要求|基本要求|资格要求|加分项|优先条件)[:：]?/, "")
+      .replace(
+        /^(?:岗位职责|工作职责|职位职责|工作内容|任职要求|岗位要求|职位要求|基本要求|资格要求|加分项|优先条件|preferred\s+qualifications?|nice\s+to\s+have|bonus\s+points?|requirements?|qualifications?|what\s+we(?:'re|\s+are)\s+looking\s+for|responsibilities|what\s+you(?:'ll|\s+will)\s+do)\s*[:：]?/i,
+        ""
+      )
       .trim();
     if (text.length < 6) continue;
     const keywords = extractJdKeywords(text, 10);
@@ -403,13 +512,6 @@ function analyzeRequirements(jdText: string, resume: Resume, corpus: string): Jd
   return requirements;
 }
 
-/**
- * JD 匹配分析主入口。
- * 边界：
- *  - JD 有效字符 < 30 → 返回 null（调用方提示"JD 太短"）
- *  - 关键词提取不足 3 个 → 仍返回结果，但 jdKeywords 会很少，UI 给提示
- *  - 简历语料为空 → score 0，全部关键词进 missing（UI 提示先完善简历）
- */
 export function analyzeJdMatch(jdText: string, resume: Resume): JdMatchResult | null {
   const cleaned = jdText.replace(/\s+/g, "").trim();
   if (cleaned.length < 30) return null;
@@ -443,9 +545,11 @@ export function analyzeJdMatch(jdText: string, resume: Resume): JdMatchResult | 
         0
       ) / totalWeight
     : keywordScore;
-  const score = Math.round(requirements.length >= 2
-    ? requirementScore * 0.7 + keywordScore * 0.3
-    : keywordScore);
+  const score = Math.round(
+    requirements.length >= 2
+      ? requirementScore * 0.7 + keywordScore * 0.3
+      : keywordScore
+  );
 
   return { score, matched, missing, jdKeywords, requirements };
 }

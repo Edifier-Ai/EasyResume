@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createShare, type NewShareSnapshot } from "@/lib/share-store";
+import { createShare, ShareStoreFullError, type NewShareSnapshot } from "@/lib/share-store";
 import {
   InvalidShareSnapshotError,
   parseShareCreationInput,
@@ -80,7 +80,19 @@ export async function POST(request: Request) {
   };
   const revokeToken = randomOpaqueId(43);
   const revokeHash = await hashShareSecret(revokeToken);
-  const stored = createShare(snapshot, revokeHash);
+
+  let stored;
+  try {
+    stored = createShare(snapshot, revokeHash);
+  } catch (error) {
+    if (error instanceof ShareStoreFullError) {
+      return NextResponse.json(
+        { error: "share storage capacity reached; please retry later" },
+        { status: 503, headers: NO_STORE_HEADERS }
+      );
+    }
+    throw error;
+  }
 
   const response = NextResponse.json(
     {

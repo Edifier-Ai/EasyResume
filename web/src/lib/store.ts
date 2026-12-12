@@ -17,11 +17,20 @@ import {
   createId,
   createResume,
   createSection,
+  defaultFieldOrder,
+  defaultSections,
+  emptyBasics,
   migrateResume,
 } from "./schema";
-import { getResume, saveResume } from "./db";
+import {
+  getResume,
+  isDbConflict,
+  isDbQuotaExceeded,
+  saveResume,
+} from "./db";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
+export type SaveErrorReason = "quota" | "unavailable" | "conflict" | null;
 
 /** 编辑器移动端三页签（I2：提升进 store，供 CheckupPanel 等跨组件切换） */
 export type MobileView = "edit" | "checkup" | "preview";
@@ -36,6 +45,7 @@ const TEXT_BURST_MS = 800;
 /** 三栏分隔条拖动（E①）：左栏/中栏宽度，localStorage 持久化 */
 const PANEL_W_KEY = "er:editor-panels";
 const DEFAULT_PANEL_W = { side: 256, center: 384 };
+
 function readPanelW(): { side: number; center: number } {
   if (typeof window === "undefined") return { ...DEFAULT_PANEL_W };
   try {
@@ -50,6 +60,7 @@ function readPanelW(): { side: number; center: number } {
     return { ...DEFAULT_PANEL_W };
   }
 }
+
 function persistPanelW(w: { side: number; center: number }) {
   if (typeof window === "undefined") return;
   try {
@@ -66,17 +77,76 @@ function arrayMove<T>(list: T[], from: number, to: number): T[] {
   return next;
 }
 
+// ---------------------------------------------------------------------------
+// 跨标签页同步（BroadcastChannel）与串行写队列
+// ---------------------------------------------------------------------------
+
+const SYNC_CHANNEL_NAME = "easy-resume-sync";
+const TAB_ID = createId();
+
+interface SyncMessage {
+  type: "saved";
+  resumeId: string;
+  version: number;
+  tabId: string;
+}
+
+let syncChannel: BroadcastChannel | null = null;
+function getSyncChannel(): BroadcastChannel | null {
+  if (typeof BroadcastChannel === "undefined") return null;
+  if (!syncChannel) {
+    try {
+      syncChannel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+    } catch {
+      return null;
+    }
+  }
+  return syncChannel;
+}
+
+function broadcastSaved(resumeId: string, version: number): void {
+  try {
+    getSyncChannel()?.postMessage({
+      type: "saved",
+      resumeId,
+      version,
+      tabId: TAB_ID,
+    } satisfies SyncMessage);
+  } catch {
+    /* 忽略不支持或已关闭的 channel */
+  }
+}
+
+let writeSeq = 0;
+let writeTail: Promise<void> = Promise.resolve();
+let loadSeq = 0;
+
+/** 连续输入/拖动归入 burst 合并的条目字段（其余字段保留独立撤销步） */
+const ITEM_BURST_KEYS = new Set([
+  "heading",
+  "subheading",
+  "major",
+  "degree",
+  "gpa",
+  "link",
+  "linkLabel",
+  "photoWidth",
+]);
+
 interface EditorState {
   resume: Resume | null;
   past: Resume[];
   future: Resume[];
   saveStatus: SaveStatus;
+  saveErrorReason: SaveErrorReason;
+  /** 检测到其他标签页写入了更高版本时记录远端版本号，由 UI 引导加载最新或强制覆盖 */
+  remoteConflictVersion: number | null;
   /** 最近一次成功保存（IndexedDB）的时间戳 ms；null=本次会话尚未保存成功 */
   lastSaved: number | null;
   loaded: boolean;
   /** 移动端三页签当前项（I2：体检定位前可先切回编辑页签） */
   mobileView: MobileView;
-   /** 模块分块导航：当前选中编辑的模块（"basics" 或分区 id，null=未选中） */
+  /** 模块分块导航：当前选中编辑的模块（"basics" 或分区 id，null=未选中） */
   selectedModule: SelectedModule;
   /** 选中卡是否折叠收起（true=只保留选中态，隐藏展开编辑器） */
   moduleCollapsed: boolean;
@@ -86,16 +156,20 @@ interface EditorState {
   sidePanelW: number;
   centerPanelW: number;
 
-  // history coalescing for fast text edits
+  // internal concurrency & coalescing state
   _lastEditKey: string | null;
   _lastEditAt: number;
   _saveTimer: ReturnType<typeof setTimeout> | null;
+  _savedVersion: number;
+  _previewBaseResume: Resume | null;
 
   loadResume: (id: string) => Promise<Resume | null>;
   newResume: (templateId?: TemplateId) => Resume;
   setActive: (resume: Resume) => void;
   setMobileView: (view: MobileView) => void;
   setSelectedModule: (id: SelectedModule) => void;
+  /** 始终选中并展开目标模块（不切换折叠），供问题定位与预览点击使用 */
+  selectModuleForEdit: (id: string) => void;
   toggleModuleCollapsed: () => void;
   setEditLocked: (locked: boolean) => void;
   setSidePanelW: (px: number) => void;
@@ -105,6 +179,11 @@ interface EditorState {
   redo: () => void;
   canUndo: () => boolean;
   canRedo: () => boolean;
+  hasUnsavedChanges: () => boolean;
+
+  updateMetaTitle: (title: string) => void;
+  setTags: (tags: string[]) => void;
+  clearSampleContent: () => void;
 
   updateBasics: (patch: Partial<Resume["basics"]>) => void;
   setPhoto: (dataUrl: string | undefined) => void;
@@ -112,6 +191,7 @@ interface EditorState {
   setFieldOrder: (order: BasicFieldMeta[]) => void;
   updateFieldMeta: (key: BasicFieldKey, patch: Partial<Omit<BasicFieldMeta, "key">>) => void;
   removeBasicField: (key: BasicFieldKey) => void;
+  restoreBasicField: (key: BasicFieldKey) => void;
   addCustomField: () => string;
   updateCustomField: (id: string, patch: Partial<CustomField>) => void;
   removeCustomField: (id: string) => void;
@@ -119,6 +199,8 @@ interface EditorState {
   setTemplate: (templateId: TemplateId) => void;
   setAccentColor: (color: string) => void;
   setLayout: (patch: Partial<LayoutSettings>) => void;
+  /** 滑块拖动期的即时预览（不压入撤销历史，松手后通过 setLayout 落一次历史） */
+  previewLayout: (patch: Partial<LayoutSettings>) => void;
 
   addSection: (type: SectionType) => string;
   removeSection: (id: string) => void;
@@ -129,34 +211,110 @@ interface EditorState {
   addItem: (sectionId: string) => string;
   updateItem: (sectionId: string, itemId: string, patch: Partial<ContentItem>) => void;
   updateItemText: (sectionId: string, itemId: string, html: string) => void;
+  /** Tiptap 内置 Undo/Redo 回调同步正文到 store，不污染 Zustand 历史与重做栈 */
+  syncItemTextWithoutHistory: (sectionId: string, itemId: string, html: string) => void;
   removeItem: (sectionId: string, itemId: string) => void;
   reorderItems: (sectionId: string, from: number, to: number) => void;
 
   flushSave: () => Promise<void>;
   /** F8：保存失败（saveStatus 为 "error"）后的手动重试 */
   retrySave: () => Promise<void>;
+  /** 跨标签页版本冲突处理：放弃本地未保存更改并重新加载最新版本 */
+  reloadFromRemote: () => Promise<void>;
+  /** 跨标签页版本冲突处理：保留当前编辑并强制覆盖持久化版本 */
+  overwriteRemote: () => Promise<void>;
 }
 
 export const useEditor = create<EditorState>()((set, get) => {
   // -- internal helpers -----------------------------------------------------
 
-  const scheduleSave = () => {
+  const clearPendingTimer = () => {
     const { _saveTimer } = get();
-    if (_saveTimer) clearTimeout(_saveTimer);
-    set({ saveStatus: "saving" });
-    const timer = setTimeout(async () => {
-      const { resume } = get();
-      if (resume) {
-        try {
-          await saveResume(resume);
-          set({ saveStatus: "saved", lastSaved: Date.now() });
-        } catch {
-          // F8：IndexedDB 不可用/写满等失败不再静默，落 error 态等待手动重试
-          set({ saveStatus: "error" });
-        }
-      } else {
-        set({ saveStatus: "idle" });
+    if (_saveTimer) {
+      clearTimeout(_saveTimer);
+      set({ _saveTimer: null });
+    }
+  };
+
+  const enqueuePersist = (
+    snapshot: Resume,
+    opts?: { force?: boolean; expectedStoredVersion?: number }
+  ): Promise<void> => {
+    const seq = ++writeSeq;
+    const expected = opts?.force
+      ? undefined
+      : (opts?.expectedStoredVersion ?? get()._savedVersion);
+
+    const run = async () => {
+      try {
+        await saveResume(snapshot, {
+          expectedStoredVersion: expected,
+          force: opts?.force,
+        });
+        broadcastSaved(snapshot.id, snapshot.meta.version);
+        set((state) => {
+          const sameDoc = state.resume?.id === snapshot.id;
+          const nextSavedVersion = sameDoc
+            ? Math.max(state._savedVersion, snapshot.meta.version)
+            : state._savedVersion;
+          if (!sameDoc) return {};
+          // 仅当没有更新的写入排队或防抖挂起时才落为 saved
+          if (seq === writeSeq && state._saveTimer === null) {
+            return {
+              saveStatus: "saved",
+              saveErrorReason: null,
+              remoteConflictVersion: null,
+              lastSaved: Date.now(),
+              _savedVersion: nextSavedVersion,
+            };
+          }
+          return { _savedVersion: nextSavedVersion };
+        });
+      } catch (err) {
+        set((state) => {
+          if (state.resume?.id !== snapshot.id) return {};
+          if (isDbConflict(err)) {
+            return {
+              saveStatus: "error",
+              saveErrorReason: "conflict",
+              remoteConflictVersion: err.remoteVersion ?? state._savedVersion + 1,
+            };
+          }
+          if (isDbQuotaExceeded(err)) {
+            return {
+              saveStatus: "error",
+              saveErrorReason: "quota",
+            };
+          }
+          return {
+            saveStatus: "error",
+            saveErrorReason: "unavailable",
+          };
+        });
       }
+    };
+
+    const next = writeTail.then(run, run);
+    writeTail = next;
+    return next;
+  };
+
+  const scheduleSave = () => {
+    clearPendingTimer();
+    set({ saveStatus: "saving", saveErrorReason: null });
+    const timer = setTimeout(() => {
+      set({ _saveTimer: null });
+      const { resume, remoteConflictVersion } = get();
+      if (!resume) {
+        set({ saveStatus: "idle" });
+        return;
+      }
+      if (remoteConflictVersion !== null) {
+        // 已有未解决的跨标签页冲突，不自动覆写远端版本
+        set({ saveStatus: "error", saveErrorReason: "conflict" });
+        return;
+      }
+      void enqueuePersist(resume);
     }, SAVE_DEBOUNCE_MS);
     set({ _saveTimer: timer });
   };
@@ -166,25 +324,39 @@ export const useEditor = create<EditorState>()((set, get) => {
     const { resume, past } = get();
     if (!resume) return;
     const next = updater(resume);
-    next.meta = { ...next.meta, updatedAt: new Date().toISOString(), version: next.meta.version + 1 };
+    next.meta = {
+      ...next.meta,
+      updatedAt: new Date().toISOString(),
+      version: next.meta.version + 1,
+    };
     const newPast = [...past, resume].slice(-HISTORY_LIMIT);
     set({ resume: next, past: newPast, future: [], _lastEditKey: null });
     scheduleSave();
   };
 
-  /** Apply a fast text edit with history coalescing (one undo step per burst). */
+  /** Apply a fast text/slider edit with history coalescing (one undo step per burst). */
   const commitText = (key: string, updater: (r: Resume) => Resume) => {
     const { resume, past, _lastEditKey, _lastEditAt } = get();
     if (!resume) return;
     const now = Date.now();
     const sameBurst = _lastEditKey === key && now - _lastEditAt < TEXT_BURST_MS;
     const next = updater(resume);
-    next.meta = { ...next.meta, updatedAt: new Date().toISOString(), version: next.meta.version + 1 };
+    next.meta = {
+      ...next.meta,
+      updatedAt: new Date().toISOString(),
+      version: next.meta.version + 1,
+    };
     if (sameBurst) {
       set({ resume: next, _lastEditAt: now });
     } else {
       const newPast = [...past, resume].slice(-HISTORY_LIMIT);
-      set({ resume: next, past: newPast, future: [], _lastEditKey: key, _lastEditAt: now });
+      set({
+        resume: next,
+        past: newPast,
+        future: [],
+        _lastEditKey: key,
+        _lastEditAt: now,
+      });
     }
     scheduleSave();
   };
@@ -194,11 +366,26 @@ export const useEditor = create<EditorState>()((set, get) => {
     sections: r.sections.map(fn),
   });
 
+  // 订阅同源其他标签页的保存广播，及时感知版本冲突
+  const channel = getSyncChannel();
+  if (channel) {
+    channel.addEventListener("message", (event: MessageEvent<SyncMessage>) => {
+      const data = event.data;
+      if (!data || data.type !== "saved" || data.tabId === TAB_ID) return;
+      const state = get();
+      if (state.resume && state.resume.id === data.resumeId && data.version > state._savedVersion) {
+        set({ remoteConflictVersion: data.version });
+      }
+    });
+  }
+
   return {
     resume: null,
     past: [],
     future: [],
     saveStatus: "idle",
+    saveErrorReason: null,
+    remoteConflictVersion: null,
     lastSaved: null,
     loaded: false,
     mobileView: "edit",
@@ -210,9 +397,29 @@ export const useEditor = create<EditorState>()((set, get) => {
     _lastEditKey: null,
     _lastEditAt: 0,
     _saveTimer: null,
+    _savedVersion: 0,
+    _previewBaseResume: null,
 
     loadResume: async (id) => {
+      // 切简历前先清掉挂起定时器并把旧简历未落盘内容刷入持久化
+      const prev = get();
+      if (prev._saveTimer && prev.resume && prev.resume.id !== id) {
+        clearPendingTimer();
+        if (prev.remoteConflictVersion === null) {
+          void enqueuePersist(prev.resume, { expectedStoredVersion: prev._savedVersion });
+        }
+      } else {
+        clearPendingTimer();
+      }
+
+      const seq = ++loadSeq;
+      // 等待之前的串行写入落完再读，避免刚切走再切回读到旧快照
+      await writeTail;
+      if (seq !== loadSeq) return null;
+
       const raw = await getResume(id);
+      if (seq !== loadSeq) return null;
+
       const resume = raw ? migrateResume(raw) : null;
       if (resume) {
         set({
@@ -221,17 +428,30 @@ export const useEditor = create<EditorState>()((set, get) => {
           future: [],
           loaded: true,
           saveStatus: "saved",
+          saveErrorReason: null,
+          remoteConflictVersion: null,
           lastSaved: Date.now(),
           selectedModule: "basics",
           moduleCollapsed: false,
+          _lastEditKey: null,
+          _savedVersion: resume.meta.version,
         });
       } else {
-        set({ resume: null, loaded: true });
+        set({
+          resume: null,
+          loaded: true,
+          saveStatus: "idle",
+          saveErrorReason: null,
+          remoteConflictVersion: null,
+          _savedVersion: 0,
+        });
       }
       return resume;
     },
 
     newResume: (templateId = "classic") => {
+      clearPendingTimer();
+      loadSeq += 1;
       const resume = createResume(templateId);
       set({
         resume,
@@ -239,43 +459,63 @@ export const useEditor = create<EditorState>()((set, get) => {
         future: [],
         loaded: true,
         saveStatus: "saving",
+        saveErrorReason: null,
+        remoteConflictVersion: null,
         selectedModule: "basics",
         moduleCollapsed: false,
+        _lastEditKey: null,
+        _savedVersion: 0,
       });
-      void saveResume(resume)
-        .then(() => set({ saveStatus: "saved", lastSaved: Date.now() }))
-        .catch(() => set({ saveStatus: "error" }));
+      void enqueuePersist(resume, { force: true });
       return resume;
     },
 
     setActive: (resume) => {
+      clearPendingTimer();
+      loadSeq += 1;
       const migrated = migrateResume(resume);
+      const prev = get();
+      const baseVersion =
+        prev.resume?.id === migrated.id
+          ? Math.max(migrated.meta.version, prev.resume.meta.version + 1)
+          : migrated.meta.version;
+      const stamped: Resume = {
+        ...migrated,
+        meta: {
+          ...migrated.meta,
+          version: baseVersion,
+          updatedAt: new Date().toISOString(),
+        },
+      };
       set({
-        resume: migrated,
+        resume: stamped,
         past: [],
         future: [],
         loaded: true,
         saveStatus: "saving",
+        saveErrorReason: null,
+        remoteConflictVersion: null,
         selectedModule: "basics",
         moduleCollapsed: false,
+        _lastEditKey: null,
       });
-      void saveResume(migrated)
-        .then(() => set({ saveStatus: "saved", lastSaved: Date.now() }))
-        .catch(() => set({ saveStatus: "error" }));
+      void enqueuePersist(stamped, { force: true });
     },
 
     setMobileView: (view) => set({ mobileView: view }),
 
     setSelectedModule: (id) =>
       set((s) => {
-        // null：清空。选不同模块：选中并展开。
-        // 同一模块：展开中→折叠（保留选中高亮）；已折叠→重新展开。
         if (id === null) return { selectedModule: null, moduleCollapsed: false };
         if (id === s.selectedModule) {
           return s.moduleCollapsed ? { moduleCollapsed: false } : { moduleCollapsed: true };
         }
         return { selectedModule: id, moduleCollapsed: false };
       }),
+
+    selectModuleForEdit: (id) =>
+      set({ selectedModule: id, moduleCollapsed: false }),
+
     toggleModuleCollapsed: () => set((s) => ({ moduleCollapsed: !s.moduleCollapsed })),
     setEditLocked: (locked) => set({ editLocked: locked }),
 
@@ -285,6 +525,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         persistPanelW({ side: sidePanelW, center: s.centerPanelW });
         return { sidePanelW };
       }),
+
     setCenterPanelW: (px) =>
       set((s) => {
         const centerPanelW = Math.round(px);
@@ -296,8 +537,16 @@ export const useEditor = create<EditorState>()((set, get) => {
       const { resume, past, future } = get();
       if (!resume || past.length === 0) return;
       const prev = past[past.length - 1];
+      const next: Resume = {
+        ...prev,
+        meta: {
+          ...prev.meta,
+          version: resume.meta.version + 1,
+          updatedAt: new Date().toISOString(),
+        },
+      };
       set({
-        resume: prev,
+        resume: next,
         past: past.slice(0, -1),
         future: [resume, ...future].slice(0, HISTORY_LIMIT),
         _lastEditKey: null,
@@ -308,7 +557,15 @@ export const useEditor = create<EditorState>()((set, get) => {
     redo: () => {
       const { resume, past, future } = get();
       if (!resume || future.length === 0) return;
-      const next = future[0];
+      const target = future[0];
+      const next: Resume = {
+        ...target,
+        meta: {
+          ...target.meta,
+          version: resume.meta.version + 1,
+          updatedAt: new Date().toISOString(),
+        },
+      };
       set({
         resume: next,
         past: [...past, resume].slice(-HISTORY_LIMIT),
@@ -320,11 +577,43 @@ export const useEditor = create<EditorState>()((set, get) => {
 
     canUndo: () => get().past.length > 0,
     canRedo: () => get().future.length > 0,
+    hasUnsavedChanges: () => {
+      const s = get();
+      return s._saveTimer !== null || s.saveStatus === "saving" || s.saveStatus === "error";
+    },
+
+    updateMetaTitle: (title) =>
+      commitText("meta:title", (r) => {
+        const trimmed = title.trim();
+        const nextMeta = { ...r.meta };
+        if (trimmed) nextMeta.title = trimmed;
+        else delete nextMeta.title;
+        return { ...r, meta: nextMeta };
+      }),
+
+    setTags: (tags) =>
+      commit((r) => {
+        const cleaned = [...new Set(tags.map((t) => t.trim()).filter(Boolean))].slice(0, 8);
+        const nextMeta = { ...r.meta };
+        if (cleaned.length > 0) nextMeta.tags = cleaned;
+        else delete nextMeta.tags;
+        return { ...r, meta: nextMeta };
+      }),
+
+    clearSampleContent: () =>
+      commit((r) => {
+        const nextMeta = { ...r.meta };
+        delete nextMeta.isSample;
+        if (nextMeta.title?.startsWith("示例简历")) delete nextMeta.title;
+        return {
+          ...r,
+          basics: emptyBasics(),
+          sections: defaultSections(),
+          meta: nextMeta,
+        };
+      }),
 
     updateBasics: (patch) => {
-      // Q2：字符串文本输入按 burst 合并历史（commitText）；
-      // 离散操作（layout 选择/checkbox/数组/对象）保留独立历史步（commit）。
-      // 注意 layout 虽是字符串枚举，但属离散选择，不进合并通道。
       const textPatch: Partial<Resume["basics"]> = {};
       const discretePatch: Partial<Resume["basics"]> = {};
       const textKeys: string[] = [];
@@ -384,6 +673,21 @@ export const useEditor = create<EditorState>()((set, get) => {
       }));
     },
 
+    restoreBasicField: (key) => {
+      const def = defaultFieldOrder().find((f) => f.key === key);
+      if (!def) return;
+      commit((r) => {
+        if (r.basics.fieldOrder.some((f) => f.key === key)) return r;
+        return {
+          ...r,
+          basics: {
+            ...r.basics,
+            fieldOrder: [...r.basics.fieldOrder, { ...def, visible: true }],
+          },
+        };
+      });
+    },
+
     addCustomField: () => {
       const field = createCustomField();
       commit((r) => ({
@@ -394,8 +698,6 @@ export const useEditor = create<EditorState>()((set, get) => {
     },
 
     updateCustomField: (id, patch) => {
-      // Q2：label/value 为连续文本输入 → commitText 合并；
-      // icon/visible/displayLabel 等为离散操作 → commit 独立历史步。
       const textPatch: Partial<CustomField> = {};
       const discretePatch: Partial<CustomField> = {};
       const textKeys: string[] = [];
@@ -453,11 +755,44 @@ export const useEditor = create<EditorState>()((set, get) => {
         meta: { ...r.meta, theme: { ...r.meta.theme, accentColor: color } },
       })),
 
-    setLayout: (patch) =>
-      commit((r) => ({
-        ...r,
-        meta: { ...r.meta, layout: { ...r.meta.layout, ...patch } },
-      })),
+    setLayout: (patch) => {
+      const { resume, past, _previewBaseResume } = get();
+      if (!resume) return;
+      const base = _previewBaseResume ?? resume;
+      const next: Resume = {
+        ...resume,
+        meta: {
+          ...resume.meta,
+          layout: { ...resume.meta.layout, ...patch },
+          updatedAt: new Date().toISOString(),
+          version: base.meta.version + 1,
+        },
+      };
+      const newPast = [...past, base].slice(-HISTORY_LIMIT);
+      set({
+        resume: next,
+        past: newPast,
+        future: [],
+        _lastEditKey: null,
+        _previewBaseResume: null,
+      });
+      scheduleSave();
+    },
+
+    previewLayout: (patch) =>
+      set((s) => {
+        if (!s.resume) return s;
+        return {
+          _previewBaseResume: s._previewBaseResume ?? s.resume,
+          resume: {
+            ...s.resume,
+            meta: {
+              ...s.resume.meta,
+              layout: { ...s.resume.meta.layout, ...patch },
+            },
+          },
+        };
+      }),
 
     addSection: (type) => {
       const section = createSection(type);
@@ -493,19 +828,38 @@ export const useEditor = create<EditorState>()((set, get) => {
       return item.id;
     },
 
-    updateItem: (sectionId, itemId, patch) =>
-      commit((r) =>
-        mapSections(r, (s) =>
-          s.id === sectionId
-            ? {
-                ...s,
-                items: s.items.map((it) =>
-                  it.id === itemId ? { ...it, ...patch } : it
-                ),
-              }
-            : s
-        )
-      ),
+    updateItem: (sectionId, itemId, patch) => {
+      const burstPatch: Partial<ContentItem> = {};
+      const discretePatch: Partial<ContentItem> = {};
+      const burstKeys: string[] = [];
+      for (const [key, value] of Object.entries(patch)) {
+        if (ITEM_BURST_KEYS.has(key)) {
+          (burstPatch as Record<string, unknown>)[key] = value;
+          burstKeys.push(key);
+        } else {
+          (discretePatch as Record<string, unknown>)[key] = value;
+        }
+      }
+      const apply =
+        (p: Partial<ContentItem>) =>
+        (r: Resume): Resume =>
+          mapSections(r, (s) =>
+            s.id === sectionId
+              ? {
+                  ...s,
+                  items: s.items.map((it) =>
+                    it.id === itemId ? { ...it, ...p } : it
+                  ),
+                }
+              : s
+          );
+      if (Object.keys(discretePatch).length > 0) {
+        commit(apply(discretePatch));
+      }
+      if (burstKeys.length > 0) {
+        commitText(`item:${sectionId}:${itemId}:${burstKeys.join(",")}`, apply(burstPatch));
+      }
+    },
 
     updateItemText: (sectionId, itemId, html) =>
       commitText(`${sectionId}:${itemId}`, (r) =>
@@ -520,6 +874,28 @@ export const useEditor = create<EditorState>()((set, get) => {
             : s
         )
       ),
+
+    syncItemTextWithoutHistory: (sectionId, itemId, html) => {
+      const { resume } = get();
+      if (!resume) return;
+      const next = mapSections(resume, (s) =>
+        s.id === sectionId
+          ? {
+              ...s,
+              items: s.items.map((it) =>
+                it.id === itemId ? { ...it, text: html } : it
+              ),
+            }
+          : s
+      );
+      next.meta = {
+        ...next.meta,
+        updatedAt: new Date().toISOString(),
+        version: next.meta.version + 1,
+      };
+      set({ resume: next, _lastEditKey: null });
+      scheduleSave();
+    },
 
     removeItem: (sectionId, itemId) =>
       commit((r) =>
@@ -538,31 +914,65 @@ export const useEditor = create<EditorState>()((set, get) => {
       ),
 
     flushSave: async () => {
-      const { _saveTimer, resume } = get();
-      if (_saveTimer) clearTimeout(_saveTimer);
-      if (resume) {
-        set({ saveStatus: "saving" });
-        try {
-          await saveResume(resume);
-          set({ saveStatus: "saved", lastSaved: Date.now() });
-        } catch {
-          // F8：失败不再让调用方拿到 unhandled rejection，落 error 态由 UI 引导重试
-          set({ saveStatus: "error" });
-        }
+      const { _saveTimer, resume, remoteConflictVersion } = get();
+      if (_saveTimer) {
+        clearTimeout(_saveTimer);
+        set({ _saveTimer: null });
+      }
+      if (!resume) return;
+      if (remoteConflictVersion !== null) {
+        set({ saveStatus: "error", saveErrorReason: "conflict" });
+        return;
+      }
+      if (_saveTimer || get().saveStatus === "saving" || get().saveStatus === "error") {
+        set({ saveStatus: "saving", saveErrorReason: null });
+        await enqueuePersist(resume);
+      } else {
+        await writeTail;
       }
     },
 
     retrySave: async () => {
-      const { _saveTimer, resume } = get();
-      if (_saveTimer) clearTimeout(_saveTimer);
+      clearPendingTimer();
+      const { resume, remoteConflictVersion } = get();
       if (!resume) return;
-      set({ saveStatus: "saving", _saveTimer: null });
-      try {
-        await saveResume(resume);
-        set({ saveStatus: "saved", lastSaved: Date.now() });
-      } catch {
-        set({ saveStatus: "error" });
+      if (remoteConflictVersion !== null) {
+        await get().overwriteRemote();
+        return;
       }
+      set({ saveStatus: "saving", saveErrorReason: null });
+      await enqueuePersist(resume);
+    },
+
+    reloadFromRemote: async () => {
+      const current = get().resume;
+      if (!current) return;
+      await get().loadResume(current.id);
+    },
+
+    overwriteRemote: async () => {
+      clearPendingTimer();
+      const { resume, remoteConflictVersion } = get();
+      if (!resume) return;
+      const bumpedVersion = Math.max(
+        resume.meta.version + 1,
+        (remoteConflictVersion ?? 0) + 1
+      );
+      const forced: Resume = {
+        ...resume,
+        meta: {
+          ...resume.meta,
+          version: bumpedVersion,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      set({
+        resume: forced,
+        saveStatus: "saving",
+        saveErrorReason: null,
+        remoteConflictVersion: null,
+      });
+      await enqueuePersist(forced, { force: true });
     },
   };
 });

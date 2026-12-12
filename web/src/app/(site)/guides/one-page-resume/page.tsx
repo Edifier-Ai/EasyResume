@@ -1,11 +1,12 @@
 import { CheckCircle2, Scissors, XCircle } from "lucide-react";
 import { Byline, ContentCta, ContentHero, Prose, RelatedLinks, SectionTitle, SubTitle, Tldr } from "@/components/content/ContentPage";
 import { seoPage } from "@/lib/seo";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 const TITLE = "一页简历写不下怎么办？";
 
 export const metadata = seoPage({
-  title: `${TITLE}内容删减与排版优先级`,
+  title: `${TITLE}｜内容删减与排版优先级`,
   description: "一页简历写不下时怎么删？按岗位相关性、信息增量和证据强度排序，先删低价值内容，再精简表达，最后才调整字号和间距。",
   path: "/guides/one-page-resume",
   ogDescription: "一页简历的关键是内容取舍，不是无限缩小字体和间距。",
@@ -14,10 +15,11 @@ export const metadata = seoPage({
 });
 
 export default function OnePageResumeGuidePage() {
-  return <div className="min-h-screen">
-    <ContentHero badge="排版指南" title={TITLE} desc="一页不是所有人的硬性标准。应届或经历较少时，一页通常更利于快速阅读；相关经验丰富时，两页也可以。真正的问题是每一行是否都在帮助目标岗位做判断。" back={{ href: "/guides", label: "返回指南中心" }} />
+  const updated = getStaticRouteLastModified("/guides/one-page-resume");
+  return <div>
+    <ContentHero badge="排版指南" title={TITLE} desc="一页纸不是所有求职者的硬标准；真正决定篇幅的是每一行是否都在帮助目标岗位做录用判断。" back={{ href: "/guides", label: "返回指南中心" }} />
     <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-      <Byline updated="2026-08-14" method="按相关性、信息增量和证据强度三项排序" article={{ title: TITLE, path: "/guides/one-page-resume" }} />
+      <Byline updated={updated} method="按相关性、信息增量和证据强度三项排序" article={{ title: TITLE, path: "/guides/one-page-resume" }} />
       <Tldr>先删与目标岗位无关、重复或无法证明的内容，再把长句改成“动作 + 对象 + 结果”。最后微调字号、行高和间距；不要把正文缩到难读，也不要为了强行一页删掉关键项目。</Tldr>
 
       <section className="space-y-4">

@@ -174,7 +174,7 @@ interface LegacyProfile {
   url?: string;
 }
 
-const TEMPLATE_ID_SET: ReadonlySet<string> = new Set([
+export const ALL_TEMPLATE_IDS: readonly TemplateId[] = [
   "classic",
   "modern",
   "minimal",
@@ -187,7 +187,22 @@ const TEMPLATE_ID_SET: ReadonlySet<string> = new Set([
   "timeline",
   "compact",
   "card",
-]);
+];
+
+const TEMPLATE_ID_SET: ReadonlySet<string> = new Set(ALL_TEMPLATE_IDS);
+
+export function isTemplateId(value: unknown): value is TemplateId {
+  return typeof value === "string" && TEMPLATE_ID_SET.has(value);
+}
+
+/** 展示用文档标题：优先独立 meta.title，其次简历姓名，再回落「未命名简历」。 */
+export function resumeDisplayName(resume: Pick<Resume, "basics" | "meta">): string {
+  const title = resume.meta?.title?.trim();
+  if (title) return title;
+  const name = resume.basics?.name?.trim();
+  if (name) return name;
+  return "未命名简历";
+}
 
 const SECTION_TYPE_SET: ReadonlySet<string> = new Set([
   "education",
@@ -339,12 +354,21 @@ export function migrateResume(resume: Resume): Resume {
     meta.theme && typeof meta.theme === "object" ? meta.theme : {}
   ) as Partial<ResumeTheme>;
 
+  const title = str(meta.title).trim();
+  const tags = Array.isArray(meta.tags)
+    ? [...new Set(meta.tags.map((t) => str(t).trim()).filter(Boolean))].slice(0, 8)
+    : undefined;
+  const isSample = meta.isSample === true ? true : undefined;
+
   return {
     ...resume,
     id,
     basics,
     sections,
     meta: {
+      ...(title ? { title } : {}),
+      ...(tags && tags.length > 0 ? { tags } : {}),
+      ...(isSample ? { isSample: true } : {}),
       templateId: (
         TEMPLATE_ID_SET.has(meta.templateId ?? "") ? meta.templateId : "classic"
       ) as TemplateId,
@@ -394,8 +418,10 @@ function sanitizeFieldOrder(saved: BasicFieldMeta[]): BasicFieldMeta[] {
 }
 
 /** 带示例内容的简历，用于首次体验 / 演示 / 体检引擎调试 */
-export function createSampleResume(): Resume {
-  const resume = createResume("classic");
+export function createSampleResume(templateId: TemplateId = "classic"): Resume {
+  const resume = createResume(templateId);
+  resume.meta.title = "示例简历 · 前端工程师";
+  resume.meta.isSample = true;
   resume.basics = {
     ...emptyBasics(),
     name: "王晓明",

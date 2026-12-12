@@ -1,6 +1,7 @@
 /var/log/nginx/easy-resume/public-access.log
 /var/log/nginx/easy-resume/error.log {
     daily
+    maxsize 50M
     rotate 14
     maxage 14
     missingok

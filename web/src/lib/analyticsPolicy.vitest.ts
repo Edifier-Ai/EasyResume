@@ -7,13 +7,24 @@ const publicVisit = {
 };
 
 describe("analytics privacy boundary", () => {
-  it("counts only human visits on the exact production origin", () => {
+  it("counts human visits on the exact production origin including UTM params and section anchors", () => {
     expect(canLoadBaidu(publicVisit)).toBe(true);
+    expect(canCountPublicVisit({ ...publicVisit, search: "?utm_source=baidu&utm_medium=cpc" })).toBe(true);
+    expect(canLoadBaidu({ ...publicVisit, search: "?utm_source=baidu&utm_medium=cpc" })).toBe(true);
+    expect(canCountPublicVisit({ ...publicVisit, hash: "#features" })).toBe(true);
+    expect(canLoadBaidu({ ...publicVisit, hash: "#features" })).toBe(true);
+
     for (const patch of [
-      { production: false }, { origin: "http://127.0.0.1:3000" },
-      { origin: "https://esaylab.com" }, { origin: "https://preview.resume.esaylab.com" },
-      { automated: true }, { doNotTrack: "1" },
-      { search: "?apiKey=secret" }, { hash: "#private" },
+      { production: false },
+      { origin: "http://127.0.0.1:3000" },
+      { origin: "https://esaylab.com" },
+      { origin: "https://preview.resume.esaylab.com" },
+      { automated: true },
+      { doNotTrack: "1" },
+      { search: "?audit=1" },
+      { search: "?utm_source=baidu&audit=1" },
+      { search: "?apiKey=secret" },
+      { search: "?token=abc" },
     ]) {
       expect(canCountPublicVisit({ ...publicVisit, ...patch })).toBe(false);
       expect(canLoadBaidu({ ...publicVisit, ...patch })).toBe(false);

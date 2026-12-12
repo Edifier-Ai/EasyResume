@@ -4,6 +4,7 @@ import type {
   Resume,
   Section,
   SectionType,
+  TemplateId,
 } from "../types";
 import {
   createContentItem,
@@ -13,23 +14,21 @@ import {
 import { LlmError, toLlmError } from "./client";
 import { useSettings } from "../settings";
 import { callModelText, ModelError } from "./provider";
+import { redactPiiText, restorePiiInValue } from "./pii";
 
 /**
  * 解析管道（导入冷启动核心）：原始简历文本（粘贴 / PDF 提取）→ 结构化 Resume。
  *
  * 两种模式同一出口（parseResumeText 统一处理）：
- * - 真实模式：用户配了 BYOK Key 后直连模型，让 LLM 输出严格 JSON。
+ * - 真实模式：用户配了 API Key 后调用模型输出严格 JSON（发送前自动做可逆 PII 脱敏，返回后本地还原）。
  * - 本地模式（无 Key）：确定性规则解析器 parseResumeByRules——
- *   按中文简历常见关键词切段、正则提字段、日期识别、条目拆分。
- *
- * 出口统一为 { resume: Partial<Resume>, confidence, missing }，字段缺失不报错，
- * 能解析多少是多少。导入侧再走与 JSON 导入相同的 migrateResume 校验/迁移。
+ *   按中英文简历常见关键词切段、正则提字段、日期区间识别、条目拆分。
  */
 
 export interface ParsedResume {
   /** 解析出的结构化简历（Partial：缺哪些字段由调用侧合入骨架） */
   resume: Partial<Resume>;
-  /** 整体置信度 0-1（演示规则模式按识别到的关键字段数估算；LLM 模式按 JSON 完整度估算） */
+  /** 整体置信度 0-1 */
   confidence: number;
   /** 缺失/低置信的关键字段（人类可读，供预览确认页标注） */
   missing: string[];
@@ -48,7 +47,7 @@ export interface ResumeEnhanceOptions {
 function normalizeText(raw: string): string {
   return raw
     .replace(/\r\n?/g, "\n")
-    .replace(/ /g, " ")
+    .replace(/\u00a0/g, " ")
     .replace(/\t/g, " ")
     .replace(/[‐‑‒–—―]/g, "-") // 各类连字符统一
     .replace(/[ \f\v]+/g, " ")
@@ -64,10 +63,44 @@ function toLines(text: string): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// 日期识别（yyyy-MM；支持 2024.03 / 2024/3 / 2024年3月 / 至今 / 现在）
+// 日期识别（yyyy-MM；支持中文年月、斜杠/点分、纯年份区间、英文月份）
 // ---------------------------------------------------------------------------
 
 const MONTH_RANGE = /^\d{4}-(1[0-2]|0?[1-9])(?!\d)$/;
+
+const EN_MONTHS: Record<string, string> = {
+  jan: "01", january: "01",
+  feb: "02", february: "02",
+  mar: "03", march: "03",
+  apr: "04", april: "04",
+  may: "05",
+  jun: "06", june: "06",
+  jul: "07", july: "07",
+  aug: "08", august: "08",
+  sep: "09", sept: "09", september: "09",
+  oct: "10", october: "10",
+  nov: "11", november: "11",
+  dec: "12", december: "12",
+};
+
+const EN_MONTH_SRC =
+  "(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)";
+
+const NUMERIC_RANGE_RE =
+  /(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?|(至今|现在|今|present|now|current))/i;
+
+const EN_RANGE_RE = new RegExp(
+  `(${EN_MONTH_SRC})\\.?\\s+(20\\d{2}|19\\d{2})\\s*(?:[-~—–]|to|至|到)+\\s*(?:(${EN_MONTH_SRC})\\.?\\s+(20\\d{2}|19\\d{2})|(至今|现在|今|present|now|current))`,
+  "i"
+);
+
+const YEAR_RANGE_RE =
+  /(?<!\d)(20\d{2}|19\d{2})\s*年?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*年?|(至今|现在|今|present|now|current))(?!\d)/i;
+
+const NUMERIC_SINGLE_RE =
+  /(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?/;
+
+const EN_SINGLE_RE = new RegExp(`(${EN_MONTH_SRC})\\.?\\s+(20\\d{2}|19\\d{2})`, "i");
 
 function toIsoMonth(year: string, month: string): string | null {
   const m = Number(month);
@@ -75,24 +108,68 @@ function toIsoMonth(year: string, month: string): string | null {
   return `${year}-${String(m).padStart(2, "0")}`;
 }
 
-/** 从一段文本里抽取时间段：返回 {start,end}（end 空 = 至今）；识别不到返回 undefined */
-export function extractDateRange(text: string): { start?: string; end?: string } | undefined {
-  // 起止对：2022.03 - 至今 / 2022/3 ~ 2024/6 / 2022年3月—2024年6月
-  const range = text.match(
-    /(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?|(至今|现在|今|present|now))/i
-  );
-  if (range) {
-    const start = toIsoMonth(range[1], range[2]);
-    const end = range[5] ? "" : toIsoMonth(range[3] ?? "", range[4] ?? "") ?? "";
-    if (start) return { start, end };
+function enMonthToIso(monthName: string, year: string): string | null {
+  const mm = EN_MONTHS[monthName.toLowerCase()];
+  return mm ? `${year}-${mm}` : null;
+}
+
+interface MatchedDateInfo {
+  start?: string;
+  end?: string;
+  isRange: boolean;
+  matched: string;
+  index: number;
+}
+
+function matchDateInfo(text: string): MatchedDateInfo | undefined {
+  const numRange = text.match(NUMERIC_RANGE_RE);
+  if (numRange) {
+    const start = toIsoMonth(numRange[1], numRange[2]);
+    const end = numRange[5] ? "" : toIsoMonth(numRange[3] ?? "", numRange[4] ?? "") ?? "";
+    if (start) {
+      return { start, end, isRange: true, matched: numRange[0], index: numRange.index ?? 0 };
+    }
   }
-  // 单点日期（视为 start）
-  const single = text.match(/(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?/);
+
+  const enRange = text.match(EN_RANGE_RE);
+  if (enRange) {
+    const start = enMonthToIso(enRange[1], enRange[2]);
+    const end = enRange[5] ? "" : enMonthToIso(enRange[3] ?? "", enRange[4] ?? "") ?? "";
+    if (start) {
+      return { start, end, isRange: true, matched: enRange[0], index: enRange.index ?? 0 };
+    }
+  }
+
+  const yearRange = text.match(YEAR_RANGE_RE);
+  if (yearRange) {
+    const start = `${yearRange[1]}-01`;
+    const end = yearRange[3] ? "" : yearRange[2] ? `${yearRange[2]}-12` : "";
+    return { start, end, isRange: true, matched: yearRange[0], index: yearRange.index ?? 0 };
+  }
+
+  const single = text.match(NUMERIC_SINGLE_RE);
   if (single) {
     const start = toIsoMonth(single[1], single[2]);
-    if (start) return { start };
+    if (start) {
+      return { start, isRange: false, matched: single[0], index: single.index ?? 0 };
+    }
+  }
+
+  const enSingle = text.match(EN_SINGLE_RE);
+  if (enSingle) {
+    const start = enMonthToIso(enSingle[1], enSingle[2]);
+    if (start) {
+      return { start, isRange: false, matched: enSingle[0], index: enSingle.index ?? 0 };
+    }
   }
   return undefined;
+}
+
+/** 从一段文本里抽取时间段：返回 {start,end}（end 空 = 至今）；识别不到返回 undefined */
+export function extractDateRange(text: string): { start?: string; end?: string } | undefined {
+  const info = matchDateInfo(text);
+  if (!info) return undefined;
+  return info.end !== undefined ? { start: info.start, end: info.end } : { start: info.start };
 }
 
 /** 仅当年月合法时才落库（schema 期望 yyyy-MM 或空） */
@@ -104,17 +181,19 @@ function validMonth(v: string | undefined): string | undefined {
 // 演示规则解析器（确定性，无 Key 时兜底）
 // ---------------------------------------------------------------------------
 
-/** 分区关键词 → SectionType。命中即切段。顺序即优先级（先长后短避免「项目」吃掉「项目经历」）。 */
 const SECTION_KEYWORDS: { type: SectionType; title: string; patterns: RegExp[] }[] = [
   { type: "work", title: "工作经历", patterns: [/^(工作|职业|任职)(经历|经验|履历)/, /^(work|employment|experience)/i, /^实习(经历|经验)/] },
   { type: "project", title: "项目经历", patterns: [/^(项目|作品)(经历|经验|展示)?/, /^(projects?|portfolio)/i] },
   { type: "education", title: "教育经历", patterns: [/^(教育|学历|学业)(经历|背景)?/, /^(education|academic)/i] },
   { type: "skill", title: "专业技能", patterns: [/^(专业)?技能(特长|优势)?/, /^(skills?|tech(nical)?)/i, /^(能力|特长)(概述)?/] },
-  { type: "selfEvaluation", title: "自我评价", patterns: [/^(自我评价|自我介绍|个人总结|个人评价|about)/i] },
-  { type: "certificates", title: "证书作品", patterns: [/^(证书|荣誉|获奖|奖励)(作品|经历)?/, /^(certificates?|awards?|honors?)/i] },
+  { type: "selfEvaluation", title: "自我评价", patterns: [/^(自我评价|自我介绍|个人总结|个人评价|about|summary|profile)/i] },
+  { type: "certificates", title: "证书与荣誉", patterns: [/^(证书|荣誉|获奖|奖励)(作品|经历|奖项)?/, /^(certificates?|awards?|honors?)/i] },
 ];
 
-/** 邮箱 / 电话 / URL 正则 */
+/** 常见文档抬头词，绝不当作候选人姓名 */
+const DOCUMENT_TITLE_RE =
+  /^(?:个人简历|中文简历|英文简历|求职简历|个人履历|简历|resume|curriculum\s*vitae|cv|基本信息|个人信息|个人资料)$/i;
+
 const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const PHONE_RE = /(\+?\d{1,3}[-\s]?)?(1[3-9]\d{9}|\d{3,4}[-\s]\d{7,8})/;
 const URL_RE = /https?:\/\/[^\s，。；）)】]+/i;
@@ -125,7 +204,6 @@ interface Block {
   lines: string[];
 }
 
-/** 把全文切成「头部（联系方式）+ 若干分区块」。无分区关键词时整体进 skill/兜底。 */
 function splitBlocks(lines: string[]): { header: string[]; blocks: Block[] } {
   const header: string[] = [];
   const blocks: Block[] = [];
@@ -146,7 +224,6 @@ function splitBlocks(lines: string[]): { header: string[]; blocks: Block[] } {
   return { header, blocks };
 }
 
-/** 头部：第一行作姓名候选，正则扫联系方式，其余短行作意向/城市/简介 */
 function parseHeader(lines: string[], basics: Basics, missing: string[]) {
   const rest: string[] = [];
   let nameFound = false;
@@ -165,14 +242,27 @@ function parseHeader(lines: string[], basics: Basics, missing: string[]) {
       .replace(/[|｜·,，;；\s]+/g, " ")
       .trim();
 
-    if (!nameFound && stripped && stripped.length <= 12 && /^[一-龥A-Za-z·\s]{2,12}$/.test(stripped)) {
-      basics.name = stripped.replace(/\s/g, "");
-      nameFound = true;
+    if (!stripped || DOCUMENT_TITLE_RE.test(stripped.replace(/\s+/g, "")) || DOCUMENT_TITLE_RE.test(stripped)) {
       continue;
     }
-    if (stripped) rest.push(stripped);
+
+    const isChineseName = /^[一-龥·\s]{2,8}$/.test(stripped);
+    const isEnglishName =
+      /^[A-Z][a-zA-Z.'-]{1,14}(?:\s+[A-Z][a-zA-Z.'-]{1,14}){1,2}$/.test(stripped) &&
+      !/[.!?]$/.test(stripped);
+
+    if (!nameFound && stripped.length <= 24 && (isChineseName || isEnglishName)) {
+      const compact = /^[\u3400-\u9fff·\s]+$/.test(stripped)
+        ? stripped.replace(/\s/g, "")
+        : stripped;
+      if (!DOCUMENT_TITLE_RE.test(compact)) {
+        basics.name = compact;
+        nameFound = true;
+        continue;
+      }
+    }
+    rest.push(stripped);
   }
-  // 剩余短行：求职意向 / 城市 / 状态 / 简介
   for (const line of rest) {
     const intent = line.match(/求职意向[:：]?\s*(.+)/);
     if (intent) {
@@ -184,7 +274,7 @@ function parseHeader(lines: string[], basics: Basics, missing: string[]) {
       if (!basics.location) basics.location = loc[1].trim();
       continue;
     }
-    if (!basics.label && line.length <= 20 && /(工程师|经理|专员|设计师|实习|总监|顾问|运营|开发|分析)/.test(line)) {
+    if (!basics.label && line.length <= 28 && /(工程师|经理|专员|设计师|实习|总监|顾问|运营|开发|分析|engineer|developer|designer|manager)/i.test(line)) {
       basics.label = line;
       continue;
     }
@@ -200,7 +290,25 @@ function parseHeader(lines: string[], basics: Basics, missing: string[]) {
   if (!basics.label) missing.push("求职意向");
 }
 
-/** 把一块分区行拆成条目：含日期/「公司 职位」结构的行开启新条目，其余归入当前条目正文 */
+function shouldStartNewItemByDate(line: string, info: MatchedDateInfo | undefined): boolean {
+  if (!info) return false;
+  // 完整日期区间（2022.03 - 至今 / 2018-2022 / Jan 2022 - Present）直接视为条目头
+  if (info.isRange) return true;
+  // 单点日期：只有出现在短抬头行的行首或行尾，且不是正文叙述句（不含句号/逗号/动作叙述），才拆分条目
+  if (line.length > 44) return false;
+  if (/[。；;，,！!？?]/.test(line)) return false;
+  const atStart = info.index <= 2;
+  const atEnd = info.index + info.matched.length >= line.length - 2;
+  if (!atStart && !atEnd) return false;
+  const rest = (line.slice(0, info.index) + line.slice(info.index + info.matched.length)).trim();
+  // 若其余部分像「上线了推荐系统 / 完成重构」这类动作句，不拆条目
+  if (/^(?:上线|发布|完成|交付|主导|负责|参与|优化|重构|实现|推出|举办|获得)/.test(rest)) {
+    return false;
+  }
+  return rest.length >= 2;
+}
+
+/** 把一块分区行拆成条目：日期区间或标准抬头行开启新条目，其余归入当前条目正文 */
 function linesToItems(type: SectionType, lines: string[]): ContentItem[] {
   const items: ContentItem[] = [];
   let cur: ContentItem | null = null;
@@ -213,35 +321,56 @@ function linesToItems(type: SectionType, lines: string[]): ContentItem[] {
     cur = createContentItem();
   };
 
+  // 技能/自我评价分块一般以单条正文呈现更自然
+  if (type === "skill" || type === "selfEvaluation") {
+    const html = lines
+      .map((raw) => raw.replace(/^\s*(?:[-*•▪◦·]\s*)/, "").trim())
+      .filter(Boolean)
+      .map((l) => `<p>${l.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")}</p>`)
+      .join("");
+    if (html) {
+      items.push(createContentItem({ text: html }));
+    }
+    return items;
+  }
+
   for (const raw of lines) {
-    // Strip list markers, never dates or result numbers at the start of a line.
     const line = raw.replace(/^\s*(?:[-*•▪◦·]\s*|\d+[.)、]\s+)/, "").trim();
     if (!line) continue;
-    const dates = extractDateRange(line);
+    const dateInfo = matchDateInfo(line);
+    const dateTriggersSplit = shouldStartNewItemByDate(line, dateInfo);
     const looksLikeHead =
-      Boolean(dates) ||
-      (cur === null && line.length <= 40) ||
-      (line.length <= 30 && !/[。；;，,]$/.test(line) && items.length === 0 && cur === null);
+      dateTriggersSplit ||
+      (cur === null && line.length <= 44 && !/[。；;！!]$/.test(line));
 
-    if (looksLikeHead && (cur === null || dates)) {
+    if (looksLikeHead && (cur === null || dateTriggersSplit)) {
       startItem();
-      if (dates) {
-        cur!.dates = { start: validMonth(dates.start), end: validMonth(dates.end) ?? "" };
+      if (dateInfo && dateTriggersSplit) {
+        cur!.dates = {
+          start: validMonth(dateInfo.start),
+          end: validMonth(dateInfo.end) ?? "",
+        };
       }
-      // 拆「公司 · 职位」「学校 · 专业 · 学历」
-      const cleaned = line.replace(
-        /(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?\s*[-~—–至到]+\s*(?:(20\d{2}|19\d{2})\s*[年./-]\s*(1[0-2]|0?[1-9])(?!\d)\s*月?|(至今|现在|今|present|now))/i,
-        ""
-      ).trim();
-      const segs = cleaned.split(/[·|｜,，;；\-—\s]{1,}/).map((s) => s.trim()).filter(Boolean);
+      const cleaned =
+        dateInfo && dateTriggersSplit
+          ? (line.slice(0, dateInfo.index) + " " + line.slice(dateInfo.index + dateInfo.matched.length)).trim()
+          : line;
+      const segs = cleaned
+        .split(/[·|｜,，;；\-—\s]{1,}/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       if (type === "education") {
         cur!.heading = segs[0] ?? cleaned;
-        const degreeKw = segs.find((s) => /(博士|硕士|研究生|本科|学士|大专|专科|MBA|高中)/i.test(s));
+        const degreeKw = segs.find((s) => /(博士|硕士|研究生|本科|学士|大专|专科|MBA|高中|Bachelor|Master|PhD)/i.test(s));
         if (degreeKw) cur!.degree = degreeKw;
-        const major = segs.find((s) => s !== segs[0] && s !== degreeKw && /(专业|工程|科学|管理|学)$/.test(s));
+        const major = segs.find(
+          (s) => s !== segs[0] && s !== degreeKw && /(专业|工程|科学|管理|学|Computer|Science|Engineering)$/i.test(s)
+        );
         if (major) cur!.major = major.replace(/专业$/, "");
         const gpa = line.match(/GPA[:：]?\s*([\d.]+\s*\/\s*[\d.]+|[\d.]+)/i);
         if (gpa) cur!.gpa = gpa[1].trim();
+      } else if (type === "certificates") {
+        cur!.heading = cleaned || segs[0] || line;
       } else {
         cur!.heading = segs[0] ?? cleaned;
         if (segs[1]) cur!.subheading = segs.slice(1).join(" · ");
@@ -252,7 +381,6 @@ function linesToItems(type: SectionType, lines: string[]): ContentItem[] {
     }
 
     if (cur === null) startItem();
-    // 正文累积（HTML 段落化）
     const esc = line.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     cur!.text += `<p>${esc}</p>`;
   }
@@ -471,7 +599,8 @@ export async function enhanceResumeWithLlm(
   const s = useSettings.getState();
   const useByok = s.byokEnabled && s.apiKey.trim().length > 0;
   if (!useByok) return null;
-  const prompt = buildParsePrompt(normalizeText(rawText));
+  const { redactedText, restore } = redactPiiText(normalizeText(rawText));
+  const prompt = buildParsePrompt(redactedText);
 
   let raw: string;
   try {
@@ -486,13 +615,14 @@ export async function enhanceResumeWithLlm(
       maxTokens: 4000,
       temperature: 0.2,
       signal: options.signal,
+      purpose: "导入结构解析",
     });
   } catch (error) {
     if (error instanceof ModelError) throw toLlmError(error);
     throw error;
   }
 
-  const obj = extractJson(raw ?? "");
+  const obj = restorePiiInValue(extractJson(raw ?? ""), restore);
   const { partial, filledCount } = mapLlmJsonToResume(obj);
   const b = partial.basics!;
   const missing: string[] = [];
@@ -508,7 +638,6 @@ export async function enhanceResumeWithLlm(
 
 /**
  * 用模型结果增强本地规则结果，同时保留模型漏掉的基础字段和分区类型。
- * 这样后台增强成功后可以直接替换预览，不会把已经识别出的内容清空。
  */
 export function mergeParsedResumeResults(
   fallback: ParsedResume,
@@ -516,9 +645,10 @@ export function mergeParsedResumeResults(
 ): ParsedResume {
   const fallbackBasics = fallback.resume.basics;
   const enhancedBasics = enhanced.resume.basics;
-  const basics: Basics | undefined = fallbackBasics || enhancedBasics
-    ? ({ ...fallbackBasics, ...enhancedBasics } as Basics)
-    : undefined;
+  const basics: Basics | undefined =
+    fallbackBasics || enhancedBasics
+      ? ({ ...fallbackBasics, ...enhancedBasics } as Basics)
+      : undefined;
 
   if (basics) {
     const stringKeys = [
@@ -540,12 +670,13 @@ export function mergeParsedResumeResults(
   const fallbackSections = fallback.resume.sections ?? [];
   const enhancedSections = enhanced.resume.sections ?? [];
   const enhancedTypes = new Set(enhancedSections.map((section) => section.type));
-  const sections = enhancedSections.length > 0
-    ? [
-        ...enhancedSections,
-        ...fallbackSections.filter((section) => !enhancedTypes.has(section.type)),
-      ]
-    : fallbackSections;
+  const sections =
+    enhancedSections.length > 0
+      ? [
+          ...enhancedSections,
+          ...fallbackSections.filter((section) => !enhancedTypes.has(section.type)),
+        ]
+      : fallbackSections;
 
   const missing = new Set(enhanced.missing);
   if (basics?.name) missing.delete("姓名");
@@ -575,11 +706,6 @@ export function mergeParsedResumeResults(
 // 统一出口
 // ---------------------------------------------------------------------------
 
-/**
- * 解析入口：有 Key 走真实 LLM，没 Key 走本地规则解析。
- * LLM 调用失败会抛出 LlmError，由调用侧提示用户重试或检查 Key；
- * 规则解析永不抛错。
- */
 export async function parseResumeText(rawText: string): Promise<ParsedResume> {
   if (!rawText || !rawText.trim()) {
     return {
@@ -595,13 +721,16 @@ export async function parseResumeText(rawText: string): Promise<ParsedResume> {
 }
 
 /**
- * 把解析结果合入完整 Resume 骨架并交给 migrateResume 兜底校验/迁移。
- * 导入侧统一走这里，保证与 JSON 导入同一套校验入口。
+ * 把解析结果合入完整 Resume 骨架（可选保留用户已选模板与现有文档 ID）。
  */
-export function buildResumeFromParsed(parsed: ParsedResume): Resume {
-  const skeleton = createResume("classic");
+export function buildResumeFromParsed(
+  parsed: ParsedResume,
+  options?: { templateId?: TemplateId; existingId?: string }
+): Resume {
+  const skeleton = createResume(options?.templateId ?? "classic");
   const merged: Resume = {
     ...skeleton,
+    ...(options?.existingId ? { id: options.existingId } : {}),
     basics: { ...skeleton.basics, ...(parsed.resume.basics ?? {}) },
     sections:
       parsed.resume.sections && parsed.resume.sections.length > 0

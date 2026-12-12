@@ -1,13 +1,11 @@
 /**
  * 隐私可审计能力（E5.4 / 10.2 红线 3；S5 可自证）。
  *
- * 1) 请求检查器：保留最近 N 条 AI 调用记录（时间 / 模式 / 目标端点 /
- *    实际发送内容），隐私页可逐条复制、导出、清除，自证每次调用发了什么。
- *    旧版只存最近一条（覆盖写），跑两次首筛证据即被销毁——现改为列表留存。
- * 2) 本地存储自证：一键列出本机存储清单（IndexedDB 各前缀条数 +
- *    localStorage 键名），一键清除全部本地数据。
- *
- * 审计数据本身也只存本地（localStorage / IndexedDB），绝不上传。
+ * 1) 请求检查器：保留最近 N 条 AI 调用记录（时间 / 用途 / 模式 / 目标端点 /
+ *    实际发送内容），由 provider 层统一写入，覆盖首筛、深度体检、JD 语义、
+ *    对话陪练、二三轮追问、单条改写、导入增强与连接测试。
+ * 2) 本地存储自证：一键列出本机全部相关存储清单（IndexedDB 各前缀条数 +
+ *    全部相关 localStorage 键名），一键清除全部本地数据。
  */
 
 import { clearLocalDatabase, listLocalDatabaseKeys } from "./db";
@@ -17,15 +15,12 @@ export interface AiRequestRecord {
   /** `proxy` is retained only so old local audit records remain readable. */
   mode: "proxy" | "byok" | "demo";
   provider?: string;
+  model?: string;
+  /** 调用用途，如「首筛」「深度体检」「单条改写」「连接测试」 */
+  purpose?: string;
   agentCount: number;
-  /**
-   * 目标端点（S5）：legacy proxy → 已关闭的 /api/screening；BYOK 预设 → /api/llm 无状态转发；
-   * 自定义 OpenAI 兼容接口 → 浏览器直连；
-   * demo → ""（未向任何服务发送）。recordLastAiRequest 未显式提供时按
-   * mode/provider 推导，调用方（screening.ts）无需改动。
-   */
   endpoint?: string;
-  /** 发送给模型的简历内容（首筛需全文，隐私页如实展示） */
+  /** 发送给模型的实际文本（已脱敏，隐私页如实展示） */
   sentContent: string;
 }
 
@@ -33,13 +28,25 @@ export interface AiRequestRecord {
 export type LastAiRequest = AiRequestRecord;
 
 /** 检查器最多保留的调用记录条数（超出自动丢弃最旧） */
-export const MAX_AI_REQUEST_RECORDS = 10;
+export const MAX_AI_REQUEST_RECORDS = 20;
 
 const LIST_KEY = "easy-resume-ai-requests";
-/** 旧版单条覆盖 key，读取时迁移并入列表 */
 const LEGACY_KEY = "easy-resume-last-ai-request";
-/** 本项目 localStorage 键统一前缀（存储清单 / 一键清除的判定依据） */
 const LS_PREFIX = "easy-resume";
+/** 应用在 localStorage 中写入的其余键（一并纳入清单与一键清除） */
+export const EXTRA_LOCAL_STORAGE_KEYS = [
+  "er:editor-panels",
+  "er:local-first-notice",
+  "theme",
+] as const;
+
+function isAppLocalStorageKey(key: string): boolean {
+  return (
+    key.startsWith(LS_PREFIX) ||
+    key.startsWith("er:") ||
+    (EXTRA_LOCAL_STORAGE_KEYS as readonly string[]).includes(key)
+  );
+}
 
 function endpointFor(
   mode: AiRequestRecord["mode"],
@@ -48,11 +55,10 @@ function endpointFor(
   if (mode === "demo") return "";
   if (mode === "proxy") return "旧版 /api/screening（已关闭）";
   return provider === "openai-compatible"
-    ? "自定义 OpenAI 兼容接口（浏览器直连）"
-    : `/api/llm → ${provider ?? "模型商"}（无状态转发）`;
+    ? "自定义兼容接口（浏览器直连）"
+    : `/api/llm → ${provider ?? "模型服务商"}（仅中转不留存）`;
 }
 
-/** 读取列表原始值：形状不对的条目隔离丢弃，绝不抛错 */
 function readListRaw(): AiRequestRecord[] {
   try {
     const raw = localStorage.getItem(LIST_KEY);
@@ -71,10 +77,6 @@ function readListRaw(): AiRequestRecord[] {
   }
 }
 
-/**
- * 记录一次 AI 调用实际发送的内容（签名与旧版一致，screening.ts 无需改动）。
- * 新记录置顶，最多保留 MAX_AI_REQUEST_RECORDS 条。
- */
 export function recordLastAiRequest(req: AiRequestRecord): void {
   if (typeof window === "undefined") return;
   try {
@@ -85,20 +87,15 @@ export function recordLastAiRequest(req: AiRequestRecord): void {
     const list = [record, ...readListRaw()].slice(0, MAX_AI_REQUEST_RECORDS);
     localStorage.setItem(LIST_KEY, JSON.stringify(list));
   } catch {
-    // 忽略存储失败（审计能力不应阻断主流程）
+    // 审计能力不应阻断主流程
   }
 }
 
-/**
- * 全部调用记录（新 → 旧，最多 MAX_AI_REQUEST_RECORDS 条）。
- * 首次调用会把旧版单条记录迁移进来，不丢历史证据。
- */
 export function listAiRequests(): AiRequestRecord[] {
   if (typeof window === "undefined") return [];
   try {
     const list = readListRaw();
     if (list.length > 0) return list;
-    // 兼容迁移：旧版只留最近一条
     const legacy = localStorage.getItem(LEGACY_KEY);
     if (!legacy) return [];
     const one = JSON.parse(legacy) as AiRequestRecord | null;
@@ -122,12 +119,10 @@ export function listAiRequests(): AiRequestRecord[] {
   }
 }
 
-/** 兼容旧导出：最近一条记录（无则 null） */
 export function getLastAiRequest(): LastAiRequest | null {
   return listAiRequests()[0] ?? null;
 }
 
-/** 清除全部调用记录（新 key + 旧 key 一并移除） */
 export function clearAiRequests(): void {
   if (typeof window === "undefined") return;
   try {
@@ -138,32 +133,23 @@ export function clearAiRequests(): void {
   }
 }
 
-/** 兼容旧导出：现在等价于清除全部记录 */
 export function clearLastAiRequest(): void {
   clearAiRequests();
 }
 
 // ---------------------------------------------------------------------------
-// 本地存储自证（S5 承诺 1）：清单 + 一键清除
+// 本地存储自证（清单 + 一键清除）
 // ---------------------------------------------------------------------------
 
 export interface LocalInventory {
-  /** IndexedDB：简历条数（resume:*） */
   resumes: number;
-  /** IndexedDB：首筛报告条数（report:*） */
   reports: number;
-  /** IndexedDB：本地分享记录条数（share:*） */
   shares: number;
-  /** IndexedDB：体检快照条数（checkup:*） */
   checkupSnapshots: number;
-  /** localStorage：本项目全部键名（easy-resume* 前缀） */
+  aiSessions: number;
   localStorageKeys: string[];
 }
 
-/**
- * 一键列出本机存储清单。
- * 不支持 IndexedDB 的浏览器会列出当前标签页的内存临时数据。
- */
 export async function getLocalInventory(): Promise<LocalInventory> {
   if (typeof window === "undefined") {
     throw new Error("仅浏览器环境可查看本机存储清单");
@@ -174,22 +160,18 @@ export async function getLocalInventory(): Promise<LocalInventory> {
   const lsKeys: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k && k.startsWith(LS_PREFIX)) lsKeys.push(k);
+    if (k && isAppLocalStorageKey(k)) lsKeys.push(k);
   }
   return {
     resumes: count("resume:"),
     reports: count("report:"),
     shares: count("share:"),
     checkupSnapshots: count("checkup:"),
+    aiSessions: count("coach:") + count("followup:"),
     localStorageKeys: lsKeys.sort(),
   };
 }
 
-/**
- * 一键清除全部本地数据：IndexedDB 整库 + 全部 easy-resume* localStorage 键
- * （含设置与 BYOK Key）。对隐私产品是极强信任动作——清完即无可出示。
- * IndexedDB 不可用时清除当前标签页内存 store。
- */
 export async function wipeAllLocalData(): Promise<void> {
   if (typeof window === "undefined") return;
   let databaseError: unknown;
@@ -201,10 +183,14 @@ export async function wipeAllLocalData(): Promise<void> {
   const doomed: string[] = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    if (k && k.startsWith(LS_PREFIX)) doomed.push(k);
+    if (k && isAppLocalStorageKey(k)) doomed.push(k);
   }
   for (const k of doomed) localStorage.removeItem(k);
-  // Clear every reachable localStorage secret even when IndexedDB is blocked,
-  // then surface the partial failure so the UI cannot claim a complete wipe.
+  try {
+    sessionStorage.removeItem("er:pending-try-text");
+    sessionStorage.removeItem("er:skip-onboarding");
+  } catch {
+    // ignore
+  }
   if (databaseError) throw databaseError;
 }

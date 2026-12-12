@@ -12,8 +12,10 @@ import {
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
+import { PublicTemplatePreview } from "@/components/content/PublicTemplatePreview";
 import { Button } from "@/components/ui/button";
 import { TEMPLATE_DETAILS, getTemplateDetail, type AtsRisk } from "@/lib/content/templates";
+import { TEMPLATE_CONTENT_LAST_MODIFIED } from "@/lib/site";
 import type { TemplateId } from "@/lib/types";
 
 /** 预渲染 12 套模板详情页（静态，可索引） */
@@ -29,11 +31,12 @@ export async function generateMetadata({
   const { slug } = await params;
   const t = getTemplateDetail(slug as TemplateId);
   if (!t) return { title: "模板不存在", robots: { index: false } };
+  const colorSummary = t.id === "minimal" ? "纯黑白无彩色" : "跟随强调色";
   return seoPage({
     title: `${t.label}简历模板（${t.columns} · ATS ${t.atsRisk}风险）`,
-    description: `${t.label}模板：${t.layout}。适合${t.bestFor.join("、")}。ATS 文本提取${t.atsRisk}风险——${t.atsNote} 免费一键套用，跟随强调色。`,
+    description: `${t.label}模板：${t.layout}。适合${t.bestFor.join("、")}。ATS 文本提取${t.atsRisk}风险——${t.atsNote} 免费一键套用，${colorSummary}。`,
     path: `/resume-templates/${t.id}`,
-    ogDescription: `${t.label}（${t.columns}）：适合${t.bestFor[0]}。ATS ${t.atsRisk}风险实测 + 一键使用。`,
+    ogDescription: `${t.label}（${t.columns}）：适合${t.bestFor[0]}。ATS ${t.atsRisk}风险实测 + 一键带模板使用。`,
     keywords: ["简历模板", `${t.label}模板`, `${t.columns}简历模板`, "ATS 简历模板"],
   });
 }
@@ -65,36 +68,45 @@ export default async function TemplateDetailPage({
   if (!t) notFound();
 
   const others = TEMPLATE_DETAILS.filter((x) => x.id !== t.id).slice(0, 4);
+  const accentBadge = t.id === "minimal" ? "纯黑白无彩色" : "跟随强调色";
+  const dashboardHref = `/dashboard?template=${t.id}`;
 
   return (
-    <div className="min-h-screen">
-      {/* 页头 */}
+    <div>
+      {/* 页头 + 实景视觉缩略图 */}
       <div className="border-b border-border bg-muted/30">
-        <div className="mx-auto max-w-3xl px-4 pb-10 pt-10 sm:pt-14">
-          <Link href="/resume-templates" className="text-xs text-muted-foreground hover:text-foreground">
-            ← 返回 12 套模板总览
-          </Link>
-          <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="rounded-full bg-primary/10 px-2.5 py-1 font-medium text-primary">{t.columns}</span>
-            <span className="rounded-full bg-muted px-2.5 py-1">ATS {t.atsRisk}风险</span>
-            <span className="rounded-full bg-muted px-2.5 py-1">跟随强调色</span>
-          </div>
-          <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-            {t.label}简历模板
-          </h1>
-          <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">
-            {t.layout}。适合{t.bestFor.join("、")}。
-          </p>
-          <Button size="lg" asChild className="mt-6 h-11 px-6 text-base">
-            <Link href="/dashboard">
-              免费使用这套模板 <ArrowRight className="size-4" />
+        <div className="mx-auto grid max-w-4xl items-center gap-8 px-4 pb-10 pt-10 sm:grid-cols-[1fr_240px] sm:pt-14">
+          <div>
+            <Link href="/resume-templates" className="text-xs text-muted-foreground hover:text-foreground">
+              ← 返回 12 套模板总览
             </Link>
-          </Button>
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              <span className="rounded-full bg-primary/10 px-2.5 py-1 font-medium text-primary">{t.columns}</span>
+              <span className="rounded-full bg-muted px-2.5 py-1">ATS {t.atsRisk}风险</span>
+              <span className="rounded-full bg-muted px-2.5 py-1">{accentBadge}</span>
+            </div>
+            <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
+              {t.label}简历模板
+            </h1>
+            <p className="mt-3 max-w-xl leading-relaxed text-muted-foreground">
+              {t.layout}。适合{t.bestFor.join("、")}。
+            </p>
+            <Button size="lg" asChild className="mt-6 h-11 px-6 text-base">
+              <Link href={dashboardHref}>
+                直接用「{t.label}」建稿 <ArrowRight className="size-4" />
+              </Link>
+            </Button>
+          </div>
+          <PublicTemplatePreview templateId={t.id} size="detail" />
         </div>
       </div>
 
       <div className="mx-auto max-w-3xl space-y-10 px-4 py-12">
-        <Byline updated="2026-08-09" method="ATS 风险为文本提取实测，方法见 /methodology/resume-checkup" article={{ title: `${t.label}简历模板`, path: `/resume-templates/${t.id}` }} />
+        <Byline
+          updated={TEMPLATE_CONTENT_LAST_MODIFIED}
+          method="ATS 风险来自 PDF 文本提取实测，方法见 /methodology/resume-checkup#ats-testing"
+          article={{ title: `${t.label}简历模板`, path: `/resume-templates/${t.id}` }}
+        />
 
         <Tldr>{t.tldr}</Tldr>
 
@@ -118,7 +130,7 @@ export default async function TemplateDetailPage({
           </div>
           <div className="rounded-xl border border-border bg-card p-4">
             <Palette className="size-5 text-primary" />
-            <p className="mt-2 text-sm font-semibold">强调色</p>
+            <p className="mt-2 text-sm font-semibold">配色行为</p>
             <p className="mt-1 text-xs text-muted-foreground">{t.accent}</p>
           </div>
         </section>
@@ -142,10 +154,10 @@ export default async function TemplateDetailPage({
             )}
           </Prose>
           <div className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-            <SubTitle>一键使用</SubTitle>
+            <SubTitle>一键套用</SubTitle>
             <p className="mt-1.5">
-              打开编辑器新建简历，在「模板」里选「{t.label}」即可；换模板内容自动保留。
-              导出 PDF 文字层真实可选中，文件名默认「姓名-简历.pdf」。
+              点击上方按钮会直接带着「{t.label}」进入工作台新建简历；后续在编辑器内随时切换其他模板也不会丢失内容。
+              导出 PDF 保留真实可选中文字层。
             </p>
           </div>
         </section>
@@ -170,7 +182,9 @@ export default async function TemplateDetailPage({
 
         <ContentCta
           title={`免费使用「${t.label}」模板`}
-          desc="无需注册，数据只存本地。切换模板不丢内容，导出前可先跑 ATS 检查。"
+          desc="无需注册，数据只存本地。点击后自动选中这套模板，导出前可先跑本地七维与 ATS 检查。"
+          href={dashboardHref}
+          buttonLabel={`带「${t.label}」进入工作台`}
         />
 
         <RelatedLinks

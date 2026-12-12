@@ -3,7 +3,7 @@ import { ArrowRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FadeIn } from "@/components/shared/Animated";
 import { AGENT_DISCLAIMER } from "@/lib/agents";
-import { SITE_PROJECT_STORY_URL } from "@/lib/site";
+import { SITE_NAME, SITE_NAME_ZH, SITE_PROJECT_STORY_URL } from "@/lib/site";
 
 export function ClosingCta() {
   return (
@@ -11,23 +11,23 @@ export function ClosingCta() {
       <div className="mx-auto max-w-3xl px-4 py-16 text-center sm:py-24">
         <FadeIn>
           <p className="font-mono text-xs font-semibold uppercase tracking-[0.3em] text-muted-foreground">
-            Easy Resume
+            {SITE_NAME}
           </p>
           <h2 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
             投递之前，先过自己这一关
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
-            先把简历写明白，再用 5种招聘视角的 AI 模拟首筛替你把关。免费，无需注册。
+            先用免费编辑器与本地七维体检把简历写扎实，再配置个人 API 密钥启用 5 种招聘视角首筛替你把关。
           </p>
           <div className="mt-8">
             <Button size="lg" asChild className="h-11 px-7 text-base">
               <Link href="/dashboard">
-                免费开始使用 <ArrowRight className="size-4" />
+                进入工作台 <ArrowRight className="size-4" />
               </Link>
             </Button>
           </div>
           <p className="mt-4 text-xs text-muted-foreground">
-            简历数据只存本地 · 无 Key 只预览，配置后运行真实 AI
+            无需注册 · 数据只存浏览器本地 · 无密钥可看效果预览，配置后运行真实 AI
           </p>
         </FadeIn>
       </div>
@@ -37,16 +37,18 @@ export function ClosingCta() {
 
 export function SiteFooter() {
   return (
-    <footer className="border-t border-border">
+    <footer className="border-t border-border print:hidden">
       <div className="mx-auto flex max-w-5xl flex-col items-center gap-3 px-4 py-8 text-center">
-        <p className="text-sm font-semibold">Easy Resume · AI简历大师</p>
-        <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <p className="text-sm font-semibold">
+          {SITE_NAME} · {SITE_NAME_ZH}
+        </p>
+        <nav aria-label="页脚导航" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
           <Link href="/resume-builder" className="hover:text-foreground">简历制作</Link>
-          <Link href="/ai-resume-review" className="hover:text-foreground">AI 简历体检</Link>
+          <Link href="/ai-resume-review" className="hover:text-foreground">简历体检</Link>
           <Link href="/ats-resume-check" className="hover:text-foreground">ATS 检查</Link>
           <Link href="/resume-templates" className="hover:text-foreground">简历模板</Link>
-          <Link href="/resume-examples" className="hover:text-foreground">简历示例</Link>
-          <Link href="/guides" className="hover:text-foreground">简历指南</Link>
+          <Link href="/resume-examples" className="hover:text-foreground">简历范文</Link>
+          <Link href="/guides" className="hover:text-foreground">写作指南</Link>
           <Link href="/privacy" className="hover:text-foreground">隐私政策</Link>
           <a
             href={SITE_PROJECT_STORY_URL}

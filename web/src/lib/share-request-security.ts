@@ -95,21 +95,48 @@ export class FixedWindowRateLimiter {
     for (const [key, bucket] of this.buckets) {
       if (bucket.resetsAt <= now) this.buckets.delete(key);
     }
-    if (this.buckets.size >= this.maxKeys) {
-      const oldest = this.buckets.keys().next().value as string | undefined;
-      if (oldest) this.buckets.delete(oldest);
+    if (this.buckets.size < this.maxKeys) return;
+
+    // 避免驱逐正在被限流的恶意来源：优先淘汰未触顶且计数最低的旧键
+    let candidateKey: string | undefined;
+    let candidateCount = Infinity;
+    for (const [key, bucket] of this.buckets) {
+      if (bucket.count < this.limit && bucket.count < candidateCount) {
+        candidateKey = key;
+        candidateCount = bucket.count;
+        if (candidateCount <= 1) break;
+      }
     }
+    if (!candidateKey) {
+      // 全桶均已触顶时，仅淘汰最快过期的键
+      let soonest = Infinity;
+      for (const [key, bucket] of this.buckets) {
+        if (bucket.resetsAt < soonest) {
+          soonest = bucket.resetsAt;
+          candidateKey = key;
+        }
+      }
+    }
+    if (candidateKey) this.buckets.delete(candidateKey);
   }
 }
 
 const globalCreateLimiter = new FixedWindowRateLimiter(120, 10 * 60 * 1000, 1);
-const ipCreateLimiter = new FixedWindowRateLimiter(12, 10 * 60 * 1000, 500);
+const ipCreateLimiter = new FixedWindowRateLimiter(12, 10 * 60 * 1000, 5_000);
 export const LEGACY_SHARE_READ_LIMIT = 120;
+export const NEW_SHARE_READ_LIMIT = 300;
 const legacyReadLimiter = new FixedWindowRateLimiter(
   LEGACY_SHARE_READ_LIMIT,
   60 * 1000,
-  1_000
+  5_000
 );
+const newReadLimiter = new FixedWindowRateLimiter(
+  NEW_SHARE_READ_LIMIT,
+  60 * 1000,
+  5_000
+);
+const shareDeleteLimiter = new FixedWindowRateLimiter(30, 60 * 1000, 5_000);
+const pageViewLimiter = new FixedWindowRateLimiter(120, 60 * 1000, 5_000);
 
 function normalizedAddress(value: string | null): string | undefined {
   const candidate = value?.trim();
@@ -137,17 +164,34 @@ export function checkShareCreationRateLimit(
 }
 
 /**
- * New 72-bit codes are not enumerable and keep normal public-read semantics.
- * Legacy six-character codes have only about 30 bits of entropy, so bound
- * anonymous online guessing per trusted client address during the transition.
+ * Legacy 6-char codes use a tighter per-IP bucket to prevent enumeration;
+ * new 12-char 72-bit codes use a separate, generous per-IP DoS guardrail so
+ * exhausting legacy reads never blocks legitimate high-entropy reads.
  */
 export function checkShareReadRateLimit(
   headers: Headers,
   code: string,
   now = Date.now()
 ): RateLimitDecision {
-  if (!isLegacyShareCode(code)) return { allowed: true, retryAfterSeconds: 0 };
-  return legacyReadLimiter.consume(clientAddress(headers), now);
+  const addr = clientAddress(headers);
+  if (isLegacyShareCode(code)) {
+    return legacyReadLimiter.consume(addr, now);
+  }
+  return newReadLimiter.consume(addr, now);
+}
+
+export function checkShareDeleteRateLimit(
+  headers: Headers,
+  now = Date.now()
+): RateLimitDecision {
+  return shareDeleteLimiter.consume(clientAddress(headers), now);
+}
+
+export function checkPageViewRateLimit(
+  headers: Headers,
+  now = Date.now()
+): RateLimitDecision {
+  return pageViewLimiter.consume(clientAddress(headers), now);
 }
 
 export function randomOpaqueId(length: number): string {

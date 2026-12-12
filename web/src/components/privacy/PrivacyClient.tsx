@@ -13,6 +13,8 @@ import {
   Database,
   Download,
   Eye,
+  Globe,
+  Home,
   KeyRound,
   Loader2,
   Lock,
@@ -31,6 +33,8 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { copyToClipboard } from "@/lib/share";
+import { PROVIDER_PRESETS } from "@/lib/llm/provider";
+import type { Provider } from "@/lib/settings";
 import {
   MAX_AI_REQUEST_RECORDS,
   clearAiRequests,
@@ -44,28 +48,33 @@ import {
 const PROMISES = [
   {
     icon: Lock,
-    title: "你的简历，只存在你的设备里",
-    body: "简历与首筛历史默认保存在本地 IndexedDB；主动运行真实 AI 时，会发送完成任务所需的简历内容。",
+    title: "你的简历，只存在当前浏览器本地",
+    body: "简历正文、首筛历史、体检记录和模型配置默认只存在你的设备里，不建云端账号、不静默上传。",
   },
   {
     icon: Bot,
-    title: "AI 用完即走，不留痕",
-    body: "首筛与深度分析等任务可能发送完整简历。预设模型经无状态代理，不保存 Key、简历或响应；自定义接口浏览器直连。",
+    title: "AI 分析前自动脱敏，用完不留存",
+    body: "只有你主动触发 AI 首筛、深度体检或改写时才会发送脱敏后的简历内容（默认隐去姓名、邮箱、电话等联系方式）。预设模型经本站临时中转不留存，自定义接口由浏览器直连。",
   },
   {
     icon: KeyRound,
-    title: "极客模式：用你自己的 API Key",
-    body: "Key 只持久化在本机；预设模型经无状态代理转发且不留存，自定义兼容接口由浏览器直连。",
+    title: "个人 API 密钥完全归你掌控",
+    body: "密钥仅存在当前浏览器本地，按服务商隔离保存，随时可在设置页或本页一键彻底清除。",
   },
 ];
 
 function modeLabel(r: AiRequestRecord): string {
-  if (r.mode === "byok") return `BYOK（${r.provider}）`;
-  if (r.mode === "demo") return "演示模式（未发送）";
-  return "旧版代理记录（入口已关闭）";
+  if (r.mode === "byok") {
+    const label =
+      r.provider && r.provider in PROVIDER_PRESETS
+        ? PROVIDER_PRESETS[r.provider as Provider].label
+        : r.provider ?? "模型服务商";
+    return `个人密钥（${label}）`;
+  }
+  if (r.mode === "demo") return "本地预览（未联网）";
+  return "旧版记录（入口已关闭）";
 }
 
-/** 下载一条调用记录为 JSON 文件（本地自证导出） */
 function downloadRecord(r: AiRequestRecord, index: number) {
   const ts = new Date(r.at).toISOString().replace(/[:.]/g, "-");
   const blob = new Blob([JSON.stringify(r, null, 2)], {
@@ -91,15 +100,12 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
   const [records, setRecords] = useState<AiRequestRecord[]>([]);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set([0]));
 
-  // 承诺 1 自证：本机存储清单 + 一键清除
   const [inventory, setInventory] = useState<LocalInventory | null>(null);
   const [invLoading, setInvLoading] = useState(false);
   const [invError, setInvError] = useState<string | null>(null);
   const [wiping, setWiping] = useState(false);
   const [wiped, setWiped] = useState(false);
 
-  // 读取 localStorage 放在 .then 回调里（订阅式），
-  // 避免 react-hooks/set-state-in-effect 误伤；SSR/首帧渲染为空态
   useEffect(() => {
     let cancelled = false;
     Promise.resolve(listAiRequests()).then((list) => {
@@ -116,7 +122,7 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
     try {
       setInventory(await getLocalInventory());
     } catch {
-      setInvError("本机存储清单读取失败：浏览器本地存储暂不可用（可能是隐私模式）。");
+      setInvError("本机存储清单读取失败：浏览器本地存储暂不可用（可能是无痕/隐私模式）。");
     } finally {
       setInvLoading(false);
     }
@@ -124,7 +130,6 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
 
   const toggleInventory = useCallback(() => {
     if (inventory || invLoading || invError) {
-      // 已展开 → 收起；同时刷新一次，避免展示陈旧数据
       setInventory(null);
       setInvError(null);
       return;
@@ -161,17 +166,68 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
     else toast.error("复制失败：请手动展开内容选择复制");
   };
 
+  const wipeWarningDescription =
+    "将永久删除本浏览器里的全部简历、首筛报告、AI 陪练记录、分享撤回凭证、体检记录、界面偏好以及模型 API 密钥。" +
+    "注意：如果你曾发布过公开分享链接且尚未撤回，清空本地数据后将无法再通过界面主动撤回，这些链接会保持脱敏状态直至 30 天到期自动删除。" +
+    "如需保留数据，请先去设置页导出 JSON 备份。";
+
+  const renderInventoryBlock = () =>
+    inventory && (
+      <div className="mt-3 space-y-2 rounded-lg bg-muted/50 p-3 text-xs">
+        <p className="font-medium">浏览器本地数据库（IndexedDB: easy-resume）存储条目：</p>
+        <ul className="space-y-0.5 text-muted-foreground">
+          <li>简历：{inventory.resumes} 份</li>
+          <li>首筛报告：{inventory.reports} 份</li>
+          <li>AI 陪练与追问记录：{inventory.aiSessions} 条</li>
+          <li>已发布分享的本地记录：{inventory.shares} 条</li>
+          <li>体检快照：{inventory.checkupSnapshots} 条</li>
+        </ul>
+        <p className="pt-1 font-medium">浏览器轻量存储（localStorage）键名：</p>
+        {inventory.localStorageKeys.length > 0 ? (
+          <div className="flex flex-wrap gap-1">
+            {inventory.localStorageKeys.map((k) => (
+              <code key={k} className="rounded bg-background px-1.5 py-0.5 font-mono">
+                {k}
+              </code>
+            ))}
+          </div>
+        ) : (
+          <p className="text-muted-foreground">（已清空）</p>
+        )}
+        <p className="pt-1 text-muted-foreground">
+          以上即本站在你浏览器中保存的全部内容，你也可以在浏览器开发者工具中核实。
+        </p>
+        {wiped && (
+          <div className="space-y-2 rounded-md border border-border bg-background p-2">
+            <p className="w-fit rounded bg-success px-1.5 py-0.5 font-medium text-success-foreground">
+              已清除全部本地数据
+            </p>
+            <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+              <RefreshCw className="size-3.5" /> 刷新页面，从干净状态重新开始
+            </Button>
+          </div>
+        )}
+      </div>
+    );
+
+  const BodyWrapper = embedded ? "div" : "main";
+
   return (
     <div className={embedded ? "" : "min-h-screen"}>
       {!embedded && (
         <header className="border-b border-border">
           <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
-            <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
-              <Link href="/dashboard">
-                <ArrowLeft className="size-4" />
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/dashboard" aria-label="返回工作台">
+                <ArrowLeft className="size-4" /> 工作台
               </Link>
             </Button>
-            <span className="font-semibold">隐私说明</span>
+            <Button variant="ghost" size="sm" asChild>
+              <Link href="/" aria-label="返回首页">
+                <Home className="size-4" /> 首页
+              </Link>
+            </Button>
+            <span className="ml-1 font-semibold">隐私说明与请求检查器</span>
             <div className="ml-auto">
               <ThemeToggle />
             </div>
@@ -179,154 +235,98 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
         </header>
       )}
 
-      <main className="mx-auto max-w-2xl space-y-6 px-4 py-8">
-        {/* 隐私三句话 + 每条配「如何自证」入口（S5）。embedded 模式下由页面静态政策承载，此处省略 */}
+      <BodyWrapper className="mx-auto max-w-2xl space-y-6 px-4 py-8">
         {!embedded && (
-        <div className="space-y-3">
-          {PROMISES.map((p, idx) => (
-            <Card key={p.title}>
-              <CardContent className="flex items-start gap-3 p-4">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-                  <p.icon className="size-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="font-semibold">{p.title}</p>
-                  <p className="mt-1 text-sm text-muted-foreground">{p.body}</p>
+          <div className="space-y-3">
+            {PROMISES.map((p, idx) => (
+              <Card key={p.title}>
+                <CardContent className="flex items-start gap-3 p-4">
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                    <p.icon className="size-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{p.title}</p>
+                    <p className="mt-1 text-sm text-muted-foreground">{p.body}</p>
 
-                  {/* 承诺 1：一键存储清单 + 一键清除全部本地数据 */}
-                  {idx === 0 && (
-                    <div className="mt-3 space-y-3">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={toggleInventory}
-                          disabled={invLoading}
-                        >
-                          {invLoading ? (
-                            <Loader2 className="size-3.5 animate-spin" />
-                          ) : (
-                            <Database className="size-3.5" />
-                          )}
-                          {inventory || invLoading || invError
-                            ? "收起本机存储清单"
-                            : "查看本机存储清单"}
-                        </Button>
-                        <ConfirmDialog
-                          trigger={
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              className="text-destructive hover:text-destructive"
-                              disabled={wiping}
-                            >
-                              {wiping ? (
-                                <Loader2 className="size-3.5 animate-spin" />
-                              ) : (
-                                <Trash2 className="size-3.5" />
-                              )}
-                              一键清除全部本地数据
-                            </Button>
-                          }
-                          title="清除全部本地数据？"
-                          description="将删除本浏览器里的全部简历、首筛报告、分享记录、体检快照，以及设置与 API Key。删完无法找回——介意的话，先去设置页导出一份 JSON 备份。"
-                          confirmLabel="全部清除"
-                          onConfirm={() => void handleWipe()}
-                        />
-                      </div>
-
-                      {invError && (
-                        <p className="text-xs text-destructive">{invError}</p>
-                      )}
-
-                      {inventory && (
-                        <div className="space-y-2 rounded-lg bg-muted/50 p-3 text-xs">
-                          <p className="font-medium">
-                            IndexedDB（库：easy-resume）里只有这些：
-                          </p>
-                          <ul className="space-y-0.5 text-muted-foreground">
-                            <li>简历：{inventory.resumes} 条</li>
-                            <li>首筛报告：{inventory.reports} 条</li>
-                            <li>分享记录（本地凭证）：{inventory.shares} 条</li>
-                            <li>体检快照：{inventory.checkupSnapshots} 条</li>
-                          </ul>
-                          <p className="pt-1 font-medium">
-                            localStorage 里只有这些键：
-                          </p>
-                          {inventory.localStorageKeys.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {inventory.localStorageKeys.map((k) => (
-                                <code
-                                  key={k}
-                                  className="rounded bg-background px-1.5 py-0.5 font-mono"
-                                >
-                                  {k}
-                                </code>
-                              ))}
-                            </div>
-                          ) : (
-                            <p className="text-muted-foreground">（空）</p>
-                          )}
-                          <p className="pt-1 text-muted-foreground">
-                            就这些，没有别的。不放心可以打开浏览器开发者工具自己翻。
-                          </p>
-                          {wiped && (
-                            <div className="space-y-2 rounded-md border border-border bg-background p-2">
-                              <p className="font-medium text-success-foreground bg-success rounded px-1.5 py-0.5 w-fit">
-                                已清除全部本地数据
-                              </p>
+                    {idx === 0 && (
+                      <div className="mt-3 space-y-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={toggleInventory}
+                            disabled={invLoading}
+                          >
+                            {invLoading ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <Database className="size-3.5" />
+                            )}
+                            {inventory || invLoading || invError
+                              ? "收起本机存储清单"
+                              : "查看本机存储清单"}
+                          </Button>
+                          <ConfirmDialog
+                            trigger={
                               <Button
-                                size="sm"
                                 variant="outline"
-                                onClick={() => window.location.reload()}
+                                size="sm"
+                                className="text-destructive hover:text-destructive"
+                                disabled={wiping}
                               >
-                                <RefreshCw className="size-3.5" /> 刷新页面，从干净状态重新开始
+                                {wiping ? (
+                                  <Loader2 className="size-3.5 animate-spin" />
+                                ) : (
+                                  <Trash2 className="size-3.5" />
+                                )}
+                                一键清除全部本地数据
                               </Button>
-                            </div>
-                          )}
+                            }
+                            title="清除全部本地数据？"
+                            description={wipeWarningDescription}
+                            confirmLabel="确认全部清除"
+                            onConfirm={() => void handleWipe()}
+                          />
                         </div>
-                      )}
-                    </div>
-                  )}
+                        {invError && <p className="text-xs text-destructive">{invError}</p>}
+                        {renderInventoryBlock()}
+                      </div>
+                    )}
 
-                  {/* 承诺 2：锚点跳转请求检查器 */}
-                  {idx === 1 && (
-                    <div className="mt-3">
-                      <Button variant="outline" size="sm" onClick={scrollToInspector}>
-                        <Eye className="size-3.5" /> 口说无凭，看请求检查器
-                      </Button>
-                    </div>
-                  )}
+                    {idx === 1 && (
+                      <div className="mt-3">
+                        <Button variant="outline" size="sm" onClick={scrollToInspector}>
+                          <Eye className="size-3.5" /> 查看实际发送记录
+                        </Button>
+                      </div>
+                    )}
 
-                  {/* 承诺 3：跳设置页 BYOK，并如实注明代理模式的服务端边界 */}
-                  {idx === 2 && (
-                    <div className="mt-3 space-y-1.5">
-                      <Button variant="outline" size="sm" asChild>
-                        <Link href="/settings#ai-config">
-                          <ArrowUpRight className="size-3.5" /> 去设置里配置我的 Key
-                        </Link>
-                      </Button>
-                      <p className="text-xs text-muted-foreground">
-                        预设模型经 Easy Resume 的 /api/llm 无状态转发，以兼容不开放浏览器跨域的服务；
-                        自定义 OpenAI 兼容接口由浏览器直连。两种通道都会在下方检查器如实标出。
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+                    {idx === 2 && (
+                      <div className="mt-3 space-y-1.5">
+                        <Button variant="outline" size="sm" asChild>
+                          <Link href="/settings#ai-config">
+                            <ArrowUpRight className="size-3.5" /> 去设置页管理我的密钥
+                          </Link>
+                        </Button>
+                        <p className="text-xs text-muted-foreground">
+                          预设服务商通过本站接口临时中转（仅用于解决浏览器跨域限制，不记录请求正文或密钥）；
+                          自定义兼容接口由浏览器直连目标地址。两种通道都会在下方检查器如实标出。
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            ))}
+          </div>
         )}
 
-        {/* embedded 模式（隐私政策页）：承诺文案由页面静态政策承载，
-            这里直接给出「本机存储清单 + 一键清除」自证工具 */}
         {embedded && (
           <Card>
             <CardContent className="p-4">
               <p className="font-semibold">本机存储清单与一键清除</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                查看本浏览器 IndexedDB / localStorage 里实际存了什么，并可一键清空。
+                查看当前浏览器里实际保存的数据明细，并可随时一键彻底清空。
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="sm" onClick={toggleInventory} disabled={invLoading}>
@@ -350,78 +350,45 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
                     </Button>
                   }
                   title="清除全部本地数据？"
-                  description="将删除本浏览器里的全部简历、首筛报告、分享记录、体检快照，以及设置与 API Key。删完无法找回——介意的话，先去设置页导出一份 JSON 备份。"
-                  confirmLabel="全部清除"
+                  description={wipeWarningDescription}
+                  confirmLabel="确认全部清除"
                   onConfirm={() => void handleWipe()}
                 />
               </div>
               {invError && <p className="mt-2 text-xs text-destructive">{invError}</p>}
-              {inventory && (
-                <div className="mt-3 space-y-2 rounded-lg bg-muted/50 p-3 text-xs">
-                  <p className="font-medium">IndexedDB（库：easy-resume）里只有这些：</p>
-                  <ul className="space-y-0.5 text-muted-foreground">
-                    <li>简历：{inventory.resumes} 条</li>
-                    <li>首筛报告：{inventory.reports} 条</li>
-                    <li>分享记录（本地凭证）：{inventory.shares} 条</li>
-                    <li>体检快照：{inventory.checkupSnapshots} 条</li>
-                  </ul>
-                  <p className="pt-1 font-medium">localStorage 里只有这些键：</p>
-                  {inventory.localStorageKeys.length > 0 ? (
-                    <div className="flex flex-wrap gap-1">
-                      {inventory.localStorageKeys.map((k) => (
-                        <code key={k} className="rounded bg-background px-1.5 py-0.5 font-mono">
-                          {k}
-                        </code>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="text-muted-foreground">（空）</p>
-                  )}
-                  <p className="pt-1 text-muted-foreground">
-                    就这些，没有别的。不放心可以打开浏览器开发者工具自己翻。
-                  </p>
-                  {wiped && (
-                    <div className="space-y-2 rounded-md border border-border bg-background p-2">
-                      <p className="w-fit rounded bg-success px-1.5 py-0.5 font-medium text-success-foreground">
-                        已清除全部本地数据
-                      </p>
-                      <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-                        <RefreshCw className="size-3.5" /> 刷新页面，从干净状态重新开始
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
+              {renderInventoryBlock()}
             </CardContent>
           </Card>
         )}
 
-        {/* 网络请求检查器（E5.4 / S5：保留最近 N 条，可复制/导出） */}
+        {/* 网络请求检查器 */}
         <Card id="request-inspector" className="scroll-mt-4">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Eye className="size-4 text-primary" /> 网络请求检查器
             </CardTitle>
             <CardDescription>
-              可自行验证每次 AI 调用发送的内容。保留最近{" "}
-              {MAX_AI_REQUEST_RECORDS} 条（新到旧），更早的自动丢弃。
+              自动记录本机发起的全部 AI 请求（含首筛、深度体检、JD 语义、对话陪练、追问、单条改写、导入增强与连接测试），
+              保留最近 {MAX_AI_REQUEST_RECORDS} 条供你随时核查。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {records.length === 0 ? (
               <p className="text-sm text-muted-foreground">
-                还没有 AI 调用记录。做一次首筛后，这里会展示实际发送的内容。
+                还没有 AI 请求记录。运行任意 AI 功能后，这里会如实展示发送的脱敏内容与目标通道。
               </p>
             ) : (
               <>
                 {records.map((r, i) => (
-                  <div
-                    key={`${r.at}-${i}`}
-                    className="rounded-lg border border-border"
-                  >
+                  <div key={`${r.at}-${i}`} className="rounded-lg border border-border">
                     <div className="flex flex-wrap items-center gap-2 p-3 pb-2 text-xs">
                       <Badge variant="outline">{modeLabel(r)}</Badge>
-                      <Badge variant="outline">{r.agentCount} 个 Agent</Badge>
+                      {r.purpose && <Badge variant="secondary">{r.purpose}</Badge>}
+                      {r.model && (
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {r.model}
+                        </span>
+                      )}
                       <span className="text-muted-foreground">
                         {new Date(r.at).toLocaleString("zh-CN")}
                       </span>
@@ -462,7 +429,7 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
                       </div>
                     </div>
                     <p className="break-all px-3 pb-2 font-mono text-[11px] text-muted-foreground">
-                      → {r.endpoint || "未向任何模型服务发送（本地演示）"}
+                      → {r.endpoint || "未向任何模型服务发送（本地预览）"}
                     </p>
                     {expanded.has(i) && (
                       <pre className="mx-3 mb-3 max-h-56 overflow-auto whitespace-pre-wrap rounded-lg bg-muted/60 p-3 text-xs leading-relaxed">
@@ -474,16 +441,12 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
                 <div className="flex justify-end">
                   <ConfirmDialog
                     trigger={
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-muted-foreground"
-                      >
+                      <Button variant="ghost" size="sm" className="text-muted-foreground">
                         <Trash2 className="size-4" /> 清除全部记录
                       </Button>
                     }
                     title="清除全部请求记录？"
-                    description={`将立即删除本机保存的 ${records.length} 条 AI 调用证据，无法找回。`}
+                    description={`将立即删除本机保存的 ${records.length} 条 AI 调用记录，无法找回。`}
                     confirmLabel="清除"
                     onConfirm={() => {
                       clearAiRequests();
@@ -497,11 +460,30 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
           </CardContent>
         </Card>
 
-        <div className="rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
-          唯一例外：分享快照。当你主动点击「分享报告」时，服务端仅存储脱敏的报告
-          JSON（各 Agent 评语/关键词/分数），不含简历正文与姓名，30 天自动删除。
-        </div>
-      </main>
+        {/* 外部服务与服务端留存边界清单 */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Globe className="size-4 text-primary" /> 外部服务与服务端边界清单
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+            <p>
+              <span className="font-medium text-foreground">1. AI 模型接口：</span>
+              仅在你主动使用 AI 功能时请求你配置的模型服务商；预设服务商经本站接口临时中转不落盘，自定义兼容接口由浏览器直连。
+            </p>
+            <p>
+              <span className="font-medium text-foreground">2. GitHub 贡献图（可选）：</span>
+              仅当你在「基本信息」里填写了 GitHub 用户名并开启贡献图展示时，浏览器会直接请求{" "}
+              <code className="rounded bg-muted px-1">api.github.com</code>（或你配置的公开接口）拉取公开提交日历；不填写则零请求。
+            </p>
+            <p>
+              <span className="font-medium text-foreground">3. 公开分享快照（唯一服务端留存）：</span>
+              仅当你主动点击「分享报告」时，服务端会保存脱敏后的首筛结果（不含简历正文、姓名、联系方式），30 天后自动清理，你也可随时主动撤回。
+            </p>
+          </CardContent>
+        </Card>
+      </BodyWrapper>
     </div>
   );
 }

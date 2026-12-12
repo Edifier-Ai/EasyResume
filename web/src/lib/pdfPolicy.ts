@@ -1,5 +1,11 @@
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 export const MAX_PDF_PAGES = 20;
+/**
+ * 混合 PDF / 扫描件判定阈值（去空白字符数）：
+ * 单页文字层少于 80 字时（如只有页眉/页码/水印的扫描件）触发 OCR，
+ * ImportResumeDialog 与 pdfOcr 共享同一阈值，避免 40-79 字页眉导致跳过 OCR。
+ */
+export const PDF_OCR_PAGE_MIN_CHARS = 80;
 
 export type PdfLimitKind = "file_size" | "page_count";
 

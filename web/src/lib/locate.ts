@@ -1,15 +1,11 @@
+import { useEditor } from "./store";
+
 /**
- * 体检问题 / Agent 建议 / 预览点击 → 定位到编辑器对应分区或条目
- * （E2.2 / E3.5 / I2 / I3 一键定位）。
+ * 体检问题 / 招聘视角建议 / 预览点击 → 定位到编辑器对应分区或条目。
  *
- * - 通过 data-section-id / data-item-id 查找并滚动；传入 itemId 时优先定位条目。
- * - 高亮计时从滚动发起时开始，持续约 3.5s（I2：原 1.4s 太短，且曾在遮罩背后消耗）。
- * - 条目级定位额外做 1.6s 背景闪烁（I2-4 高亮片段第一步：先标出条目容器，
- *   后续可升级为 Tiptap decoration 精确到词）。
- * - 目标节点暂不可见（如移动端页签刚切换、弹窗刚关闭，DOM 尚在重排）时
- *   短暂轮询重试，避免 scrollIntoView 落在 display:none 节点上零反馈。
- *
- * 旧签名 locateSection(sectionId) 完全兼容（itemId 为可选第二参）。
+ * - 只匹配编辑器内可见节点（过滤 display:none 与预览画布 .resume-page 内的同名属性），
+ *   彻底避免桌面端命中隐藏节点导致定位静默失败。
+ * - 提供统一入口 locateResumeTarget：同步切移动端 edit 页签 + 选中并展开目标模块 + 滚动高亮。
  */
 
 const HIGHLIGHT_MS = 3500;
@@ -18,17 +14,33 @@ const RING_CLASSES = ["ring-2", "ring-primary", "ring-offset-2"];
 /** 条目背景闪烁用 primary 稀释色（编辑器卡片底色之上可见，暗黑模式同样成立） */
 const ITEM_FLASH_BG = "color-mix(in srgb, var(--primary) 14%, transparent)";
 
+function isVisibleEditorNode(el: HTMLElement): boolean {
+  if (el.closest(".resume-page")) return false;
+  return el.getClientRects().length > 0 && el.offsetParent !== null;
+}
+
+function findVisibleBySelector(selector: string): HTMLElement | null {
+  const editPanel = document.querySelector<HTMLElement>("[data-edit-panel]");
+  if (editPanel) {
+    const inside = editPanel.querySelectorAll<HTMLElement>(selector);
+    for (const el of inside) {
+      if (isVisibleEditorNode(el)) return el;
+    }
+  }
+  const all = document.querySelectorAll<HTMLElement>(selector);
+  for (const el of all) {
+    if (isVisibleEditorNode(el)) return el;
+  }
+  return null;
+}
+
 function findTarget(sectionId?: string, itemId?: string): HTMLElement | null {
   if (itemId) {
-    const item = document.querySelector<HTMLElement>(
-      `[data-item-id="${CSS.escape(itemId)}"]`
-    );
+    const item = findVisibleBySelector(`[data-item-id="${CSS.escape(itemId)}"]`);
     if (item) return item;
   }
   if (sectionId) {
-    return document.querySelector<HTMLElement>(
-      `[data-section-id="${CSS.escape(sectionId)}"]`
-    );
+    return findVisibleBySelector(`[data-section-id="${CSS.escape(sectionId)}"]`);
   }
   return null;
 }
@@ -50,16 +62,13 @@ function highlight(el: HTMLElement, isItem: boolean): void {
     }, ITEM_FLASH_MS + 300);
   }
 
-  // 计时从滚动发起此刻开始（不等待 smooth 滚动结束）
   window.setTimeout(() => {
     el.classList.remove(...RING_CLASSES);
   }, HIGHLIGHT_MS);
 }
 
 /**
- * 定位到编辑器中的分区（或条目）。
- * @param sectionId 目标分区 id（data-section-id）
- * @param itemId 可选目标条目 id（data-item-id，优先滚动到条目）
+ * 定位并高亮编辑器中的分区或条目。
  */
 export function locateSection(sectionId?: string, itemId?: string): void {
   if ((!sectionId && !itemId) || typeof document === "undefined") return;
@@ -67,12 +76,37 @@ export function locateSection(sectionId?: string, itemId?: string): void {
   let tries = 0;
   const attempt = () => {
     const el = findTarget(sectionId, itemId);
-    // getClientRects 为空的节点（display:none / 未渲染完成）滚动无反馈，重试
-    if (el && el.getClientRects().length > 0) {
+    if (el) {
       highlight(el, Boolean(itemId));
       return;
     }
-    if (++tries < 8) window.setTimeout(attempt, 50);
+    if (++tries < 12) window.setTimeout(attempt, 50);
   };
   attempt();
+}
+
+/**
+ * 统一定位入口（供体检面板、预览点击、首筛建议共用）：
+ * 1) 切移动端到 edit 页签
+ * 2) 选中并展开目标模块（不误折叠）
+ * 3) 等待 DOM 渲染后滚动并高亮可见编辑节点
+ */
+export function locateResumeTarget(sectionId?: string, itemId?: string): void {
+  const st = useEditor.getState();
+  if (st.mobileView !== "edit") st.setMobileView("edit");
+
+  let resolvedSectionId = sectionId;
+  if (!resolvedSectionId && itemId && st.resume) {
+    const owner = st.resume.sections.find((s) => s.items.some((i) => i.id === itemId));
+    if (owner) resolvedSectionId = owner.id;
+  }
+  if (resolvedSectionId) {
+    st.selectModuleForEdit(resolvedSectionId);
+  }
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      locateSection(resolvedSectionId, itemId);
+    });
+  });
 }

@@ -56,9 +56,9 @@ export const metadata: Metadata = {
     ],
     apple: { url: "/apple-icon.png", type: "image/png", sizes: "180x180" },
   },
-  alternates: {
-    canonical: "/",
-  },
+  // 注意：不在根 metadata 设置 alternates.canonical: "/"，
+  // 避免私密工作台路由（/dashboard /editor /settings /r）及 404 页错误继承首页 canonical。
+  // 首页与各公开内容页已通过各自 metadata / seoPage() 显式声明自身 canonical。
   openGraph: {
     title: `${SITE_NAME} · ${SITE_NAME_ZH}`,
     description: SITE_DESCRIPTION,
@@ -71,7 +71,7 @@ export const metadata: Metadata = {
         url: SITE_OG_IMAGE,
         width: 1200,
         height: 630,
-        alt: `${SITE_NAME} · Local First AI 简历陪练`,
+        alt: `${SITE_NAME} · ${SITE_NAME_ZH}`,
       },
     ],
   },

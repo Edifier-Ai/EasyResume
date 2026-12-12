@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import type { ShareSnapshot } from "./types";
 import { AGENTS } from "./agents";
 import { SITE_NAME, SITE_NAME_ZH, SITE_URL } from "./site";
@@ -361,29 +360,22 @@ export async function generateScreeningCard(
   ctx.fillStyle = "#cbd5e1";
   ctx.fillText("位 HR 通过初筛", 90 + passW + slashW, 470);
 
-  // 5 枚徽章横排（各带 过/未过 态）
+  // 5 枚徽章横排（严格按 AGENTS 顺序匹配 agentId，隐藏某位时绝不重复绘制同一头像）
   const badgeR = 76;
   const badgeY = 660;
   const margin = 60;
-  const step = (W - margin * 2) / 5;
-  const results = snapshot.results;
-  for (let i = 0; i < 5; i++) {
-    const r = results[i];
+  const step = (W - margin * 2) / AGENTS.length;
+  const resultsByAgent = new Map(snapshot.results.map((r) => [r.agentId, r] as const));
+  for (let i = 0; i < AGENTS.length; i++) {
+    const agent = AGENTS[i];
+    const r = resultsByAgent.get(agent.id);
     const cx = margin + step * i + step / 2;
-    const dimmed = r ? !r.passed : true;
+    const dimmed = !r || !r.passed;
     ctx.save();
-    if (dimmed) ctx.globalAlpha = 0.45;
-    const agentId = r?.agentId ?? AGENTS[i].id;
-    const avatarImage = avatarImages.get(agentId);
+    if (dimmed) ctx.globalAlpha = r ? 0.45 : 0.25;
+    const avatarImage = avatarImages.get(agent.id);
     if (avatarImage) {
-      drawRoundImage(
-        ctx,
-        avatarImage,
-        cx,
-        badgeY,
-        badgeR,
-        AGENTS.find((agent) => agent.id === agentId)?.accentColor ?? "#94a3b8"
-      );
+      drawRoundImage(ctx, avatarImage, cx, badgeY, badgeR, agent.accentColor ?? "#94a3b8");
     }
     ctx.restore();
 
@@ -399,7 +391,7 @@ export async function generateScreeningCard(
       ctx.fillText(`${r.firstImpressionScore} 分`, cx, statusY + 40);
     } else {
       ctx.fillStyle = "#64748b";
-      ctx.fillText("—", cx, statusY);
+      ctx.fillText("已隐藏", cx, statusY);
     }
     ctx.textAlign = "left";
   }
@@ -445,6 +437,7 @@ export async function generateScreeningCard(
   ctx.fillStyle = "#ffffff";
   roundRect(ctx, qrX, qrY, qrPad, qrPad, 16);
   ctx.fill();
+  const QRCode = (await import("qrcode")).default;
   const qrCanvas = document.createElement("canvas");
   await QRCode.toCanvas(qrCanvas, linkUrl, {
     width: (qrPad - 20) * 2,
@@ -459,7 +452,7 @@ export async function generateScreeningCard(
   ctx.fillText("你的简历能过几关？", textX, qrY + 52);
   ctx.font = `28px ${FONT}`;
   ctx.fillStyle = "#93c5fd";
-  ctx.fillText("免费在线简历制作 + AI 体检 + 5 位 HR 首筛 →", textX, qrY + 96);
+  ctx.fillText("本地体检开箱免费 · 配置 API 体验 5 种招聘视角首筛 →", textX, qrY + 96);
   ctx.font = `22px ${FONT}`;
   ctx.fillStyle = "#94a3b8";
   ctx.fillText(truncateToWidth(ctx, linkUrl, W - textX - 60), textX, qrY + 132);

@@ -10,6 +10,7 @@ import {
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
   title: "工作经历怎么写：结构、动词与量化（附改写对照）",
@@ -45,16 +46,17 @@ const REWRITES = [
 ];
 
 export default function WorkExperienceGuidePage() {
+  const updated = getStaticRouteLastModified("/guides/work-experience");
   return (
-    <div className="min-h-screen">
+    <div>
       <ContentHero
         badge="写作指南"
         title="工作经历怎么写：让每条都有分量"
-        desc="工作经历是简历的心脏，也是 HR 六秒首筛时最先扫的部分。本指南给出可直接套用的结构、动词与量化写法，附真实的前后改写对照。"
+        desc="工作经历是 HR 扫读时最先落眼的区域。下面用真实改写对照，拆解怎样把平淡的职责流水账改成有说服力的成果句。"
         back={{ href: "/guides", label: "返回指南中心" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-14" method="写法与体检引擎的成果证据/弱动词规则一致" article={{ title: "工作经历怎么写：让每条都有分量", path: "/guides/work-experience" }} />
+        <Byline updated={updated} method="写法与体检引擎的成果证据/弱动词规则一致" article={{ title: "工作经历怎么写：让每条都有分量", path: "/guides/work-experience" }} />
 
         <Tldr>
           工作经历按「公司 · 职位 · 时间 · 成果」四要素写，每条成果用强动词开头并量化结果；

@@ -7,6 +7,19 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  React.useEffect(() => {
+    if (
+      process.env.NODE_ENV !== "production" ||
+      typeof window === "undefined" ||
+      !("serviceWorker" in navigator)
+    ) {
+      return;
+    }
+    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+      // 忽略无痕/受限环境下的 Service Worker 注册失败
+    });
+  }, []);
+
   return (
     <NextThemesProvider
       attribute="class"

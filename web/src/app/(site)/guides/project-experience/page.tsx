@@ -10,6 +10,7 @@ import {
   ContentCta,
   RelatedLinks,
 } from "@/components/content/ContentPage";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
   title: "项目经历怎么写：突出你的贡献与可验证结果",
@@ -22,16 +23,17 @@ export const metadata = seoPage({
 });
 
 export default function ProjectExperienceGuidePage() {
+  const updated = getStaticRouteLastModified("/guides/project-experience");
   return (
-    <div className="min-h-screen">
+    <div>
       <ContentHero
         badge="写作指南"
         title="项目经历怎么写：写出「你」的那部分"
-        desc="对应届生和技术岗，项目经历往往比工作经历更能说明问题。关键区别在于：写清你独立完成了什么，而不是团队整体的辉煌。"
+        desc="对应届生、转行者与技术岗来说，项目经历往往最能直接证明工程与落地能力。"
         back={{ href: "/guides", label: "返回指南中心" }}
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-        <Byline updated="2026-08-14" method="写法与体检引擎的成果证据规则一致" article={{ title: "项目经历怎么写：写出「你」的那部分", path: "/guides/project-experience" }} />
+        <Byline updated={updated} method="写法与体检引擎的成果证据规则一致" article={{ title: "项目经历怎么写：写出「你」的那部分", path: "/guides/project-experience" }} />
 
         <Tldr>
           项目条目 = 项目是什么 + 你做了什么 + 可验证的结果。关键是写清「你独立完成了什么」，

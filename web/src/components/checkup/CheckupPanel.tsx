@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
 import {
   ChevronDown,
@@ -15,6 +16,7 @@ import {
   CheckCircle2,
   Crosshair,
   Copy,
+  KeyRound,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -40,10 +42,9 @@ import {
   isResumeReadyForScreening,
   useScreening,
   isReportStale,
-  describeScreeningMode,
 } from "@/lib/screening";
 import { AGENTS } from "@/lib/agents";
-import { locateSection } from "@/lib/locate";
+import { locateResumeTarget } from "@/lib/locate";
 import { RewriteButton } from "./RewriteButton";
 import { saveCheckupSnapshot } from "@/lib/db";
 import { hashResumeContent } from "@/lib/schema";
@@ -54,15 +55,27 @@ import {
   AgentAvatarGroup,
   ScoreRing,
 } from "@/components/shared/Animated";
+import { QuickAiConfigDialog } from "@/components/settings/QuickAiConfigDialog";
 import type {
   CheckupDimensionId,
   CheckupIssue,
   CheckupReport,
   Resume,
 } from "@/lib/types";
-import { ScreeningDialog } from "@/components/screening/ScreeningDialog";
-import { AiCoachDialog } from "./AiCoachDialog";
 import { AnalysisProfileCard } from "./AnalysisProfileCard";
+
+const ScreeningDialog = dynamic(
+  () =>
+    import("@/components/screening/ScreeningDialog").then(
+      (m) => m.ScreeningDialog
+    ),
+  { ssr: false }
+);
+
+const AiCoachDialog = dynamic(
+  () => import("./AiCoachDialog").then((m) => m.AiCoachDialog),
+  { ssr: false }
+);
 
 /** I7-4：error 用红色 CircleAlert，与 warn 的三角拉开层级 */
 function IssueIcon({ severity }: { severity: CheckupIssue["severity"] }) {
@@ -100,24 +113,23 @@ export function CheckupPanel() {
   const [screeningOpen, setScreeningOpen] = useState(false);
   const [gateOpen, setGateOpen] = useState(false);
   const [aiCoachOpen, setAiCoachOpen] = useState(false);
+  const [coachInitialPrompt, setCoachInitialPrompt] = useState<string | null>(null);
+  const [quickConfigOpen, setQuickConfigOpen] = useState(false);
   const [delta, setDelta] = useState<number | null>(null);
   const [focusedDimension, setFocusedDimension] =
     useState<CheckupDimensionId | null>(null);
-  // 紧凑化：问题清单/正向提示/全绿态收进「展开详情」，默认只露摘要条
   const [issuesExpanded, setIssuesExpanded] = useState(false);
-  // AI 首筛卡（高阶/低频）默认收成一行，点击展开完整卡
   const [aiExpanded, setAiExpanded] = useState(false);
-  // JD 匹配卡：会话态即可（JD 不落库，关掉/切简历即清）
   const [jdExpanded, setJdExpanded] = useState(false);
   const [jdText, setJdText] = useState("");
   const [jdResult, setJdResult] = useState<JdMatchResult | null>(null);
   const [jdError, setJdError] = useState<string | null>(null);
+  const jdResumeIdRef = useRef<string | null>(null);
+  const jdActiveRef = useRef(false);
 
-  // I7-5：上一份 report —— 「+N ↑」回血与 60/80 里程碑的基线
   const prevReportRef = useRef<CheckupReport | null>(null);
   const lastResumeIdRef = useRef<string | null>(null);
   const deltaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // F3-2：快照节流状态
   const snapMetaRef = useRef<{
     total: number;
     issueCount: number;
@@ -125,6 +137,38 @@ export function CheckupPanel() {
   } | null>(null);
   const snapLastWriteRef = useRef(0);
   const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const resumeId = resume?.id ?? null;
+
+  // 切换简历时清空 JD 匹配状态，避免 A 简历的 JD 结果残留到 B 简历
+  useEffect(() => {
+    if (!resumeId) return;
+    const prevId = jdResumeIdRef.current;
+    jdResumeIdRef.current = resumeId;
+    if (prevId !== null && prevId !== resumeId) {
+      const timer = window.setTimeout(() => {
+        setJdText("");
+        setJdResult(null);
+        setJdError(null);
+        jdActiveRef.current = false;
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+  }, [resumeId]);
+
+  // 已激活 JD 匹配后，修改简历正文自动防抖重算匹配度
+  useEffect(() => {
+    if (!resume || !jdActiveRef.current) return;
+    const trimmed = jdText.trim();
+    if (trimmed.replace(/\s+/g, "").length < 30) return;
+    const timer = window.setTimeout(() => {
+      const updated = analyzeJdMatch(trimmed, resume);
+      if (updated && updated.jdKeywords.length > 0) {
+        setJdResult(updated);
+      }
+    }, 600);
+    return () => window.clearTimeout(timer);
+  }, [resume, jdText]);
 
   const writeSnapshot = useCallback((target: Resume, rep: CheckupReport) => {
     const contentHash = hashResumeContent(target);
@@ -310,24 +354,8 @@ export function CheckupPanel() {
   const belowGate = report ? report.total < SCREENING_GATE_MIN_TOTAL : false;
   const shouldSoftGate = gate.ready && (errorIssues.length > 0 || belowGate);
 
-  // I2-1：移动端体检页签的编辑区 display:none —— 先切回 edit 页签，
-  // 等一帧渲染完成再定位（locate.ts 自带隐藏节点重试兜底）
   const locateIssue = (issue: CheckupIssue) => {
-    const st = useEditor.getState();
-    st.setMobileView("edit");
-
-    // 桌面三栏只渲染选中模块的编辑卡：定位前先把目标模块选中并展开，
-    // 否则目标条目的 data-item-id 节点根本没渲染，locateSection 找不到
     const sid = issue.targetSectionId;
-    if (sid) {
-      if (st.selectedModule !== sid) {
-        st.setSelectedModule(sid);
-      } else if (st.moduleCollapsed) {
-        st.setSelectedModule(sid); // 已选中但折叠：再点一次展开
-      }
-    }
-
-    // 隐藏条目/分区提示（定位仍能落到编辑器里的条目节点，只是它在预览里不渲染）
     const sec = resume.sections.find((s) => s.id === sid);
     const itm = sec?.items.find((i) => i.id === issue.targetItemId);
     const secHidden = sec && (sec.visible ?? true) === false;
@@ -339,12 +367,7 @@ export function CheckupPanel() {
           : "该条目当前隐藏，已为你定位到编辑区"
       );
     }
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        locateSection(issue.targetSectionId, issue.targetItemId);
-      });
-    });
+    locateResumeTarget(issue.targetSectionId, issue.targetItemId);
   };
 
   const launchScreening = () => {
@@ -358,21 +381,25 @@ export function CheckupPanel() {
     if (!trimmed) {
       setJdError("先粘贴一段岗位 JD 再分析");
       setJdResult(null);
+      jdActiveRef.current = false;
       return;
     }
     if (trimmed.replace(/\s+/g, "").length < 30) {
       setJdError("JD 太短（不足 30 字），关键词提取不可靠，多贴几行职责/要求");
       setJdResult(null);
+      jdActiveRef.current = false;
       return;
     }
     const result = analyzeJdMatch(trimmed, resume);
     if (!result || result.jdKeywords.length === 0) {
       setJdError("没能从这段 JD 提取到有效关键词，换一段包含职责/任职要求的文本试试");
       setJdResult(null);
+      jdActiveRef.current = false;
       return;
     }
     setJdError(null);
     setJdResult(result);
+    jdActiveRef.current = true;
     if (result.jdKeywords.length < 3) {
       setJdError("只提取到很少关键词，匹配度仅供参考；建议贴完整的 JD（含任职要求）");
     }
@@ -538,7 +565,10 @@ export function CheckupPanel() {
                                 {issue.quickFix.label}
                               </button>
                             ) : issue.rewriteKind ? (
-                              <RewriteButton issue={issue} />
+                              <RewriteButton
+                                issue={issue}
+                                onOpenQuickConfig={() => setQuickConfigOpen(true)}
+                              />
                             ) : null}
                           </motion.div>
                         ))}
@@ -606,7 +636,7 @@ export function CheckupPanel() {
                       allGreen && !running && "animate-sparkle-breathe"
                     )}
                   />
-                  <span className="text-xs font-medium">5 位大厂 HR 首筛</span>
+                  <span className="text-xs font-medium">5 种招聘视角首筛</span>
                   {!aiExpanded && !doneReport && (
                     <span className="text-[11px] text-muted-foreground">· 一键初筛</span>
                   )}
@@ -646,19 +676,33 @@ export function CheckupPanel() {
                         title={gate.ready ? undefined : gate.reason}
                       >
                         <Sparkles className="size-3.5" />
-                        {running ? "5 位 HR 正在看…" : "让 HR 看看你的简历"}
+                        {running
+                          ? "5 种招聘视角正在初筛…"
+                          : byokActive
+                            ? "开始真实首筛"
+                            : "查看首筛效果预览"}
                       </Button>
                     )}
                     {!gate.ready && (
                       <p className="mt-1 text-[11px] text-warning">{gate.reason}</p>
                     )}
-                    <p className="mt-1.5 flex items-center gap-1 text-[11px] text-muted-foreground" title={byokActive ? "主动运行真实 AI 时，会发送任务所需的简历内容" : "当前为本地效果预览"}>
-                      <Lock className="size-3 shrink-0" />
-                      {byokActive ? "真实模型" : "仅效果预览"}
-                      <span aria-hidden>·</span>
-                      {describeScreeningMode()}
-                      <span aria-hidden>·</span>{byokActive ? "按需发送到模型" : "数据不出本地"}
-                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
+                      <span className="flex items-center gap-1">
+                        <Lock className="size-3 shrink-0" />
+                        {byokActive
+                          ? `真实模型（${useSettings.getState().model}）· 发送前自动脱敏`
+                          : "未配置 API · 仅效果预览，数据不出本地"}
+                      </span>
+                      {!byokActive && (
+                        <button
+                          type="button"
+                          onClick={() => setQuickConfigOpen(true)}
+                          className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
+                        >
+                          <KeyRound className="size-3" /> 快捷配置
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
               </div>
@@ -903,6 +947,10 @@ export function CheckupPanel() {
         resume={resume}
         open={screeningOpen}
         onOpenChange={setScreeningOpen}
+        onSendToCoach={(prompt) => {
+          setCoachInitialPrompt(prompt);
+          setAiCoachOpen(true);
+        }}
       />
       {report && (
         <AiCoachDialog
@@ -913,8 +961,14 @@ export function CheckupPanel() {
           jdBaseline={jdResult}
           open={aiCoachOpen}
           onOpenChange={setAiCoachOpen}
+          initialPrompt={coachInitialPrompt}
+          onInitialPromptConsumed={() => setCoachInitialPrompt(null)}
         />
       )}
+      <QuickAiConfigDialog
+        open={quickConfigOpen}
+        onOpenChange={setQuickConfigOpen}
+      />
     </div>
   );
 }

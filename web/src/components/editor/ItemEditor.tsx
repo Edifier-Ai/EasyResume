@@ -24,6 +24,7 @@ interface ItemEditorProps {
 export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps) {
   const updateItem = useEditor((s) => s.updateItem);
   const updateItemText = useEditor((s) => s.updateItemText);
+  const syncItemTextWithoutHistory = useEditor((s) => s.syncItemTextWithoutHistory);
   const resumeId = useEditor((s) => s.resume?.id);
   const [dateError, setDateError] = useState<string | null>(null);
 
@@ -98,7 +99,7 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
 
       {showDates && (
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Input
               type="month"
               value={item.dates?.start ?? ""}
@@ -110,7 +111,10 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
               }}
               onBlur={checkDates}
               aria-invalid={!!dateError}
-              className={cn("h-8 w-40 text-xs", dateError && "border-destructive focus-visible:ring-destructive/40")}
+              className={cn(
+                "h-8 min-w-[130px] flex-1 text-xs sm:w-40 sm:flex-none",
+                dateError && "border-destructive focus-visible:ring-destructive/40"
+              )}
               aria-label="开始时间"
             />
             <span className="text-xs text-muted-foreground">至</span>
@@ -125,7 +129,10 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
               }}
               onBlur={checkDates}
               aria-invalid={!!dateError}
-              className={cn("h-8 w-40 text-xs", dateError && "border-destructive focus-visible:ring-destructive/40")}
+              className={cn(
+                "h-8 min-w-[130px] flex-1 text-xs sm:w-40 sm:flex-none",
+                dateError && "border-destructive focus-visible:ring-destructive/40"
+              )}
               placeholder="留空 = 至今"
               aria-label="结束时间"
             />
@@ -147,6 +154,7 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
       <RichTextEditor
         content={item.text}
         onChange={(html) => updateItemText(sectionId, item.id, html)}
+        onHistorySync={(html) => syncItemTextWithoutHistory(sectionId, item.id, html)}
         resumeId={resumeId}
         sectionId={sectionId}
         itemId={item.id}

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Lightbulb, Briefcase, FolderGit2, Award, ArrowRight, UserRound } from "lucide-react";
+import { Lightbulb, Briefcase, FolderGit2, Award, ArrowRight, UserRound, GraduationCap } from "lucide-react";
 import { seoPage } from "@/lib/seo";
 import {
   SectionTitle,
@@ -13,6 +13,7 @@ import {
 } from "@/components/content/ContentPage";
 import { Button } from "@/components/ui/button";
 import { RESUME_EXAMPLES, getResumeExample } from "@/lib/content/examples";
+import { EXAMPLE_CONTENT_LAST_MODIFIED } from "@/lib/site";
 
 export function generateStaticParams() {
   return RESUME_EXAMPLES.map((e) => ({ role: e.slug }));
@@ -28,9 +29,9 @@ export async function generateMetadata({
   if (!e) return { title: "示例不存在", robots: { index: false } };
   return seoPage({
     title: `${e.title}简历示例（完整范文 + 写法要点）`,
-    description: `${e.title}简历完整示例：${e.tagline}。含自我评价、量化工作/项目经历与写法要点，适合${e.audience}。演示「动作 + 量化结果」的正确表达。`,
+    description: `${e.title}简历完整示例：${e.tagline}。含自我评价、量化工作/项目经历与写法要点，适合${e.audience}。支持一键带入编辑器改写。`,
     path: `/resume-examples/${e.slug}`,
-    ogDescription: `${e.title}简历完整范文：${e.tagline}，每条经历都量化，可直接参考。`,
+    ogDescription: `${e.title}简历完整范文：${e.tagline}，每条经历都量化，支持一键带入编辑器。`,
     keywords: ["简历示例", "简历范文", `${e.title}简历`, `${e.title}简历模板`],
     type: "article",
   });
@@ -46,14 +47,51 @@ export default async function ResumeExampleDetailPage({
   if (!e) notFound();
 
   const others = RESUME_EXAMPLES.filter((x) => x.slug !== e.slug).slice(0, 3);
+  const dashboardHref = `/dashboard?example=${e.slug}`;
+
+  const educationBlock = e.education && e.education.length > 0 ? (
+    <section className="space-y-4">
+      <SectionTitle>
+        <span className="inline-flex items-center gap-2">
+          <GraduationCap className="size-5 text-primary" /> 教育背景
+        </span>
+      </SectionTitle>
+      <div className="space-y-4">
+        {e.education.map((edu) => (
+          <div key={`${edu.school}-${edu.period}`} className="rounded-xl border border-border bg-card p-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <p className="font-semibold">
+                {edu.school}{" "}
+                <span className="font-normal text-muted-foreground">
+                  · {edu.major} · {edu.degree}
+                  {edu.gpa ? ` · GPA ${edu.gpa}` : ""}
+                </span>
+              </p>
+              <p className="text-xs tabular-nums text-muted-foreground">{edu.period}</p>
+            </div>
+            {edu.points && edu.points.length > 0 && (
+              <ul className="mt-3 space-y-1.5">
+                {edu.points.map((d) => (
+                  <li key={d} className="flex items-start gap-2 text-sm text-foreground/90">
+                    <span className="mt-2 size-1 shrink-0 rounded-full bg-foreground/40" />
+                    {d}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  ) : null;
 
   return (
-    <div className="min-h-screen">
+    <div>
       {/* 页头 */}
       <div className="border-b border-border bg-muted/30">
         <div className="mx-auto max-w-3xl px-4 pb-10 pt-10 sm:pt-14">
           <Link href="/resume-examples" className="text-xs text-muted-foreground hover:text-foreground">
-            ← 返回简历示例库
+            ← 返回简历范文库
           </Link>
           <div className="mt-4 flex items-center gap-2 text-xs text-muted-foreground">
             <span className="rounded-full bg-primary/10 px-2.5 py-1 font-medium text-primary">{e.title}</span>
@@ -64,15 +102,19 @@ export default async function ResumeExampleDetailPage({
           </h1>
           <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{e.tagline}</p>
           <Button size="lg" asChild className="mt-6 h-11 px-6 text-base">
-            <Link href="/dashboard">
-              参考此例，免费做我的简历 <ArrowRight className="size-4" />
+            <Link href={dashboardHref}>
+              带入此范文，开始改写我的简历 <ArrowRight className="size-4" />
             </Link>
           </Button>
         </div>
       </div>
 
       <div className="mx-auto max-w-3xl space-y-10 px-4 py-12">
-        <Byline updated="2026-08-09" method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements" article={{ title: `${e.title}简历示例`, path: `/resume-examples/${e.slug}` }} />
+        <Byline
+          updated={EXAMPLE_CONTENT_LAST_MODIFIED}
+          method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements"
+          article={{ title: `${e.title}简历示例`, path: `/resume-examples/${e.slug}` }}
+        />
 
         <Tldr>{e.tldr}</Tldr>
 
@@ -105,11 +147,14 @@ export default async function ResumeExampleDetailPage({
           </blockquote>
         </section>
 
-        {/* 工作经历 */}
+        {/* 应届生范文将教育背景置顶展示 */}
+        {e.slug === "fresh-graduate" ? educationBlock : null}
+
+        {/* 工作/实习经历 */}
         <section className="space-y-4">
           <SectionTitle>
             <span className="inline-flex items-center gap-2">
-              <Briefcase className="size-5 text-primary" /> 工作经历
+              <Briefcase className="size-5 text-primary" /> {e.slug === "fresh-graduate" ? "实习经历" : "工作经历"}
             </span>
           </SectionTitle>
           <div className="space-y-4">
@@ -160,6 +205,9 @@ export default async function ResumeExampleDetailPage({
           </div>
         </section>
 
+        {/* 非应届生范文将教育背景放在项目经历之后 */}
+        {e.slug !== "fresh-graduate" ? educationBlock : null}
+
         {/* 技能 */}
         <section className="space-y-3">
           <SectionTitle>
@@ -195,13 +243,15 @@ export default async function ResumeExampleDetailPage({
         </section>
 
         <ContentCta
-          title="参考这份示例，免费做你的简历"
-          desc="无需注册，数据只存本地。写完先体检，再用 5种招聘视角的 AI 模拟首筛挑刺。"
+          title={`套用这份${e.title}范文，开始改写`}
+          desc="无需注册，数据只存本地。点击后自动将范文载入新简历，再跑本地七维体检与 5 种招聘视角首筛。"
+          href={dashboardHref}
+          buttonLabel={`带入「${e.title}」范文`}
         />
 
         <RelatedLinks
           links={[
-            { href: "/resume-examples", label: "简历示例库" },
+            { href: "/resume-examples", label: "简历范文库" },
             { href: "/guides/quantify-achievements", label: "如何量化你的工作成果" },
             { href: "/guides/work-experience", label: "工作经历怎么写" },
             { href: "/resume-templates", label: "12 套简历模板" },

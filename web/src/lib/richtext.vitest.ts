@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { htmlToLines, htmlToText } from "./richtext";
+import { htmlToLines, htmlToText, parseRichTextBlocks } from "./richtext";
 
 describe("htmlToLines without a DOM", () => {
   it("splits editor HTML into paragraphs and bullet lines", () => {
@@ -16,5 +16,20 @@ describe("htmlToLines without a DOM", () => {
 
   it("returns nothing for empty input", () => {
     expect(htmlToLines("")).toEqual([]);
+  });
+
+  it("parses structured rich text blocks with inline styles, links, ordered lists, and no double entity decoding", () => {
+    const blocks = parseRichTextBlocks(
+      '<p style="text-align: center"><strong>加粗</strong>与<em>斜体</em>和<a href="https://example.com">链接</a> &amp;lt;tag&amp;gt;</p><ol><li>第一项</li><li>第二项</li></ol>'
+    );
+    expect(blocks).toHaveLength(3);
+    expect(blocks[0].kind).toBe("paragraph");
+    expect(blocks[0].align).toBe("center");
+    expect(blocks[0].spans.some((r) => r.bold && r.text === "加粗")).toBe(true);
+    expect(blocks[0].spans.some((r) => r.italic && r.text === "斜体")).toBe(true);
+    expect(blocks[0].spans.some((r) => r.href === "https://example.com")).toBe(true);
+    expect(blocks[0].spans.map((r) => r.text).join("")).toContain("&lt;tag&gt;");
+    expect(blocks[1]).toMatchObject({ kind: "listItem", listType: "ol", order: 1 });
+    expect(blocks[2]).toMatchObject({ kind: "listItem", listType: "ol", order: 2 });
   });
 });

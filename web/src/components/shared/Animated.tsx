@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { AGENTS } from "@/lib/agents";
 import { cn } from "@/lib/utils";
 import { HrAvatar } from "@/components/screening/HrAvatar";
@@ -15,9 +15,7 @@ export function scoreHex(score: number): string {
 }
 
 /**
- * 得分 → 文字色主题变量名（I6-4：分数作「文字色」时必须过 AA 对比度，
- * 白卡上直接用 scoreHex 约 2.4:1 不达标；globals.css 提供 --score-text-*
- * light/dark 两套取值）。用法：style={{ color: `var(${scoreTextColor(s)})` }}
+ * 得分 → 文字色主题变量名（对比度达标 AA）
  */
 export function scoreTextColor(score: number): string {
   if (score >= 80) return "--score-text-high";
@@ -27,8 +25,7 @@ export function scoreTextColor(score: number): string {
 }
 
 /**
- * 分数圆环（I7-1：自首页 Features 提取共享，供体检面板总分复用）。
- * size 控制渲染尺寸（viewBox 固定 80），label 传 null 隐藏中心文案。
+ * 分数圆环
  */
 export function ScoreRing({
   score,
@@ -39,7 +36,6 @@ export function ScoreRing({
 }: {
   score: number;
   size?: number;
-  /** 圆环中心的说明文案；传 null 只留数字 */
   label?: string | null;
   numberClassName?: string;
   className?: string;
@@ -73,7 +69,7 @@ export function ScoreRing({
   );
 }
 
-/** 数字滚动（count-up），挂载时从 0 滚到目标，变化时从旧值滚到新值 */
+/** 数字滚动（count-up），在 prefers-reduced-motion 下直接显示目标值 */
 export function AnimatedNumber({
   value,
   className,
@@ -83,13 +79,15 @@ export function AnimatedNumber({
   className?: string;
   duration?: number;
 }) {
-  const [display, setDisplay] = useState(0);
-  const fromRef = useRef(0);
+  const reducedMotion = useReducedMotion();
+  const [display, setDisplay] = useState(value);
+  const fromRef = useRef(value);
 
   useEffect(() => {
     const from = fromRef.current;
     const to = value;
-    if (from === to) {
+    if (reducedMotion || from === to) {
+      fromRef.current = to;
       setDisplay(to);
       return;
     }
@@ -104,12 +102,12 @@ export function AnimatedNumber({
     };
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
-  }, [value, duration]);
+  }, [value, duration, reducedMotion]);
 
-  return <span className={cn("tabular-nums", className)}>{display}</span>;
+  return <span className={cn("tabular-nums", className)}>{reducedMotion ? value : display}</span>;
 }
 
-/** 弹性进度条：宽度 spring 过渡，颜色随得分变化 */
+/** 弹性进度条：尊重系统减弱动态效果设置 */
 export function AnimatedBar({
   value,
   className,
@@ -119,20 +117,26 @@ export function AnimatedBar({
   className?: string;
   color?: string;
 }) {
+  const reducedMotion = useReducedMotion();
+  const pct = `${Math.max(0, Math.min(100, value))}%`;
   return (
     <div className={cn("h-1.5 w-full overflow-hidden rounded-full bg-muted", className)}>
       <motion.div
         className="h-full rounded-full"
         style={{ backgroundColor: color ?? scoreHex(value) }}
-        initial={{ width: 0 }}
-        animate={{ width: `${Math.max(0, Math.min(100, value))}%` }}
-        transition={{ type: "spring", stiffness: 120, damping: 22 }}
+        initial={reducedMotion ? { width: pct } : { width: 0 }}
+        animate={{ width: pct }}
+        transition={
+          reducedMotion
+            ? { duration: 0 }
+            : { type: "spring", stiffness: 120, damping: 22 }
+        }
       />
     </div>
   );
 }
 
-/** HR 头像群：stagger 弹入；active 时轻微脉冲，体现"多位 HR 正在参与" */
+/** HR 头像群：在 prefers-reduced-motion 下禁用弹入和脉冲 */
 export function AgentAvatarGroup({
   active = false,
   size = 26,
@@ -142,18 +146,23 @@ export function AgentAvatarGroup({
   size?: number;
   className?: string;
 }) {
+  const reducedMotion = useReducedMotion();
   return (
     <div className={cn("flex items-center -space-x-1.5", className)}>
       {AGENTS.map((a, i) => (
         <motion.span
           key={a.id}
-          initial={{ opacity: 0, scale: 0.4 }}
+          initial={reducedMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.4 }}
           animate={{ opacity: 1, scale: 1 }}
-          transition={{ delay: i * 0.06, type: "spring", stiffness: 320, damping: 20 }}
+          transition={
+            reducedMotion
+              ? { duration: 0 }
+              : { delay: i * 0.06, type: "spring", stiffness: 320, damping: 20 }
+          }
           title={a.displayName}
           className={cn(
             "relative flex select-none items-center justify-center overflow-hidden rounded-full ring-2 ring-background",
-            active && "animate-pulse"
+            active && !reducedMotion && "animate-pulse"
           )}
           style={{
             width: size,
@@ -167,7 +176,7 @@ export function AgentAvatarGroup({
   );
 }
 
-/** 通用渐入容器（opacity + 轻微上移）。纯 CSS @keyframes（compositor 驱动），无焦点/后台也能播 */
+/** 通用渐入容器（CSS animations 在 globals.css 中配合 prefers-reduced-motion 自动停用） */
 export function FadeIn({
   children,
   delay = 0,
@@ -176,13 +185,14 @@ export function FadeIn({
   children: React.ReactNode;
   delay?: number;
   className?: string;
-  /** @deprecated 位移量固定 8px（enter-fade-up）；保留仅为兼容旧调用签名 */
+  /** @deprecated 保留仅为兼容旧调用签名 */
   y?: number;
 }) {
+  const reducedMotion = useReducedMotion();
   return (
     <div
-      style={delay ? { animationDelay: `${Math.round(delay * 1000)}ms` } : undefined}
-      className={cn("animate-enter-fade-up", className)}
+      style={!reducedMotion && delay ? { animationDelay: `${Math.round(delay * 1000)}ms` } : undefined}
+      className={cn(!reducedMotion && "animate-enter-fade-up", className)}
     >
       {children}
     </div>

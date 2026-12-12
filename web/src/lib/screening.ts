@@ -84,6 +84,8 @@ interface ScreeningState {
   activeResumeId: string | null;
   /** S4-2：同简历上一份报告（不含当前这份），用于结果页趋势对比 */
   previousReport: ScreeningReport | null;
+  /** 单人重试并发锁：非空时禁用其他失败项的并发重试 */
+  retryingAgentId: string | null;
 
   startScreening: (resume: Resume, opts?: { force?: boolean }) => Promise<void>;
   /** F4-2：单 Agent 重试，成功后合并更新已落库报告 */
@@ -252,7 +254,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 async function runAgentAt(
   ctx: RunCtx,
   agentId: string,
-  runStartedAt: number
+  runStartedAt: number,
+  options?: { skipRevealDelay?: boolean }
 ): Promise<ScreeningResult | null> {
   const agent = AGENTS.find((a) => a.id === agentId);
   if (!agent || !isCurrentRun(ctx)) return null;
@@ -272,9 +275,10 @@ async function runAgentAt(
       ctx.demoUsed = true;
       result = generateDemoResult(agent, ctx.resume, ctx.roastLevel);
     }
-    // 逐个出场：还没到这位的亮相时刻就再等一会儿（真实慢调用不会多等）
-    const wait = runStartedAt + earliestRevealAt(agentId) - Date.now();
-    if (wait > 0) await sleep(wait, ctx.token.controller.signal);
+    if (!options?.skipRevealDelay) {
+      const wait = runStartedAt + earliestRevealAt(agentId) - Date.now();
+      if (wait > 0) await sleep(wait, ctx.token.controller.signal);
+    }
     if (!isCurrentRun(ctx)) return null;
     useScreening.setState((s) => ({
       slots: { ...s.slots, [agentId]: { state: "done", result } },
@@ -297,18 +301,37 @@ async function runAgentAt(
   }
 }
 
-/** 可审计：记录本次实际发送的内容（E5.4） */
-function recordRequest(ctx: RunCtx, agentCount: number) {
+/** 可审计：真实调用已由 provider.ts 逐次写入检查器，这里仅补记离线演示模式 */
+function recordDemoAuditIfNeeded(ctx: RunCtx, agentCount: number) {
+  if (ctx.useByok) return;
   recordLastAiRequest({
     at: new Date().toISOString(),
-    mode: ctx.useByok ? "byok" : ctx.demoUsed ? "demo" : "proxy",
-    provider: ctx.useByok ? ctx.provider : undefined,
+    mode: "demo",
+    purpose: "首筛效果预览（本地演示）",
     agentCount,
-    sentContent:
-      ctx.useByok || !ctx.demoUsed
-        ? ctx.resumeText
-        : "（演示模式：未向任何模型服务发送简历内容）",
+    sentContent: "（演示模式：未向任何模型服务发送简历内容）",
   });
+}
+
+/** 受控并发执行器：真实首筛限制为 2 路并发，避免低配额 API Key 瞬间 5 路并发触发 429 限流 */
+async function runWithConcurrency<T, R>(
+  items: readonly T[],
+  limit: number,
+  worker: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runWorker = async () => {
+    while (true) {
+      const idx = cursor;
+      cursor += 1;
+      if (idx >= items.length) return;
+      results[idx] = await worker(items[idx]);
+    }
+  };
+  const workers = Array.from({ length: Math.min(limit, items.length) }, () => runWorker());
+  await Promise.all(workers);
+  return results;
 }
 
 /** 从当前 slots 收集所有已完成结果（按 AGENTS 顺序） */
@@ -343,8 +366,9 @@ async function persistReport(
     resumeVersionHash: ctx.resumeHash,
     results,
     createdAt: prev?.createdAt ?? new Date().toISOString(),
-    // S3-1：演示标记持久化（旧报告无字段视为 false）
     isDemo: ctx.demoUsed || (prev?.isDemo ?? false),
+    roastLevel: ctx.roastLevel,
+    model: ctx.useByok ? ctx.model : undefined,
   };
   if (!ctx.demoUsed) {
     if (!isCurrentRun(ctx)) return null;
@@ -371,6 +395,7 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
   errorAction: null,
   activeResumeId: null,
   previousReport: null,
+  retryingAgentId: null,
 
   loadHistory: (report, opts) => {
     abortCurrentRun();
@@ -380,7 +405,6 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
       status: "done",
       slots,
       report,
-      // S3-1：不再硬编码 false，读报告自身标记（旧数据缺字段视为 false）
       isDemo: report.isDemo ?? false,
       fromCache: opts?.fromCache ?? false,
       cachedAt: opts?.fromCache ? report.createdAt : null,
@@ -388,8 +412,8 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
       errorAction: null,
       activeResumeId: report.resumeId,
       previousReport: null,
+      retryingAgentId: null,
     });
-    // S4-2：异步捞上一份报告做趋势对比（历史视图点开时也生效）
     void refreshPreviousReport(report);
   },
 
@@ -406,18 +430,16 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
       errorAction: null,
       activeResumeId: null,
       previousReport: null,
+      retryingAgentId: null,
     });
   },
 
   startScreening: async (resume, opts) => {
-    // 同一份简历的重复点击直接复用当前运行；换简历或已结束后再开一轮，
-    // 会在下面同步撤销旧 token。这个锁在任何 await 之前生效。
     if (runCoordinator.hasInFlightFor(resume.id)) return;
 
     const settings = useSettings.getState();
     const resumeHash = hashResumeContent(resume);
 
-    // 完整性门槛
     const gate = isResumeReadyForScreening(resume);
     if (!gate.ready) {
       abortCurrentRun();
@@ -429,6 +451,7 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
         errorAction: null,
         activeResumeId: resume.id,
         previousReport: null,
+        retryingAgentId: null,
       });
       return;
     }
@@ -451,7 +474,6 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
     };
     runCtx = ctx;
 
-    // 先占有运行状态，再读取 IndexedDB，避免慢存储期间重复进入两轮。
     const slots: Record<string, AgentSlot> = {};
     for (const agent of AGENTS) slots[agent.id] = { state: "pending" };
     set({
@@ -465,9 +487,9 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
       errorAction: null,
       activeResumeId: resume.id,
       previousReport: null,
+      retryingAgentId: null,
     });
 
-    // S4-2：先捞出该简历历史（最新一份即「上一次」），供趋势对比 + 缓存判定复用
     let priorReports: ScreeningReport[] = [];
     try {
       priorReports = await listReportsForResume(resume.id);
@@ -476,12 +498,14 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
     }
     if (!isCurrentRun(ctx)) return;
 
-    // 首筛结果缓存：内容哈希一致时复用；force 跳过（F2-1 强制重跑）
-    if (!opts?.force) {
+    // 首筛结果缓存：必须同时匹配简历哈希、犀利度与模型名（切换参数不复用旧结果）
+    if (!opts?.force && useByok) {
       const cached = priorReports.find(
         (p) =>
           !p.isDemo &&
-          screeningReportMatchesResume(p, resume.id, resumeHash)
+          screeningReportMatchesResume(p, resume.id, resumeHash) &&
+          p.roastLevel === ctx.roastLevel &&
+          p.model === ctx.model
       );
       if (cached && cached.results.length === AGENTS.length) {
         get().loadHistory(cached, { fromCache: true });
@@ -492,13 +516,14 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
     if (!isCurrentRun(ctx)) return;
     set({ previousReport: previous });
 
-    // 5 个并行调用（总时长取决于最慢一个；先到先显，演示兜底按节拍逐个出场）
+    // 真实模式受控 2 路并发，演示模式全量按节拍逐个出场
     const runStartedAt = Date.now();
-    const results = await Promise.all(
-      AGENTS.map((a) => runAgentAt(ctx, a.id, runStartedAt))
+    const concurrency = useByok ? 2 : AGENTS.length;
+    const results = await runWithConcurrency(AGENTS, concurrency, (a) =>
+      runAgentAt(ctx, a.id, runStartedAt)
     );
     if (!isCurrentRun(ctx)) return;
-    recordRequest(ctx, AGENTS.length);
+    recordDemoAuditIfNeeded(ctx, AGENTS.length);
 
     const okResults = results.filter((r): r is ScreeningResult => Boolean(r));
 
@@ -515,7 +540,7 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
         status: "error",
         error: offline
           ? "网络好像断了——编辑和体检照常，首筛需要联网，连上后再试"
-          : `5 位 HR 都没连上。${firstError ?? "请检查网络或 BYOK 配置后重试"}`,
+          : `5 位招聘视角都没连上。${firstError ?? "请检查网络或 API 配置后重试"}`,
         errorAction: anySlotNeedsSettings(currentSlots) ? "settings" : null,
       });
       return;
@@ -530,12 +555,11 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
   retryAgent: async (agentId) => {
     const previousCtx = runCtx;
     const st = get();
-    if (!previousCtx || previousCtx.token.inFlight) return;
+    if (!previousCtx || previousCtx.token.inFlight || st.retryingAgentId) return;
     const slot = st.slots[agentId];
     if (!slot || slot.state !== "error") return;
-    if (st.activeResumeId !== previousCtx.resume.id) return; // 换简历后旧上下文失效
+    if (st.activeResumeId !== previousCtx.resume.id) return;
 
-    // 设置页可能刚修正过失效 Key；重试沿用简历，但刷新模型配置。
     const settings = useSettings.getState();
     const useByok = settings.byokEnabled && settings.apiKey.trim().length > 0;
     const token = runCoordinator.begin(previousCtx.resume.id, createId());
@@ -554,43 +578,48 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
 
     set((s) => ({
       slots: { ...s.slots, [agentId]: { state: "pending" } },
-      // 有残缺报告时保持 done；全失败态（error）切回 running 隐藏全局错误条
       status: s.status === "error" ? "running" : s.status,
       error: s.status === "error" ? null : s.error,
       errorAction: s.status === "error" ? null : s.errorAction,
+      retryingAgentId: agentId,
     }));
 
-    // 复用 runAgentAt，沿用相同的运行取消与错误处理语义。
-    const result = await runAgentAt(ctx, agentId, Date.now());
+    // 单人重试直接返回结果，不再附加最长 6 秒的人为等待
+    const result = await runAgentAt(ctx, agentId, Date.now(), { skipRevealDelay: true });
     if (!isCurrentRun(ctx)) return;
-    recordRequest(ctx, 1);
+    recordDemoAuditIfNeeded(ctx, 1);
 
     const currentState = get();
     const doneResults = collectDoneResults(currentState.slots);
     if (result && doneResults.length > 0) {
-      // 残缺报告已落库时合并更新；全失败态下首次成功则新建
       const report = await persistReport(ctx, doneResults, currentState.report);
       if (!report || !isCurrentRun(ctx)) return;
       runCoordinator.finish(ctx.token);
-      set({ status: "done", report, isDemo: ctx.demoUsed, error: null, errorAction: null });
+      set({
+        status: "done",
+        report,
+        isDemo: ctx.demoUsed,
+        error: null,
+        errorAction: null,
+        retryingAgentId: null,
+      });
     } else if (currentState.report) {
-      // 部分报告已有成功结果时，单人重试失败不覆盖或缩减已落库报告。
       runCoordinator.finish(ctx.token);
-      set({ status: "done" });
+      set({ status: "done", retryingAgentId: null });
     } else {
       runCoordinator.finish(ctx.token);
       set({
         status: "error",
-        error: "重试也没连上——检查下网络或 Key，再来一次",
+        error: "重试也没连上——检查下网络或 API Key，再来一次",
         errorAction: anySlotNeedsSettings(currentState.slots) ? "settings" : null,
+        retryingAgentId: null,
       });
     }
   },
 }));
 
 /**
- * 中止当前首筛/单人重试。供弹窗关闭、换简历等 UI 生命周期调用；
- * 已完成报告会保留，尚未形成报告的整轮运行回到 idle。
+ * 中止当前首筛/单人重试。
  */
 export function cancelScreening(): void {
   const ctx = abortCurrentRun();
@@ -613,6 +642,7 @@ export function cancelScreening(): void {
       slots,
       error: null,
       errorAction: null,
+      retryingAgentId: null,
     });
     return;
   }
@@ -628,6 +658,7 @@ export function cancelScreening(): void {
     errorAction: null,
     activeResumeId: null,
     previousReport: null,
+    retryingAgentId: null,
   });
 }
 

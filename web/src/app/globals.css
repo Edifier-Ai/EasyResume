@@ -2,12 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* ---- 简历预览中文字体（WOFF2 简体中文子集，按需） ----
+/* ---- 简历预览中文字体（WOFF2 简体中文子集，按需加载） ----
    仅预览纸张（.resume-page 字体栈首位 Noto Sans SC / Noto Serif SC）触发加载，
    全局 UI body 字体栈以系统字体（PingFang/雅黑/system-ui）优先，不引用本族，
-   故首屏 UI 不下载这些字体。unicode-range 把 Latin 与 CJK 分片，浏览器按字符
-   命中才拉对应文件。子集覆盖 ASCII + 全角标点 + 通用规范汉字/GB2312（8248 字形），
-   与 PDF 嵌入字体同源，保证 Web 预览 ≈ PDF 导出视觉一致。 */
+   故首屏 UI 不下载这些字体。子集覆盖 ASCII + 全角标点 + 通用规范汉字/GB2312，
+   与 PDF 嵌入字体同源，保证 Web 预览与 PDF 导出视觉一致；静态资源由服务端下发长效 immutable 缓存。 */
 @font-face {
   font-family: "Noto Sans SC";
   font-style: normal;
@@ -400,5 +399,42 @@
   .animate-flip-word-out {
     animation-duration: 0.01ms;
     animation-iteration-count: 1;
+  }
+}
+
+/* ---- 浏览器直接打印（Ctrl/Cmd+P）适配 ---- */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  header,
+  footer,
+  nav,
+  aside,
+  [role="dialog"],
+  .print\:hidden {
+    display: none !important;
+  }
+  .preview-stage {
+    background: #ffffff !important;
+    background-image: none !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  .resume-page {
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    transform: none !important;
+    width: 210mm !important;
+    min-height: 297mm !important;
+    margin: 0 auto !important;
   }
 }

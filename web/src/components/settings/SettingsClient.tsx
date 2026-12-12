@@ -1,13 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   ArrowLeft,
   Cable,
   DatabaseBackup,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
   Eraser,
@@ -49,6 +51,7 @@ import { useSettings, type Provider } from "@/lib/settings";
 import {
   callModelText,
   ModelError,
+  PROVIDER_ORDER,
   PROVIDER_PRESETS,
 } from "@/lib/llm/provider";
 import {
@@ -65,28 +68,22 @@ import {
   type ParsedBackup,
 } from "@/lib/backup";
 import type { Resume, ScreeningReport } from "@/lib/types";
-
-// ---------------------------------------------------------------------------
-// S6：BYOK Key 格式校验（按 provider 前缀，行内提示）
-// ---------------------------------------------------------------------------
-
-function keyFormatHint(value: string, provider: Provider): string | null {
-  const v = value.trim();
-  if (!v) return null;
-  if (provider === "anthropic" && !v.startsWith("sk-ant-")) {
-    return "Anthropic 的 Key 一般以 sk-ant- 开头，这个看着不太对，请再核对一下";
-  }
-  if (provider === "deepseek" && !v.startsWith("sk-")) {
-    return "DeepSeek 的 Key 一般以 sk- 开头，请再核对一下";
-  }
-  return null;
-}
+import { keyFormatHint, lanHttpWarning } from "./QuickAiConfigDialog";
 
 type TestState =
   | { status: "idle" }
   | { status: "running" }
   | { status: "ok"; detail: string }
+  | { status: "warn"; detail: string }
   | { status: "fail"; detail: string };
+
+function safeReturnHref(): string {
+  if (typeof window === "undefined") return "/dashboard";
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get("returnTo");
+  if (raw && raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  return "/dashboard";
+}
 
 export function SettingsClient() {
   const byokEnabled = useSettings((s) => s.byokEnabled);
@@ -98,9 +95,9 @@ export function SettingsClient() {
   const setByok = useSettings((s) => s.setByok);
   const setRoastLevel = useSettings((s) => s.setRoastLevel);
 
-  // --- S6：Key 生命周期本地状态 ---
   const keyInputRef = useRef<HTMLInputElement>(null);
   const keyAtFocusRef = useRef("");
+  const [returnHref, setReturnHref] = useState("/dashboard");
   const [showKey, setShowKey] = useState(false);
   const [formatHint, setFormatHint] = useState<string | null>(null);
   const [savedFlash, setSavedFlash] = useState(false);
@@ -108,15 +105,39 @@ export function SettingsClient() {
   const [test, setTest] = useState<TestState>({ status: "idle" });
   const [offConfirmOpen, setOffConfirmOpen] = useState(false);
 
-  // --- F7-1：数据与备份本地状态 ---
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [pendingImport, setPendingImport] = useState<ParsedBackup | null>(null);
 
-  // --- AI 运行状态 ---
   const hasKey = apiKey.trim().length > 0;
   const byokValid = byokEnabled && hasKey;
+  const preset = PROVIDER_PRESETS[provider];
+  const hasModels = preset.models.length > 0;
+  const isPresetModel = hasModels && preset.models.includes(model);
+  const lanWarning = lanHttpWarning(provider, baseUrl);
+
+  // 通过 #ai-config 跳转进来时自动展开表单并读取安全返回路径
+  useEffect(() => {
+    const syncTimer = window.setTimeout(() => {
+      setReturnHref(safeReturnHref());
+    }, 0);
+    let scrollTimer: number | undefined;
+    if (typeof window !== "undefined" && window.location.hash === "#ai-config") {
+      if (!useSettings.getState().byokEnabled) {
+        setByok({ byokEnabled: true });
+      }
+      scrollTimer = window.setTimeout(() => {
+        document
+          .getElementById("ai-config")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    }
+    return () => {
+      window.clearTimeout(syncTimer);
+      if (scrollTimer !== undefined) window.clearTimeout(scrollTimer);
+    };
+  }, [setByok]);
 
   function scrollAndFocusKey() {
     const el = keyInputRef.current;
@@ -136,19 +157,35 @@ export function SettingsClient() {
   function handleByokToggle(v: boolean) {
     if (v) {
       setByok({ byokEnabled: true });
-      // Q6：Switch 打开时若 Key 为空，滚动定位到输入框
       if (!hasKey) setTimeout(scrollAndFocusKey, 80);
     } else {
-      // S6：关闭 BYOK 轻确认（Key 是否一并清除）
       setOffConfirmOpen(true);
     }
   }
 
-  // --- S6：测试连接（复用真实业务调用链，避免设置页假通）---
+  function handleProviderChange(next: Provider) {
+    const nextPreset = PROVIDER_PRESETS[next];
+    const state = useSettings.getState();
+    const nextKey = state.providerKeys[next] ?? "";
+    const nextModel = state.providerModels[next] || nextPreset.model;
+    const nextBaseUrl =
+      next === "openai-compatible" ? state.customBaseUrl : nextPreset.baseUrl;
+    setByok({
+      provider: next,
+      baseUrl: nextBaseUrl,
+      model: nextModel,
+      apiKey: nextKey,
+    });
+    setTest({ status: "idle" });
+    setFormatHint(nextKey ? keyFormatHint(nextKey, next) : null);
+    setSavedFlash(false);
+    setEditingSavedKey(false);
+  }
+
   async function testConnection() {
     const key = apiKey.trim();
     if (!key) {
-      setFormatHint("先填 Key，才能测试连接");
+      setTest({ status: "fail", detail: "请先填入 API 密钥，再测试连接。" });
       return;
     }
     setTest({ status: "running" });
@@ -158,35 +195,44 @@ export function SettingsClient() {
         prompt: "只回复 OK",
         maxTokens: 16,
         temperature: 0,
-        // 只验证连通性：短回复被截断也算通过
         allowTruncated: true,
         timeoutMs: 20_000,
+        purpose: "连接测试",
       });
-      setTest({ status: "ok", detail: `连接成功：${PROVIDER_PRESETS[provider].label} · ${model}` });
-      toast.success("API 测试连接通过");
+      setTest({ status: "ok", detail: `连接成功：${preset.label} · ${model}` });
+      toast.success("模型连接测试通过");
     } catch (err) {
       if (err instanceof ModelError && err.kind === "network" && err.message.includes("超时")) {
-        setTest({ status: "fail", detail: "连接超时（20 秒），检查网络后重试" });
+        setTest({ status: "fail", detail: "连接超时（20 秒），请检查网络后重试。" });
       } else if (err instanceof ModelError && (err.status === 400 || err.status === 404)) {
-        setTest({ status: "fail", detail: `模型商拒绝了请求：${err.message}。多半是模型名称写错或该 Key 无权使用此模型` });
+        setTest({
+          status: "fail",
+          detail: `模型服务拒绝了请求：${err.message}。多半是模型名称写错或当前密钥无权访问该模型。`,
+        });
       } else if (err instanceof ModelError && (err.status === 401 || err.status === 403)) {
-        setTest({ status: "fail", detail: "Key 无效或已过期（模型商拒绝了它），请核对后重试" });
+        setTest({ status: "fail", detail: "API 密钥无效或已过期，请核对后重试。" });
       } else if (err instanceof ModelError && err.status === 429) {
-        setTest({ status: "ok", detail: "接口可达，但当前被限流（429），稍后再试" });
+        setTest({
+          status: "warn",
+          detail: "接口已连通，但触发了服务商限流或余额不足（HTTP 429），暂时无法发起 AI 请求，请稍后再试或检查额度。",
+        });
       } else if (err instanceof ModelError && err.kind === "config") {
         setTest({ status: "fail", detail: err.message });
       } else if (typeof navigator !== "undefined" && !navigator.onLine) {
-        setTest({ status: "fail", detail: "当前好像断网了，连上网络再试" });
+        setTest({ status: "fail", detail: "当前好像断网了，连上网络再试。" });
       } else {
         setTest({
           status: "fail",
-          detail: err instanceof Error ? err.message : "连不上模型商，检查网络或代理设置后重试",
+          detail:
+            lanWarning ??
+            (err instanceof Error
+              ? err.message
+              : "连不上模型服务商，请检查网络或接口地址后重试。"),
         });
       }
     }
   }
 
-  // --- F7-1：导出简历与报告 JSON 备份 ---
   async function handleExportAll() {
     setExporting(true);
     try {
@@ -213,32 +259,31 @@ export function SettingsClient() {
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       toast.success(`备份已导出：${resumes.length} 份简历、${reports.length} 份首筛报告`, {
-        description: "不含设置、体检快照、分享撤回凭证、API Key 与 GitHub Token。",
+        description: "出于安全考虑，备份不包含个人 API 密钥、设置偏好与分享撤回凭证。",
       });
     } catch (err) {
       toast.error(
-        isDbUnavailable(err) ? "本地存储暂不可用，无法导出备份" : "导出备份失败，请重试"
+        isDbUnavailable(err) ? "浏览器本地存储暂不可用，无法导出备份" : "导出备份失败，请重试"
       );
     } finally {
       setExporting(false);
     }
   }
 
-  // --- F7-1：导入还原（恢复备份语义：同 id 覆盖，独立实现）---
   async function onImportFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    e.target.value = ""; // 允许再次选择同一文件
+    e.target.value = "";
     if (!file) return;
     try {
       const parsed: unknown = JSON.parse(await file.text());
       const backup = parseBackup(parsed);
       if (!backup || backup.resumes.length + backup.reports.length === 0) {
-        toast.error("认不出这个文件：不是有效的 Easy Resume 备份 JSON");
+        toast.error("无法识别该文件：请选择 Easy Resume 导出的 JSON 备份");
         return;
       }
       setPendingImport(backup);
     } catch {
-      toast.error("读不了这个文件：不是合法的 JSON");
+      toast.error("读取失败：文件不是有效的 JSON 格式");
     }
   }
 
@@ -251,22 +296,26 @@ export function SettingsClient() {
         `还原完成：${parts.join("、")}${restored.skipped > 0 ? `（${restored.skipped} 条损坏数据已跳过）` : ""}`
       );
     } catch (err) {
-      toast.error(isDbUnavailable(err) ? "本地存储暂不可用，无法还原" : "还原失败，请重试");
+      toast.error(isDbUnavailable(err) ? "浏览器本地存储暂不可用，无法还原" : "还原失败，请重试");
     } finally {
       setImporting(false);
       setPendingImport(null);
     }
   }
 
+  const returnLabel = returnHref.startsWith("/editor/") ? "返回当前简历" : "返回我的简历";
+
   return (
     <div className="min-h-screen">
       <header className="border-b border-border">
         <div className="mx-auto flex h-14 max-w-2xl items-center gap-2 px-4">
-          <Button variant="ghost" size="icon" asChild aria-label="返回我的简历">
-            <Link href="/dashboard">
+          <Button variant="ghost" size="sm" asChild className="gap-1.5">
+            <Link href={returnHref} aria-label={returnLabel}>
               <ArrowLeft className="size-4" />
+              <span className="text-xs">{returnLabel}</span>
             </Link>
           </Button>
+          <span className="text-border">|</span>
           <h1 className="font-semibold">设置</h1>
           <div className="ml-auto">
             <ThemeToggle />
@@ -275,19 +324,20 @@ export function SettingsClient() {
       </header>
 
       <main className="mx-auto max-w-2xl space-y-6 px-4 py-8">
-        {/* BYOK（E5.3 / S6 Key 生命周期） */}
+        {/* 个人 AI 模型配置 */}
         <Card id="ai-config" className="scroll-mt-20">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <KeyRound className="size-4 text-primary" /> AI 模型配置（BYOK）
+              <KeyRound className="size-4 text-primary" /> 个人 AI 模型配置（自备 API 密钥）
             </CardTitle>
             <CardDescription>
-              支持 Anthropic、DeepSeek、火山方舟 Coding Plan，以及任意 OpenAI Chat Completions 兼容接口。Key 仅保存在本机浏览器。
+              支持 DeepSeek、硅基流动、智谱、通义千问、Kimi、OpenAI、Gemini、Claude 及自定义兼容接口。
+              密钥仅保存在当前浏览器，不会存入我们的服务器。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between">
-              <Label htmlFor="byok-enabled">启用 BYOK</Label>
+              <Label htmlFor="byok-enabled">启用个人 AI 模型</Label>
               <Switch
                 id="byok-enabled"
                 checked={byokEnabled}
@@ -298,32 +348,40 @@ export function SettingsClient() {
             {byokEnabled && (
               <>
                 <div className="space-y-1.5">
-                  <Label htmlFor="byok-provider">模型商</Label>
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor="byok-provider">模型服务商</Label>
+                    {preset.docsUrl && (
+                      <a
+                        href={preset.docsUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                      >
+                        前往官网获取密钥 <ExternalLink className="size-3" />
+                      </a>
+                    )}
+                  </div>
                   <Select
                     value={provider}
-                    onValueChange={(v) => {
-                      const p = v as Provider;
-                      const preset = PROVIDER_PRESETS[p];
-                      setByok({ provider: p, baseUrl: preset.baseUrl, model: preset.model });
-                      setTest({ status: "idle" });
-                      if (apiKey.trim()) setFormatHint(keyFormatHint(apiKey, p));
-                    }}
+                    onValueChange={(v) => handleProviderChange(v as Provider)}
                   >
-                    <SelectTrigger id="byok-provider" aria-label="模型商">
+                    <SelectTrigger id="byok-provider" aria-label="模型服务商">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="anthropic">Anthropic（Claude）</SelectItem>
-                      <SelectItem value="deepseek">DeepSeek</SelectItem>
-                      <SelectItem value="coding-plan">火山方舟 Coding Plan</SelectItem>
-                      <SelectItem value="openai-compatible">自定义 OpenAI 兼容接口</SelectItem>
+                      {PROVIDER_ORDER.map((id) => (
+                        <SelectItem key={id} value={id}>
+                          {PROVIDER_PRESETS[id].label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
+                  <p className="text-[11px] text-muted-foreground">{preset.hint}</p>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-1.5 sm:col-span-2">
-                    <Label htmlFor="byok-base-url">Base URL</Label>
+                    <Label htmlFor="byok-base-url">模型接口地址</Label>
                     <Input
                       id="byok-base-url"
                       value={baseUrl}
@@ -331,19 +389,48 @@ export function SettingsClient() {
                         setByok({ baseUrl: e.target.value });
                         setTest({ status: "idle" });
                       }}
-                      placeholder="https://example.com/v1"
+                      placeholder="例如 https://api.example.com/v1 或 http://localhost:11434/v1"
                       spellCheck={false}
                       readOnly={provider !== "openai-compatible"}
                       className={provider !== "openai-compatible" ? "bg-muted/50" : undefined}
                     />
                     <p className="text-[11px] text-muted-foreground">
                       {provider === "openai-compatible"
-                        ? "可填 Base URL 或完整的 /chat/completions 地址；接口需允许浏览器跨域访问。"
-                        : "预设模型使用固定官方端点；如需自定义地址，请选择“自定义 OpenAI 兼容接口”。"}
+                        ? "支持标准兼容接口的根地址或完整对话路径；由浏览器直接发起请求，服务端需允许跨域访问。"
+                        : "预设服务商使用官方固定接口；如需自定义中转站或本机模型，请切换为「自定义兼容接口」。"}
                     </p>
+                    {lanWarning && (
+                      <p className="flex items-start gap-1 text-xs text-warning">
+                        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+                        {lanWarning}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-1.5 sm:col-span-2">
                     <Label htmlFor="byok-model">模型名称</Label>
+                    {hasModels && (
+                      <Select
+                        value={isPresetModel ? model : "__custom__"}
+                        onValueChange={(v) => {
+                          if (v !== "__custom__") {
+                            setByok({ model: v });
+                            setTest({ status: "idle" });
+                          }
+                        }}
+                      >
+                        <SelectTrigger aria-label="推荐模型列表">
+                          <SelectValue placeholder="从推荐模型中选择" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {preset.models.map((m) => (
+                            <SelectItem key={m} value={m}>
+                              {m}
+                            </SelectItem>
+                          ))}
+                          <SelectItem value="__custom__">手动输入其他模型名…</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    )}
                     <Input
                       id="byok-model"
                       value={model}
@@ -351,7 +438,7 @@ export function SettingsClient() {
                         setByok({ model: e.target.value });
                         setTest({ status: "idle" });
                       }}
-                      placeholder="例如 deepseek-v4-flash"
+                      placeholder="例如 deepseek-chat"
                       spellCheck={false}
                     />
                   </div>
@@ -359,7 +446,7 @@ export function SettingsClient() {
 
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
-                    <Label htmlFor="byok-key">API Key</Label>
+                    <Label htmlFor="byok-key">API 密钥（按服务商独立保存）</Label>
                     {hasKey && (
                       <ConfirmDialog
                         trigger={
@@ -368,16 +455,16 @@ export function SettingsClient() {
                             size="sm"
                             className="h-7 px-2 text-xs text-muted-foreground"
                           >
-                            <Eraser className="size-3.5" /> 清除 Key
+                            <Eraser className="size-3.5" /> 清除当前密钥
                           </Button>
                         }
-                        title="清除这个 Key？"
-                        description="会从本机 localStorage 删掉它。下次用 BYOK 需要重新输入，确定吗？"
+                        title="清除当前服务商的密钥？"
+                        description="会立即从本机浏览器中删除该密钥，不影响其他已保存的服务商配置。"
                         confirmLabel="清除"
                         onConfirm={() => {
                           setByok({ apiKey: "" });
                           resetKeyUi();
-                          toast.success("Key 已从本机清除");
+                          toast.success("已从本机清除该密钥");
                         }}
                       />
                     )}
@@ -415,14 +502,14 @@ export function SettingsClient() {
                           const text = e.clipboardData.getData("text");
                           if (text) setFormatHint(keyFormatHint(text, provider));
                         }}
-                        placeholder={PROVIDER_PRESETS[provider].keyPlaceholder}
+                        placeholder={preset.keyPlaceholder}
                         autoComplete="off"
                         className="pr-9"
                       />
                       <button
                         type="button"
                         onClick={() => setShowKey((s) => !s)}
-                        aria-label={showKey ? "隐藏 Key" : "显示 Key"}
+                        aria-label={showKey ? "隐藏密钥" : "显示密钥"}
                         className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                       >
                         {showKey ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
@@ -441,23 +528,32 @@ export function SettingsClient() {
                       测试连接
                     </Button>
                   </div>
-                  {formatHint ? (
-                    <p className="text-xs text-destructive">{formatHint}</p>
-                  ) : test.status === "ok" ? (
+
+                  {/* 格式提醒与连接测试结果分开展示，互不遮盖 */}
+                  {formatHint && (
+                    <p className="text-xs text-warning">{formatHint}</p>
+                  )}
+                  {test.status === "ok" && (
                     <p className="text-xs text-success">{test.detail}</p>
-                  ) : test.status === "fail" ? (
+                  )}
+                  {test.status === "warn" && (
+                    <p className="text-xs text-warning">{test.detail}</p>
+                  )}
+                  {test.status === "fail" && (
                     <p className="text-xs text-destructive">{test.detail}</p>
-                  ) : savedFlash ? (
-                    <p className="text-xs text-success">✓ 已保存到本机（localStorage）</p>
-                  ) : editingSavedKey ? (
+                  )}
+                  {test.status === "idle" && savedFlash && (
+                    <p className="text-xs text-success">✓ 已保存到当前浏览器本地</p>
+                  )}
+                  {test.status === "idle" && !savedFlash && editingSavedKey && (
                     <p className="text-xs text-muted-foreground">
-                      输入完成后将替换已保存的 Key
-                    </p>
-                  ) : (
-                    <p className="text-xs text-muted-foreground">
-                      Key 只持久化在浏览器；预设模型经无状态代理转发（不记录），自定义兼容接口由浏览器直连。
+                      输入完成后将自动替换当前服务商的已存密钥
                     </p>
                   )}
+                  <p className="text-xs text-muted-foreground">
+                    密钥只保存在本机浏览器；预设服务商经本站接口临时中转（不存储任何内容），自定义接口由浏览器直接请求。
+                    发送给模型前会自动隐去邮箱、电话等联系方式。
+                  </p>
                 </div>
               </>
             )}
@@ -470,7 +566,7 @@ export function SettingsClient() {
             <CardTitle className="flex items-center gap-2 text-base">
               <Gauge className="size-4 text-warning" /> 点评犀利度
             </CardTitle>
-            <CardDescription>毒舌有边界：点评只针对简历，不针对你。</CardDescription>
+            <CardDescription>毒舌有边界：点评只针对简历写法，不评价人。</CardDescription>
           </CardHeader>
           <CardContent>
             <Select
@@ -488,43 +584,52 @@ export function SettingsClient() {
           </CardContent>
         </Card>
 
-        {/* AI 运行状态：无 Key 只预览，绝不伪装成真实调用 */}
+        {/* AI 运行状态 */}
         <Card>
           <CardHeader>
             <CardTitle className="text-base">AI 运行状态</CardTitle>
             <CardDescription>
-              只有启用并配置有效 API 后才运行真实模型；无 Key 时仅展示明确标注的功能预览。
+              本地体检、模板排版和 JD 关键词匹配无需配置即可使用；启用个人密钥后解锁真实 AI 评估与改写。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {byokValid ? (
               <div className="rounded-lg border border-success/30 bg-success/10 p-3">
-                <p className="text-sm font-medium text-success">真实 AI 已启用</p>
-                <p className="mt-1 text-xs text-muted-foreground">{PROVIDER_PRESETS[provider].label} · {model}</p>
+                <p className="text-sm font-medium text-success">真实 AI 已就绪</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {preset.label} · {model}
+                </p>
               </div>
             ) : (
               <div className="space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
-                <p className="text-sm font-medium text-warning">当前是功能预览模式</p>
+                <p className="text-sm font-medium text-warning">当前未配置模型密钥（AI 功能为预览态）</p>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  首筛、深度体检、对话改写与 JD 语义分析不会调用模型，也不会生成可应用的真实结果。
+                  5 种招聘视角首筛、深度体检、对话改写与 JD 语义分析需要配置个人密钥后才会运行，当前不会发送简历也不会生成真实 AI 报告。
                 </p>
-                <Button size="sm" variant="outline" onClick={() => { setByok({ byokEnabled: true }); setTimeout(scrollAndFocusKey, 80); }}>
-                  <KeyRound className="size-3.5" /> 去配置 API
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setByok({ byokEnabled: true });
+                    setTimeout(scrollAndFocusKey, 80);
+                  }}
+                >
+                  <KeyRound className="size-3.5" /> 立即配置模型密钥
                 </Button>
               </div>
             )}
           </CardContent>
         </Card>
 
-        {/* 数据与备份（F7-1） */}
+        {/* 数据与备份 */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <DatabaseBackup className="size-4 text-primary" /> 数据与备份
             </CardTitle>
             <CardDescription>
-              简历、报告和设置默认只存在这个浏览器里；只有你主动发布的脱敏分享会在服务端保留 30 天。
-              清理浏览器缓存、无痕模式、换浏览器或换设备，都会让本地数据消失。
+              简历、报告与偏好默认只存在当前浏览器本地；只有你主动发布的脱敏分享会在服务端保留 30 天。
+              清理浏览器数据、无痕模式或更换设备时，建议先导出备份文件。
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -539,14 +644,14 @@ export function SettingsClient() {
                 ) : (
                   <Download className="size-4" />
                 )}
-                导出简历与报告备份
+                导出全部简历与报告备份
               </Button>
               <Button
                 variant="outline"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={importing}
               >
-                <Upload className="size-4" /> 导入还原
+                <Upload className="size-4" /> 导入并还原备份
               </Button>
               <input
                 ref={fileInputRef}
@@ -559,9 +664,8 @@ export function SettingsClient() {
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              换设备了？在旧设备上导出，再到本页「导入还原」。
-              还原按备份语义工作：同 id 的简历与报告会被备份内容覆盖，其余新增。
-              备份不含设置、体检快照、分享撤回凭证、API Key 与 GitHub Token；这些内容不会在新设备恢复。
+              换设备时可在旧设备导出备份，再于本页「导入并还原备份」。
+              还原会覆盖同编号的已有简历与报告，其余新增；不含 API 密钥、分享撤回凭证和系统设置。
             </p>
           </CardContent>
         </Card>
@@ -569,22 +673,22 @@ export function SettingsClient() {
         <div className="flex items-start gap-2 rounded-lg bg-muted/50 p-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           <span>
-            简历正文默认只存在浏览器本地；主动发布的脱敏分享是唯一服务端持久化例外。查看完整数据流向，请见{" "}
+            简历正文默认只保存在当前浏览器本地；主动发布的脱敏分享是唯一的服务端留存例外。查看完整数据流向与每次请求记录，请前往{" "}
             <Link href="/privacy" className="text-primary underline">
-              隐私说明
+              隐私说明与请求检查器
             </Link>
             。
           </span>
         </div>
       </main>
 
-      {/* S6：关闭 BYOK 轻确认（Key 是否一并清除） */}
+      {/* 关闭个人模型轻确认 */}
       <Dialog open={offConfirmOpen} onOpenChange={(o) => !o && setOffConfirmOpen(false)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>关闭 BYOK？</DialogTitle>
+            <DialogTitle>暂停使用个人 AI 模型？</DialogTitle>
             <DialogDescription>
-              关闭后所有模型能力切回“仅效果预览”。你的 Key 仍保存在本机——要一并清除吗？
+              关闭后，首筛与 AI 陪练会切回预览态。本机保存的密钥是否一并清除？
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="sm:justify-end">
@@ -596,10 +700,10 @@ export function SettingsClient() {
               onClick={() => {
                 setByok({ byokEnabled: false });
                 setOffConfirmOpen(false);
-                toast.info("BYOK 已关闭，Key 仍保存在本机");
+                toast.info("已关闭个人 AI 模型，密钥仍保留在本机");
               }}
             >
-              只关闭（保留 Key）
+              仅关闭（保留密钥）
             </Button>
             <Button
               variant="destructive"
@@ -607,16 +711,16 @@ export function SettingsClient() {
                 setByok({ byokEnabled: false, apiKey: "" });
                 resetKeyUi();
                 setOffConfirmOpen(false);
-                toast.success("BYOK 已关闭，Key 已清除");
+                toast.success("已关闭并清除当前密钥");
               }}
             >
-              关闭并清除 Key
+              关闭并清除密钥
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* F7-1：导入还原确认（解析完成后二次确认） */}
+      {/* 导入还原二次确认 */}
       <Dialog
         open={pendingImport !== null}
         onOpenChange={(next) => {
@@ -629,7 +733,7 @@ export function SettingsClient() {
             <DialogTitle>确认还原这份备份？</DialogTitle>
             <DialogDescription>
               {pendingImport &&
-                `备份里有 ${pendingImport.resumes.length} 份简历、${pendingImport.reports.length} 份首筛报告。与本机 id 相同的简历和报告会被备份内容覆盖（还原语义），其余新增。`}
+                `备份包含 ${pendingImport.resumes.length} 份简历、${pendingImport.reports.length} 份首筛报告。与本机同编号的数据将被覆盖，其余作为新记录加入。`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

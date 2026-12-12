@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { deleteShareWithRevokeHash, lookupShare } from "@/lib/share-store";
 import {
+  checkShareDeleteRateLimit,
   checkShareReadRateLimit,
   hashShareSecret,
   isStoredShareCode,
@@ -26,7 +27,7 @@ export async function GET(
   const readLimit = checkShareReadRateLimit(request.headers, code);
   if (!readLimit.allowed) {
     return NextResponse.json(
-      { error: "too many legacy share reads" },
+      { error: "too many share reads" },
       {
         status: 429,
         headers: {
@@ -57,6 +58,20 @@ export async function DELETE(
   request: NextRequest,
   { params }: { params: Promise<{ code: string }> }
 ) {
+  const deleteLimit = checkShareDeleteRateLimit(request.headers);
+  if (!deleteLimit.allowed) {
+    return NextResponse.json(
+      { error: "too many revoke requests" },
+      {
+        status: 429,
+        headers: {
+          ...NO_STORE_HEADERS,
+          "retry-after": String(deleteLimit.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   const { code } = await params;
   if (!isStoredShareCode(code)) {
     return NextResponse.json(

@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
-import { useEditor, EditorContent, type Editor } from "@tiptap/react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useEditor, useEditorState, EditorContent, type Editor } from "@tiptap/react";
+import { isHistoryTransaction } from "@tiptap/pm/history";
 import StarterKit from "@tiptap/starter-kit";
 import Link from "@tiptap/extension-link";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -24,6 +25,8 @@ import {
   RemoveFormatting,
   Underline,
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import {
   Popover,
   PopoverContent,
@@ -39,11 +42,14 @@ import {
   type ReviewSuggestion,
   useReviewSuggestions,
 } from "@/lib/reviewSuggestions";
+import { sanitizeRichTextHtml } from "@/lib/sanitizeRichText";
 import { cn } from "@/lib/utils";
 
 interface RichTextEditorProps {
   content: string;
   onChange: (html: string) => void;
+  /** Tiptap 内置 Undo/Redo 触发时调用，同步内容到 store 而不写入重复历史或清空重做栈 */
+  onHistorySync?: (html: string) => void;
   placeholder?: string;
   className?: string;
   /** 三个定位字段齐全时，原文证据会以非持久化 Decoration 高亮。 */
@@ -52,7 +58,7 @@ interface RichTextEditorProps {
   itemId?: string;
 }
 
-/** 文字/背景色板（对齐 Magic Resume 富文本 15 色） */
+/** 文字/背景色板（15 色） */
 const TEXT_COLORS: { name: string; value: string }[] = [
   { name: "黑色", value: "#000000" },
   { name: "深灰", value: "#4b5563" },
@@ -86,6 +92,8 @@ function ToolbarButton({
     <button
       type="button"
       title={title}
+      aria-label={title}
+      aria-pressed={isActive}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={cn(
@@ -115,6 +123,7 @@ function ColorPicker({
         <button
           type="button"
           title="文字颜色"
+          aria-label="文字颜色"
           onMouseDown={(e) => e.preventDefault()}
           className={cn(
             "inline-flex size-6 items-center justify-center rounded transition-colors",
@@ -166,6 +175,7 @@ function HighlightPicker({
         <button
           type="button"
           title="背景颜色"
+          aria-label="背景颜色"
           onMouseDown={(e) => e.preventDefault()}
           className={cn(
             "inline-flex size-6 items-center justify-center rounded transition-colors",
@@ -202,76 +212,165 @@ function HighlightPicker({
   );
 }
 
-function Toolbar({ editor }: { editor: Editor }) {
-  const setLink = () => {
-    const prev = editor.getAttributes("link").href as string | undefined;
-    const url = window.prompt("链接地址（留空则移除链接）", prev ?? "https://");
-    if (url === null) return;
-    if (url === "" || url === "https://") {
-      editor.chain().focus().extendMarkRange("link").unsetLink().run();
-    } else {
-      editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run();
+function LinkPicker({ editor, active }: { editor: Editor; active: boolean }) {
+  const [open, setOpen] = useState(false);
+  const [href, setHref] = useState("https://");
+
+  const handleOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next) {
+      const prev = editor.getAttributes("link").href as string | undefined;
+      setHref(prev ?? "https://");
     }
   };
+
+  const apply = () => {
+    const trimmed = href.trim();
+    if (!trimmed || trimmed === "https://") {
+      editor.chain().focus().extendMarkRange("link").unsetLink().run();
+    } else {
+      const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      editor.chain().focus().extendMarkRange("link").setLink({ href: normalized }).run();
+    }
+    setOpen(false);
+  };
+
+  return (
+    <Popover open={open} onOpenChange={handleOpenChange}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="插入或编辑链接"
+          aria-label="插入或编辑链接"
+          aria-pressed={active}
+          onMouseDown={(e) => e.preventDefault()}
+          className={cn(
+            "inline-flex size-6 items-center justify-center rounded transition-colors",
+            active
+              ? "bg-primary/15 text-primary"
+              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+          )}
+        >
+          <LinkIcon className="size-3.5" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 space-y-2 p-2.5">
+        <p className="text-xs font-medium">链接地址</p>
+        <Input
+          value={href}
+          onChange={(e) => setHref(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              apply();
+            }
+          }}
+          placeholder="https://example.com"
+          className="h-8 text-xs"
+          spellCheck={false}
+        />
+        <div className="flex items-center justify-end gap-1.5">
+          {active && (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              className="h-7 px-2 text-xs text-muted-foreground"
+              onClick={() => {
+                editor.chain().focus().extendMarkRange("link").unsetLink().run();
+                setOpen(false);
+              }}
+            >
+              移除
+            </Button>
+          )}
+          <Button type="button" size="sm" className="h-7 px-2.5 text-xs" onClick={apply}>
+            应用
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Toolbar({ editor }: { editor: Editor }) {
+  // 通过 useEditorState 订阅选区与 mark 状态，光标移动即时同步高亮
+  const active = useEditorState({
+    editor,
+    selector: (ctx) => ({
+      bold: ctx.editor.isActive("bold"),
+      italic: ctx.editor.isActive("italic"),
+      underline: ctx.editor.isActive("underline"),
+      textStyle: ctx.editor.isActive("textStyle"),
+      highlight: ctx.editor.isActive("highlight"),
+      alignLeft: ctx.editor.isActive({ textAlign: "left" }),
+      alignCenter: ctx.editor.isActive({ textAlign: "center" }),
+      alignRight: ctx.editor.isActive({ textAlign: "right" }),
+      alignJustify: ctx.editor.isActive({ textAlign: "justify" }),
+      bulletList: ctx.editor.isActive("bulletList"),
+      orderedList: ctx.editor.isActive("orderedList"),
+      link: ctx.editor.isActive("link"),
+    }),
+  });
 
   return (
     <div className="flex flex-wrap items-center gap-0.5 border-b border-border/60 px-1 py-1">
       <ToolbarButton
         title="加粗"
-        isActive={editor.isActive("bold")}
+        isActive={active.bold}
         onClick={() => editor.chain().focus().toggleBold().run()}
       >
         <Bold className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
         title="斜体"
-        isActive={editor.isActive("italic")}
+        isActive={active.italic}
         onClick={() => editor.chain().focus().toggleItalic().run()}
       >
         <Italic className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
         title="下划线"
-        isActive={editor.isActive("underline")}
+        isActive={active.underline}
         onClick={() => editor.chain().focus().toggleUnderline().run()}
       >
         <Underline className="size-3.5" />
       </ToolbarButton>
       <ColorPicker
-        active={editor.isActive("textStyle")}
+        active={active.textStyle}
         onPick={(c) => editor.chain().focus().setColor(c).run()}
         onClear={() => editor.chain().focus().unsetColor().run()}
       />
       <HighlightPicker
-        active={editor.isActive("highlight")}
+        active={active.highlight}
         onPick={(c) => editor.chain().focus().toggleHighlight({ color: c }).run()}
         onClear={() => editor.chain().focus().unsetHighlight().run()}
       />
       <span className="mx-1 h-4 w-px bg-border/60" />
       <ToolbarButton
         title="左对齐"
-        isActive={editor.isActive({ textAlign: "left" })}
+        isActive={active.alignLeft}
         onClick={() => editor.chain().focus().setTextAlign("left").run()}
       >
         <AlignLeft className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
         title="居中对齐"
-        isActive={editor.isActive({ textAlign: "center" })}
+        isActive={active.alignCenter}
         onClick={() => editor.chain().focus().setTextAlign("center").run()}
       >
         <AlignCenter className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
         title="右对齐"
-        isActive={editor.isActive({ textAlign: "right" })}
+        isActive={active.alignRight}
         onClick={() => editor.chain().focus().setTextAlign("right").run()}
       >
         <AlignRight className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
         title="两端对齐"
-        isActive={editor.isActive({ textAlign: "justify" })}
+        isActive={active.alignJustify}
         onClick={() => editor.chain().focus().setTextAlign("justify").run()}
       >
         <AlignJustify className="size-3.5" />
@@ -279,26 +378,20 @@ function Toolbar({ editor }: { editor: Editor }) {
       <span className="mx-1 h-4 w-px bg-border/60" />
       <ToolbarButton
         title="无序列表"
-        isActive={editor.isActive("bulletList")}
+        isActive={active.bulletList}
         onClick={() => editor.chain().focus().toggleBulletList().run()}
       >
         <List className="size-3.5" />
       </ToolbarButton>
       <ToolbarButton
         title="有序列表"
-        isActive={editor.isActive("orderedList")}
+        isActive={active.orderedList}
         onClick={() => editor.chain().focus().toggleOrderedList().run()}
       >
         <ListOrdered className="size-3.5" />
       </ToolbarButton>
       <span className="mx-1 h-4 w-px bg-border/60" />
-      <ToolbarButton
-        title="链接"
-        isActive={editor.isActive("link")}
-        onClick={setLink}
-      >
-        <LinkIcon className="size-3.5" />
-      </ToolbarButton>
+      <LinkPicker editor={editor} active={active.link} />
       <ToolbarButton
         title="清除格式"
         onClick={() => editor.chain().focus().clearNodes().unsetAllMarks().run()}
@@ -312,35 +405,38 @@ function Toolbar({ editor }: { editor: Editor }) {
 export function RichTextEditor({
   content,
   onChange,
+  onHistorySync,
   placeholder = "写点什么…",
   className,
   resumeId,
   sectionId,
   itemId,
 }: RichTextEditorProps) {
-  // Keep the latest onChange without re-creating the editor.
   const onChangeRef = useRef(onChange);
+  const onHistorySyncRef = useRef(onHistorySync);
   useEffect(() => {
-    onChangeRef.current = onChange; // refs 只在渲染外写入（react-hooks/refs）
+    onChangeRef.current = onChange;
+    onHistorySyncRef.current = onHistorySync;
   });
 
   const allReviewSuggestions = useReviewSuggestions((state) => state.suggestions);
+  const focusSuggestion = useReviewSuggestions((state) => state.focusSuggestion);
   const reviewSuggestions = useMemo<ReviewSuggestion[]>(() => {
     if (!resumeId || !sectionId || !itemId) return [];
-    return itemReviewSuggestions(
-      allReviewSuggestions,
-      resumeId,
-      sectionId,
-      itemId
-    );
+    return itemReviewSuggestions(allReviewSuggestions, resumeId, sectionId, itemId);
   }, [allReviewSuggestions, itemId, resumeId, sectionId]);
   const reviewSuggestionsRef = useRef<readonly ReviewSuggestion[]>([]);
 
   const editor = useEditor({
     immediatelyRender: false,
     extensions: [
-      // v3 的 StarterKit 已内置 link/underline，这里关掉内置 link，用自定义配置
-      StarterKit.configure({ heading: false, blockquote: false, codeBlock: false, horizontalRule: false, link: false }),
+      StarterKit.configure({
+        heading: false,
+        blockquote: false,
+        codeBlock: false,
+        horizontalRule: false,
+        link: false,
+      }),
       Link.configure({ openOnClick: false, autolink: true }),
       Placeholder.configure({ placeholder }),
       TextStyle,
@@ -355,15 +451,20 @@ export function RichTextEditor({
       },
       decorations: (state) =>
         createReviewDecorations(state.doc, reviewSuggestionsRef.current),
-      // 粘贴富文本自动清洗格式：Tiptap StarterKit 默认只保留语义结构
-      transformPastedHTML: (fragment) => fragment,
+      // 粘贴外部富文本时先过白名单清洗，剥离外部字号/背景/脚本等脏样式
+      transformPastedHTML: (fragment) => sanitizeRichTextHtml(fragment),
     },
-    onUpdate: ({ editor }) => {
-      onChangeRef.current(editor.isEmpty ? "" : editor.getHTML());
+    onUpdate: ({ editor, transaction }) => {
+      const html = editor.isEmpty ? "" : editor.getHTML();
+      // Tiptap 自身的 Undo/Redo 不反向写回 Zustand 历史，防止清空全局重做栈
+      if (isHistoryTransaction(transaction) && onHistorySyncRef.current) {
+        onHistorySyncRef.current(html);
+        return;
+      }
+      onChangeRef.current(html);
     },
   });
 
-  // 外部变化（撤销/重做/切换简历）时同步内容，且仅在真正不同时重置，避免光标跳动
   useEffect(() => {
     if (!editor) return;
     if (editor.getHTML() !== content) {
@@ -371,8 +472,6 @@ export function RichTextEditor({
     }
   }, [content, editor]);
 
-  // Decoration 不属于文档。建议列表变化时派发空 transaction 只刷新视图，
-  // doc/getHTML/历史均不变，因此不会触发 onChange 或污染导出。
   useEffect(() => {
     reviewSuggestionsRef.current = reviewSuggestions;
     if (!editor || editor.isDestroyed) return;
@@ -383,8 +482,6 @@ export function RichTextEditor({
     );
   }, [editor, reviewSuggestions]);
 
-  // Q3：注册实例，供全局撤销快捷键判断「焦点在此富文本且实例有历史时让行，
-  // 实例无历史时回落 store.undo/redo」（见 EditorShell + tiptapRegistry）
   useEffect(() => {
     if (!editor) return;
     return registerTiptapEditor(editor);
@@ -398,6 +495,12 @@ export function RichTextEditor({
         "rounded-md border border-border/70 bg-background transition-colors focus-within:border-primary/50 focus-within:ring-1 focus-within:ring-primary/30",
         className
       )}
+      onClick={(e) => {
+        const target = e.target instanceof Element ? e.target : null;
+        const badge = target?.closest("[data-review-suggestion-id]");
+        const id = badge?.getAttribute("data-review-suggestion-id");
+        if (id) focusSuggestion(id);
+      }}
     >
       <Toolbar editor={editor} />
       <EditorContent editor={editor} />

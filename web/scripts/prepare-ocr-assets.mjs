@@ -12,17 +12,13 @@ const output = resolve("public/ocr");
 await mkdir(join(output, "core"), { recursive: true });
 await mkdir(join(output, "lang"), { recursive: true });
 await cp(join(tesseractRoot, "dist/worker.min.js"), join(output, "worker.min.js"));
-await cp(join(tesseractRoot, "dist/worker.min.js.LICENSE.txt"), join(output, "worker.min.js.LICENSE.txt"));
 for (const file of await readdir(coreRoot)) {
   if (/^tesseract-core(?:-(?:simd|relaxedsimd))?-lstm\.wasm(?:\.js)?$/.test(file)) {
     await cp(join(coreRoot, file), join(output, "core", file));
   }
 }
-await cp(join(coreRoot, "LICENSE"), join(output, "core/LICENSE"));
 for (const language of ["chi_sim", "eng"]) {
   const root = dirname(require.resolve(`@tesseract.js-data/${language}/package.json`));
   await cp(join(root, `4.0.0_best_int/${language}.traineddata.gz`), join(output, "lang", `${language}.traineddata.gz`));
-  await cp(join(root, "README.md"), join(output, "lang", `${language}.README.md`));
-  await cp(join(root, "package.json"), join(output, "lang", `${language}.package.json`));
 }
 console.log("Prepared same-origin OCR worker, WebAssembly and Chinese/English language assets");

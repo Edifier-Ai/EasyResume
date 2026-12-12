@@ -1,11 +1,12 @@
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
 import { Byline, ContentCta, ContentHero, Prose, RelatedLinks, SectionTitle, SubTitle, Tldr } from "@/components/content/ContentPage";
 import { seoPage } from "@/lib/seo";
+import { getStaticRouteLastModified } from "@/lib/site";
 
 const TITLE = "转行简历怎么写？";
 
 export const metadata = seoPage({
-  title: `${TITLE}可迁移能力、项目证据与内容取舍`,
+  title: `${TITLE}｜可迁移能力、项目证据与内容取舍`,
   description: "转行简历写作方法：拆解目标岗位、识别可迁移能力、重排旧经历、补充转型项目，并用真实证据回答为什么你能胜任。",
   path: "/guides/career-change-resume",
   ogDescription: "转行不是抹掉过去，而是把旧经历里与目标岗位相关的能力重新组织。",
@@ -14,10 +15,11 @@ export const metadata = seoPage({
 });
 
 export default function CareerChangeResumeGuidePage() {
-  return <div className="min-h-screen">
-    <ContentHero badge="转行指南" title={TITLE} desc="转行简历不是从零编一套新履历，而是回答三个问题：旧经历里哪些能力可迁移、你为新岗位做过什么、证据是否足以降低招聘方的不确定性。" back={{ href: "/guides", label: "返回指南中心" }} />
+  const updated = getStaticRouteLastModified("/guides/career-change-resume");
+  return <div>
+    <ContentHero badge="转行指南" title={TITLE} desc="跨行业投递最大的阻力是招聘方的不确定性。好的转行简历不是抹掉过去，而是把旧经历翻译成目标岗位看得懂的证据。" back={{ href: "/guides", label: "返回指南中心" }} />
     <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-      <Byline updated="2026-08-14" method="用目标 JD—可迁移能力—项目证据三步映射" article={{ title: TITLE, path: "/guides/career-change-resume" }} />
+      <Byline updated={updated} method="用目标 JD—可迁移能力—项目证据三步映射" article={{ title: TITLE, path: "/guides/career-change-resume" }} />
       <Tldr>先从 3–5 份同类 JD 提取共同职责，再把旧经历中的可迁移能力和新领域项目逐项对应。保留能证明目标岗位能力的内容，压缩无关细节；不要通过改职位名或补造项目掩盖转行。</Tldr>
 
       <section className="space-y-4">

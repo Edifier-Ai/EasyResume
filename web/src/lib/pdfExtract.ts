@@ -124,22 +124,42 @@ export async function extractPdfText(
           throwIfAborted(signal);
           const content = await waitForAbort(page.getTextContent(), signal);
           throwIfAborted(signal);
-          // 按 y 坐标聚合为行：相邻 item 若 y 突变则换行，x 间隙补空格
+          // 按 y 坐标聚合为行，按实际 x 间距决定是否补空格（避免逐字排版中文被拆成 "工 作 经 历"）
           let lastY: number | null = null;
+          let lastRightX: number | null = null;
           let line = "";
           const lines: string[] = [];
           for (const item of content.items) {
             if (!("str" in item)) continue;
-            const it = item as { str: string; transform: number[] };
+            const it = item as { str: string; transform: number[]; width?: number };
+            if (!it.str) continue;
             const y = Math.round(it.transform[5]);
-            if (lastY !== null && Math.abs(y - lastY) > 2) {
+            const x = it.transform[4];
+            const fontSize = Math.max(6, Math.abs(it.transform[0]) || Math.abs(it.transform[3]) || 10);
+            const width = typeof it.width === "number" && it.width >= 0 ? it.width : it.str.length * fontSize * 0.5;
+            if (lastY !== null && Math.abs(y - lastY) > Math.max(2, fontSize * 0.35)) {
               if (line.trim()) lines.push(line.trim());
               line = "";
-            } else if (line && !line.endsWith(" ") && it.str && !/^\s/.test(it.str)) {
-              line += " ";
+              lastRightX = null;
+            } else if (line && !line.endsWith(" ") && !/^\s/.test(it.str)) {
+              const gap = lastRightX !== null ? x - lastRightX : 0;
+              const prevChar = line[line.length - 1] ?? "";
+              const nextChar = it.str[0] ?? "";
+              const bothCjk = /[\u3400-\u9fff]/.test(prevChar) && /[\u3400-\u9fff]/.test(nextChar);
+              const bothWordAscii = /[A-Za-z0-9]/.test(prevChar) && /[A-Za-z0-9]/.test(nextChar);
+              // 中文字符间只有出现明显列间距（> 0.65 字宽）才补空格；英文/数字词间 > 0.22 字宽补空格
+              const spaceThreshold = bothCjk
+                ? fontSize * 0.65
+                : bothWordAscii
+                  ? fontSize * 0.22
+                  : fontSize * 0.35;
+              if (gap > spaceThreshold) {
+                line += " ";
+              }
             }
             line += it.str;
             lastY = y;
+            lastRightX = x + width;
           }
           if (line.trim()) lines.push(line.trim());
           pages[pageNumber - 1] = lines.join("\n");
