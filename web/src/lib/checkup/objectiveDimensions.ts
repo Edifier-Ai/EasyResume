@@ -15,6 +15,9 @@ export interface ObjectiveBasicsFacts {
   phone: string;
   emailVisible: boolean;
   phoneVisible: boolean;
+  labelVisible?: boolean;
+  summary?: string;
+  summaryVisible?: boolean;
 }
 
 export interface ObjectiveLayoutFacts {
@@ -87,6 +90,22 @@ interface StructureCheck {
 }
 
 const CORE_SECTION_TYPES = new Set<SectionType>(["education", "work", "project"]);
+export const EXPERIENCE_CUSTOM_TITLE_RE =
+  /实习|科研|项目|经历|实践|竞赛|开源|论文|社团|志愿|校园|课题|intern|research|experience|project|open\s*source|publication/i;
+
+function isCoreSection(section: Pick<ObjectiveSectionFacts, "type" | "title">): boolean {
+  if (CORE_SECTION_TYPES.has(section.type)) return true;
+  return section.type === "custom" && EXPERIENCE_CUSTOM_TITLE_RE.test(section.title);
+}
+
+function isCoreItem(item: Pick<ObjectiveItemFacts, "sectionType" | "sectionTitle" | "heading">): boolean {
+  if (CORE_SECTION_TYPES.has(item.sectionType)) return true;
+  if (item.sectionType !== "custom") return false;
+  return (
+    EXPERIENCE_CUSTOM_TITLE_RE.test(item.sectionTitle) ||
+    EXPERIENCE_CUSTOM_TITLE_RE.test(item.heading ?? "")
+  );
+}
 
 function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
@@ -136,18 +155,23 @@ export function evaluateCompleteness(
   const issues: ObjectiveIssueDraft[] = [];
   const facetWeightTotal = config.basicWeight + config.coreWeight + config.itemWeight;
 
+  const labelVisible = facts.basics.labelVisible ?? true;
   const basicRequirements = [
     {
       ok: Boolean(clean(facts.basics.name)),
       points: 35,
       severity: "error" as const,
       message: "尚未填写姓名，投递前请补齐",
+      targetSectionId: "basics",
+      targetBasicField: "name" as const,
     },
     {
-      ok: Boolean(clean(facts.basics.label)),
+      ok: Boolean(labelVisible && clean(facts.basics.label)),
       points: 35,
       severity: "warn" as const,
       message: "尚未填写求职意向，建议写明应聘岗位",
+      targetSectionId: "basics",
+      targetBasicField: "label" as const,
     },
     {
       ok: Boolean(
@@ -157,6 +181,8 @@ export function evaluateCompleteness(
       points: 30,
       severity: "error" as const,
       message: "未显示邮箱或电话，请至少保留一种常用联系方式",
+      targetSectionId: "basics",
+      targetBasicField: "email" as const,
     },
   ];
   const basicScore = basicRequirements.reduce(
@@ -168,6 +194,8 @@ export function evaluateCompleteness(
     issues.push({
       severity: requirement.severity,
       message: requirement.message,
+      targetSectionId: requirement.targetSectionId,
+      targetBasicField: requirement.targetBasicField,
       penalty: contributionPenalty(
         requirement.points,
         config.basicWeight,
@@ -176,10 +204,8 @@ export function evaluateCompleteness(
     });
   }
 
-  const coreSections = facts.sections.filter((section) =>
-    CORE_SECTION_TYPES.has(section.type)
-  );
-  const coreItems = facts.items.filter((item) => CORE_SECTION_TYPES.has(item.sectionType));
+  const coreSections = facts.sections.filter((section) => isCoreSection(section));
+  const coreItems = facts.items.filter((item) => isCoreItem(item));
   const hasCoreContent = coreItems.length > 0;
   const coreScore = hasCoreContent ? 100 : 0;
 
@@ -259,12 +285,15 @@ export function evaluateCompleteness(
         });
       }
 
-      if (item.sectionType === "project") {
+      if (item.sectionType === "project" || item.sectionType === "custom") {
         structureChecks.push({
           ok: Boolean(clean(item.text)),
           issue: {
             severity: "error",
-            message: `「${label}」尚未填写项目内容`,
+            message:
+              item.sectionType === "project"
+                ? `「${label}」尚未填写项目内容`
+                : `「${label}」尚未填写具体经历内容`,
             ...target,
           },
         });
@@ -356,15 +385,18 @@ function anchorFromLine(line: string): string | undefined {
  */
 export function evaluateReadability(
   facts: ObjectiveResumeFacts,
-  config: ReadabilityRuleConfig
+  config: ReadabilityRuleConfig,
+  options: { paragraphOnly?: boolean } = {}
 ): ObjectiveDimensionResult {
+  const paragraphOnly = options.paragraphOnly === true;
   const issues: ObjectiveIssueDraft[] = [];
-  const facetWeightTotal =
-    config.typographyWeight + config.paragraphWeight + config.hierarchyWeight;
+  const facetWeightTotal = paragraphOnly
+    ? config.paragraphWeight
+    : config.typographyWeight + config.paragraphWeight + config.hierarchyWeight;
 
   let typographyPenalty = 0;
   const typographyDrafts: Array<{ localPenalty: number; issue: Omit<ObjectiveIssueDraft, "penalty"> }> = [];
-  if (facts.layout.fontSize < config.minFontSize) {
+  if (!paragraphOnly && facts.layout.fontSize < config.minFontSize) {
     const localPenalty = 45;
     typographyPenalty += localPenalty;
     typographyDrafts.push({
@@ -380,7 +412,7 @@ export function evaluateReadability(
       },
     });
   }
-  if (facts.layout.lineHeight < config.minLineHeight) {
+  if (!paragraphOnly && facts.layout.lineHeight < config.minLineHeight) {
     const localPenalty = 30;
     typographyPenalty += localPenalty;
     typographyDrafts.push({
@@ -396,7 +428,7 @@ export function evaluateReadability(
       },
     });
   }
-  if (facts.layout.pageMargin < config.minPageMargin) {
+  if (!paragraphOnly && facts.layout.pageMargin < config.minPageMargin) {
     const localPenalty = 25;
     typographyPenalty += localPenalty;
     typographyDrafts.push({
@@ -426,7 +458,7 @@ export function evaluateReadability(
 
   let hierarchyPenalty = 0;
   const hierarchyDrafts: Array<{ localPenalty: number; issue: Omit<ObjectiveIssueDraft, "penalty"> }> = [];
-  if (facts.layout.headerSize < facts.layout.fontSize) {
+  if (!paragraphOnly && facts.layout.headerSize < facts.layout.fontSize) {
     const localPenalty = 45;
     const targetHeaderSize = Math.max(
       config.minFontSize,
@@ -446,7 +478,7 @@ export function evaluateReadability(
         },
       },
     });
-  } else if (facts.layout.headerSize < facts.layout.subheaderSize) {
+  } else if (!paragraphOnly && facts.layout.headerSize < facts.layout.subheaderSize) {
     const localPenalty = 30;
     const targetHeaderSize = Math.max(
       config.minFontSize,
@@ -467,7 +499,7 @@ export function evaluateReadability(
       },
     });
   }
-  if (facts.layout.subheaderSize < facts.layout.fontSize) {
+  if (!paragraphOnly && facts.layout.subheaderSize < facts.layout.fontSize) {
     const localPenalty = 25;
     const targetSubheaderSize = Math.max(config.minFontSize, facts.layout.fontSize);
     hierarchyPenalty += localPenalty;
@@ -484,7 +516,7 @@ export function evaluateReadability(
       },
     });
   }
-  if (facts.layout.sectionSpacing <= facts.layout.paragraphSpacing) {
+  if (!paragraphOnly && facts.layout.sectionSpacing <= facts.layout.paragraphSpacing) {
     const localPenalty = 30;
     const targetParagraphSpacing = Math.max(
       1,
@@ -529,9 +561,21 @@ export function evaluateReadability(
     });
   }
 
-  const textItems = facts.items.filter(
+  const textItems: Array<ObjectiveItemFacts & { targetBasicField?: "summary" }> = facts.items.filter(
     (item) => item.sectionType !== "certificates" && Boolean(clean(item.text))
   );
+  const summaryText = clean(facts.basics.summary);
+  if (summaryText && (facts.basics.summaryVisible ?? true)) {
+    textItems.unshift({
+      sectionId: "basics",
+      sectionType: "selfEvaluation",
+      sectionTitle: "个人简介",
+      itemId: "summary",
+      heading: "个人简介",
+      text: summaryText,
+      targetBasicField: "summary",
+    });
+  }
   const itemScores: number[] = [];
   const paragraphDrafts: Array<{
     localPenalty: number;
@@ -550,14 +594,18 @@ export function evaluateReadability(
     const label = targetLabel(item);
     const target = {
       targetSectionId: item.sectionId,
-      targetItemId: item.itemId,
+      ...(item.sectionId === "basics"
+        ? { targetBasicField: item.targetBasicField }
+        : { targetItemId: item.itemId }),
       highlight: anchorFromLine(longestLine),
     };
     let itemPenalty = 0;
+    let lineLengthFlagged = false;
 
     if (longestLength > config.errorLineChars) {
       const localPenalty = 30;
       itemPenalty += localPenalty;
+      lineLengthFlagged = true;
       paragraphDrafts.push({
         localPenalty,
         issue: {
@@ -569,6 +617,7 @@ export function evaluateReadability(
     } else if (longestLength > config.warnLineChars) {
       const localPenalty = 15;
       itemPenalty += localPenalty;
+      lineLengthFlagged = true;
       paragraphDrafts.push({
         localPenalty,
         issue: {
@@ -590,7 +639,11 @@ export function evaluateReadability(
           ...target,
         },
       });
-    } else if (compactLength > config.warnItemChars && lines.length < 3) {
+    } else if (
+      compactLength > config.warnItemChars &&
+      lines.length < 3 &&
+      !(lines.length === 1 && lineLengthFlagged)
+    ) {
       const localPenalty = 12;
       itemPenalty += localPenalty;
       paragraphDrafts.push({
@@ -632,16 +685,22 @@ export function evaluateReadability(
     });
   }
 
-  const score = weightedScore([
-    { score: typographyScore, weight: config.typographyWeight },
-    { score: paragraphScore, weight: config.paragraphWeight },
-    { score: hierarchyScore, weight: config.hierarchyWeight },
-  ]);
+  const score = paragraphOnly
+    ? paragraphScore
+    : weightedScore([
+        { score: typographyScore, weight: config.typographyWeight },
+        { score: paragraphScore, weight: config.paragraphWeight },
+        { score: hierarchyScore, weight: config.hierarchyWeight },
+      ]);
   const summary =
     issues.length === 0
-      ? "字号、间距与段落长度适中，方便快速浏览"
+      ? paragraphOnly
+        ? "段落长度与分点节奏适中，方便快速浏览"
+        : "字号、间距与段落长度适中，方便快速浏览"
       : score >= 75
-        ? `版面整体易读，还有 ${issues.length} 处字距或段落长度可微调`
+        ? paragraphOnly
+          ? `段落整体易读，还有 ${issues.length} 处单段长度可微调`
+          : `版面整体易读，还有 ${issues.length} 处字距或段落长度可微调`
         : score >= 50
           ? `有 ${issues.length} 处字太密或段落太长，建议拆短段落、拉开间距`
           : "字号偏小或大段文字扎堆，影响快速抓重点";
@@ -649,11 +708,13 @@ export function evaluateReadability(
   return {
     score,
     summary,
-    facets: [
-      { id: "typography", label: "字号与留白", score: typographyScore },
-      { id: "paragraphs", label: "段落密度", score: paragraphScore },
-      { id: "hierarchy", label: "层级区分", score: hierarchyScore },
-    ],
+    facets: paragraphOnly
+      ? [{ id: "paragraphs", label: "段落密度", score: paragraphScore }]
+      : [
+          { id: "typography", label: "字号与留白", score: typographyScore },
+          { id: "paragraphs", label: "段落密度", score: paragraphScore },
+          { id: "hierarchy", label: "层级区分", score: hierarchyScore },
+        ],
     issues,
   };
 }
@@ -667,6 +728,11 @@ export interface ObjectiveAtsFacts {
   hasVisiblePhoto: boolean;
   imageOnlyCertificateCount: number;
   decorativeSymbolSamples: string[];
+  decorativeSymbolTarget?: {
+    sectionId: string;
+    itemId?: string;
+    basicField?: "label" | "summary";
+  };
 }
 
 const TWO_COLUMN_TEMPLATES = new Set<TemplateId>([
@@ -695,6 +761,11 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
     issues.push({
       severity: "warn",
       message: "双栏排版在部分简历自动筛选系统（ATS）中容易左右栏文字串行，网申投递建议改用经典单栏",
+      quickFix: {
+        kind: "template",
+        label: "切换经典单栏模板",
+        templateId: "classic",
+      },
       penalty: 30,
     });
     issues.push({
@@ -707,6 +778,11 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
     issues.push({
       severity: "warn",
       message: "时间线模板的日期列与正文在部分网申系统中可能错位，网申建议改用经典单栏",
+      quickFix: {
+        kind: "template",
+        label: "切换经典单栏模板",
+        templateId: "classic",
+      },
       penalty: 12,
     });
   } else if (DECORATIVE_SINGLE_COLUMN_TEMPLATES.has(facts.templateId)) {
@@ -740,6 +816,14 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
     issues.push({
       severity: "warn",
       message: `正文含有特殊装饰符号（如「${facts.decorativeSymbolSamples.slice(0, 3).join("、")}」），部分网申系统会识别成乱码，建议改用普通标点或圆点列表`,
+      ...(facts.decorativeSymbolTarget
+        ? {
+            targetSectionId: facts.decorativeSymbolTarget.sectionId,
+            targetItemId: facts.decorativeSymbolTarget.itemId,
+            targetBasicField: facts.decorativeSymbolTarget.basicField,
+          }
+        : {}),
+      highlight: facts.decorativeSymbolSamples[0],
       penalty: 5,
     });
   }

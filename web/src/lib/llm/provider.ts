@@ -235,6 +235,44 @@ export function claudeModelTraits(model: string): {
 
 const THINKING_HEADROOM_TOKENS = 4096;
 
+export function openAiReasoningTraits(model: string): {
+  acceptsTemperature: boolean;
+  thinksByDefault: boolean;
+} {
+  const normalized = model.trim().toLowerCase();
+  if (
+    /(?:^|\/)deepseek-(?:reasoner|r1)(?:$|[-_])/i.test(normalized) ||
+    /(?:^|\/)o[134](?:$|-(?:mini|pro|preview))/i.test(normalized)
+  ) {
+    return { acceptsTemperature: false, thinksByDefault: true };
+  }
+  return { acceptsTemperature: true, thinksByDefault: false };
+}
+
+export function openAiChatRequestBody(params: {
+  model: string;
+  prompt: string;
+  system?: string;
+  maxTokens?: number;
+  temperature?: number;
+  stream?: boolean;
+}): Record<string, unknown> {
+  const traits = openAiReasoningTraits(params.model);
+  const baseMaxTokens = params.maxTokens ?? 1200;
+  return {
+    model: params.model,
+    max_tokens: traits.thinksByDefault
+      ? baseMaxTokens + THINKING_HEADROOM_TOKENS
+      : baseMaxTokens,
+    ...(traits.acceptsTemperature ? { temperature: params.temperature ?? 0.3 } : {}),
+    ...(params.stream ? { stream: true } : {}),
+    messages: [
+      ...(params.system ? [{ role: "system", content: params.system }] : []),
+      { role: "user", content: params.prompt },
+    ],
+  };
+}
+
 export function anthropicRequestBody(params: {
   model: string;
   prompt: string;
@@ -333,7 +371,8 @@ export function formatHttpErrorMessage(status: number, fallback?: string): strin
  */
 async function consumeSseText(
   response: Response,
-  onDelta?: (delta: string) => void
+  onDelta?: (delta: string) => void,
+  options: { allowTruncated?: boolean } = {}
 ): Promise<string> {
   const reader = response.body?.getReader();
   if (!reader) throw new ModelError("parse", "模型流式响应不可读");
@@ -397,7 +436,7 @@ async function consumeSseText(
   if (stopReason === "content_filter" || stopReason === "refusal") {
     throw new ModelError("refusal", "模型服务拒绝回答这次请求");
   }
-  if ((stopReason === "length" || stopReason === "max_tokens") && !full.trim()) {
+  if ((stopReason === "length" || stopReason === "max_tokens") && !options.allowTruncated) {
     throw new ModelError("truncated", "模型输出超出长度上限被截断，请重试");
   }
   if (!full.trim()) throw new ModelError("parse", "模型没有返回可用文本");
@@ -481,7 +520,9 @@ export async function callModelText(params: {
 
     const contentType = proxied.headers.get("content-type") ?? "";
     if (proxied.ok && wantsStream && contentType.includes("text/event-stream")) {
-      return consumeSseText(proxied, params.onDelta);
+      return consumeSseText(proxied, params.onDelta, {
+        allowTruncated: params.allowTruncated,
+      });
     }
 
     const data = (await proxied.json().catch(() => ({}))) as {
@@ -541,16 +582,16 @@ export async function callModelText(params: {
           "content-type": "application/json",
           authorization: `Bearer ${apiKey}`,
         },
-        body: JSON.stringify({
-          model,
-          max_tokens: params.maxTokens ?? 1200,
-          temperature: params.temperature ?? 0.3,
-          ...(wantsStream ? { stream: true } : {}),
-          messages: [
-            ...(system ? [{ role: "system", content: system }] : []),
-            { role: "user", content: prompt },
-          ],
-        }),
+        body: JSON.stringify(
+          openAiChatRequestBody({
+            model,
+            prompt,
+            system,
+            maxTokens: params.maxTokens,
+            temperature: params.temperature,
+            stream: wantsStream,
+          })
+        ),
         signal: requestSignal,
       });
     }
@@ -570,7 +611,9 @@ export async function callModelText(params: {
 
   const ct = response.headers.get("content-type") ?? "";
   if (wantsStream && ct.includes("text/event-stream")) {
-    return consumeSseText(response, params.onDelta);
+    return consumeSseText(response, params.onDelta, {
+      allowTruncated: params.allowTruncated,
+    });
   }
 
   let data: unknown;

@@ -24,13 +24,14 @@ import { EditorPanel, MobileEditorContent } from "./EditorPanel";
 import { DesignSidebarControls } from "./DesignPanel";
 import { ColumnDivider } from "./ColumnDivider";
 import { CheckupPanel } from "@/components/checkup/CheckupPanel";
+import { useLiveCheckup } from "@/components/checkup/useLiveCheckup";
 import { PreviewPane } from "@/components/preview/PreviewPane";
 import { FadeIn, scoreTextColor } from "@/components/shared/Animated";
 import { Button } from "@/components/ui/button";
 import { findTiptapEditor } from "./tiptapRegistry";
 import { getStorageMode, subscribeStorageMode } from "@/lib/db";
 import { exportResumeJSON } from "@/lib/export";
-import { isPositiveNote, runCheckup } from "@/lib/checkup/engine";
+import { isPositiveNote } from "@/lib/checkup/engine";
 import { useSettings } from "@/lib/settings";
 import { DEFAULT_EDITOR_PANEL_W, useEditor, type MobileView } from "@/lib/store";
 import { useIsDesktop } from "@/lib/use-media";
@@ -101,15 +102,17 @@ export function EditorShell() {
   const editorRange = { lo: 340, hi: 720 };
   const baseEditorW = () => (dragging.current ? dragBase.current : editorPanelW);
 
-  // 轻量体检摘要供桌面预览顶栏紧凑总分条实时展示
+  // 顶层维护实时体检、编辑区原文建议同步与历史分数快照，避免切换预览页签导致失步
+  const liveCheckup = useLiveCheckup(resume);
+
   const quickCheckup = useMemo(() => {
-    if (!resume) return null;
-    const report = runCheckup(resume);
+    const report = liveCheckup.report;
+    if (!report) return null;
     const issueCount = report.dimensions
       .flatMap((d) => d.issues)
       .filter((issue) => !isPositiveNote(issue)).length;
     return { total: report.total, issueCount };
-  }, [resume]);
+  }, [liveCheckup.report]);
 
   const openCheckupWorkspace = () => {
     setCheckupCollapsed(false);
@@ -561,7 +564,7 @@ export function EditorShell() {
                   aria-labelledby="desktop-tab-checkup"
                   className="mx-auto w-full max-w-3xl pb-12"
                 >
-                  <CheckupPanel />
+                  <CheckupPanel live={liveCheckup} />
                 </div>
               )}
             </div>
@@ -582,7 +585,7 @@ export function EditorShell() {
                 )}
                 {mobileView === "checkup" && (
                   <div role="tabpanel" id="panel-checkup" aria-labelledby="tab-checkup">
-                    <CheckupPanel />
+                    <CheckupPanel live={liveCheckup} />
                   </div>
                 )}
                 {mobileView === "preview" && (

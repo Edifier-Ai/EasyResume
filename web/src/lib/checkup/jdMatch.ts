@@ -172,7 +172,7 @@ function keywordAliases(keyword: string): string[] {
 const LOW_SIGNAL_TERMS = new Set([
   "前端", "后端", "开发", "产品", "经验", "优先", "以上", "以下", "落地",
   "生态", "技术", "业务", "项目", "设计", "测试", "分析", "管理", "软件",
-  "系统", "平台", "服务", "应用", "工具", "框架", "语言", "本科", "硕士",
+  "系统", "平台", "服务", "应用", "工具", "框架", "语言",
 ]);
 
 const SORTED_TERMS = [...TECH_TERMS]
@@ -731,7 +731,12 @@ function findEvidence(
   };
 }
 
-function analyzeRequirements(jdText: string, resume: Resume, corpus: string): JdRequirementMatch[] {
+function analyzeRequirements(
+  jdText: string,
+  resume: Resume,
+  corpus: string,
+  globalKeywords: readonly string[]
+): JdRequirementMatch[] {
   const normalized = jdText.replace(SECTION_HEADING_RE, "\n$1：");
   const lines = splitSentences(normalized);
   const units = resumeEvidenceUnits(resume);
@@ -747,7 +752,16 @@ function analyzeRequirements(jdText: string, resume: Resume, corpus: string): Jd
       )
       .trim();
     if (text.length < 6) continue;
-    const keywords = extractJdKeywords(text, 10);
+    const textLower = text.toLowerCase();
+    const localKeywords = extractJdKeywords(text, 10);
+    const keywordSet = new Set(localKeywords);
+    for (const globalKw of globalKeywords) {
+      if (keywordSet.size >= 10) break;
+      if (!keywordSet.has(globalKw) && corpusHas(textLower, globalKw)) {
+        keywordSet.add(globalKw);
+      }
+    }
+    const keywords = [...keywordSet];
     if (keywords.length === 0) continue;
     const matchedKeywords = keywords.filter((keyword) => corpusHas(corpus, keyword));
     const found = findEvidence(units, matchedKeywords);
@@ -772,7 +786,7 @@ export function analyzeJdMatch(jdText: string, resume: Resume): JdMatchResult | 
   const jdKeywords = extractJdKeywords(jdText);
   const chunks = buildResumeChunks(resume);
   const corpus = chunks.map((chunk) => chunk.textLower).join("\n");
-  const requirements = analyzeRequirements(jdText, resume, corpus);
+  const requirements = analyzeRequirements(jdText, resume, corpus, jdKeywords);
 
   const matched: string[] = [];
   const matchedDetails: JdMatchedKeyword[] = [];

@@ -6,10 +6,12 @@ import { Progress } from "@/components/ui/progress";
 
 export function ModelTaskProgress({
   label,
+  receivedChars,
   onCancel,
   timeoutSeconds = 120,
 }: {
   label: string;
+  receivedChars?: number;
   onCancel?: () => void;
   timeoutSeconds?: number;
 }) {
@@ -40,7 +42,11 @@ export function ModelTaskProgress({
       </div>
       <Progress indeterminate className="h-1.5" aria-label={label} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span>生成完成后可对照原文逐条查看修改建议。</span>
+        <span>
+          {typeof receivedChars === "number" && receivedChars > 0
+            ? `已接收 ${receivedChars} 字，正在整理结构化结果…`
+            : "生成完成后可对照原文逐条查看修改建议。"}
+        </span>
         <span>最长等待 {timeoutSeconds} 秒</span>
       </div>
       {onCancel && (

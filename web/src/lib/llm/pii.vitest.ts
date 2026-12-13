@@ -74,7 +74,11 @@ describe("PII redaction and safe model serialization", () => {
     const safeJson = resumeToSafeJsonWithIds(resume);
     expect(safeJson).not.toContain("王敏感");
     expect(safeJson).not.toContain("wang@secret.com");
+    expect(safeJson).not.toContain("13987654321");
+    expect(safeJson).not.toContain("wx_wang99");
     expect(safeJson).not.toContain("隐藏公司");
     expect(safeJson).toContain("公开公司");
+    expect(safeJson).toContain("在职看机会");
+    expect(safeJson).toContain('"contactFilled": true');
   });
 });

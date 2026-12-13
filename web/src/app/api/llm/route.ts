@@ -123,7 +123,7 @@ export async function POST(request: Request) {
     },
     prompt,
     system,
-    maxTokens: Math.max(1, Math.min(5000, Number(body.maxTokens) || 1200)),
+    maxTokens: Math.max(1, Math.min(8000, Number(body.maxTokens) || 1200)),
     temperature:
       body.temperature === undefined
         ? undefined

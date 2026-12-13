@@ -142,4 +142,25 @@ describe("JD keyword matching accuracy", () => {
     );
     expect(eduReq?.sourceLabel).toBe("来源：教育经历");
   });
+
+  it("reuses document-level Chinese n-gram keywords inside per-requirement analysis for non-tech JDs", () => {
+    const resume = makeResumeWithText(
+      "负责医疗器械注册申报与临床合规审查，熟悉质量管理体系与私域裂变活动运营。"
+    );
+    const jd = [
+      "岗位职责：",
+      "1. 推进医疗器械全周期合规审查与注册文档归档。",
+      "2. 协同业务团队策划医疗器械渠道推广与私域裂变活动。",
+      "任职要求：",
+      "1. 熟悉医疗器械法规政策，有独立推进私域裂变项目经验。",
+    ].join("\n");
+
+    const result = analyzeJdMatch(jd, resume);
+    expect(result).not.toBeNull();
+    expect(result!.jdKeywords).toEqual(expect.arrayContaining(["医疗器械", "私域裂变"]));
+    expect(result!.requirements.length).toBeGreaterThanOrEqual(2);
+    expect(
+      result!.requirements.some((req) => req.matchedKeywords.includes("医疗器械"))
+    ).toBe(true);
+  });
 });

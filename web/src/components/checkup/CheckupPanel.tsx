@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -41,7 +41,6 @@ import {
   SCREENING_FEATURE_NAME,
 } from "@/lib/copy";
 import {
-  runCheckup,
   DIMENSION_LABELS,
   SCREENING_GATE_MIN_TOTAL,
   isPositiveNote,
@@ -56,10 +55,7 @@ import {
 import { AGENTS } from "@/lib/agents";
 import { locateResumeTarget } from "@/lib/locate";
 import { RewriteButton } from "./RewriteButton";
-import { getCheckupTrend, saveCheckupSnapshot } from "@/lib/db";
-import { hashResumeContent } from "@/lib/schema";
-import { htmlToText } from "@/lib/richtext";
-import { useReviewSuggestions } from "@/lib/reviewSuggestions";
+import { useLiveCheckup, type LiveCheckupState } from "./useLiveCheckup";
 import { trackWorkspaceEvent } from "@/lib/workspaceEvents";
 import { cn } from "@/lib/utils";
 import {
@@ -69,9 +65,7 @@ import {
 import type {
   CheckupDimensionId,
   CheckupIssue,
-  CheckupReport,
   CheckupTrendPoint,
-  Resume,
 } from "@/lib/types";
 import { AnalysisProfileCard } from "./AnalysisProfileCard";
 import type { CoachTabId } from "./AiCoachDialog";
@@ -191,13 +185,10 @@ function ScoreTrendBar({
   );
 }
 
-const SNAPSHOT_IDLE_MS = 4000;
-const MILESTONE_GOOD = 60;
-const MILESTONE_GREAT = 80;
-
-export function CheckupPanel() {
+export function CheckupPanel({ live }: { live?: LiveCheckupState } = {}) {
   const resume = useEditor((s) => s.resume);
   const setLayout = useEditor((s) => s.setLayout);
+  const setTemplate = useEditor((s) => s.setTemplate);
   const jdText = useEditor((s) => s.activeJdText);
   const setActiveJdText = useEditor((s) => s.setActiveJdText);
   const collapsed = useSettings((s) => s.checkupCollapsed);
@@ -208,19 +199,17 @@ export function CheckupPanel() {
   const startScreening = useScreening((s) => s.startScreening);
   const screeningStatus = useScreening((s) => s.status);
   const screeningReport = useScreening((s) => s.report);
-  const replaceReviewSource = useReviewSuggestions((s) => s.replaceSource);
   const { openAiConfig } = useGlobalAiConfig();
 
-  const [report, setReport] = useState<CheckupReport | null>(null);
-  const [computedFor, setComputedFor] = useState<Resume | null>(null);
-  const [trendPoints, setTrendPoints] = useState<CheckupTrendPoint[]>([]);
+  const fallbackLive = useLiveCheckup(resume, { enabled: !live });
+  const { report, reviewing, delta, trendPoints } = live ?? fallbackLive;
+
   const [screeningOpen, setScreeningOpen] = useState(false);
   const [gateOpen, setGateOpen] = useState(false);
   const [checkupShareOpen, setCheckupShareOpen] = useState(false);
   const [aiCoachOpen, setAiCoachOpen] = useState(false);
   const [coachInitialTab, setCoachInitialTab] = useState<CoachTabId | undefined>(undefined);
   const [coachInitialPrompt, setCoachInitialPrompt] = useState<string | null>(null);
-  const [delta, setDelta] = useState<number | null>(null);
   const [focusedDimension, setFocusedDimension] =
     useState<CheckupDimensionId | null>(null);
   const [profileExpanded, setProfileExpanded] = useState(false);
@@ -230,34 +219,19 @@ export function CheckupPanel() {
   const [jdResult, setJdResult] = useState<JdMatchResult | null>(null);
   const [jdError, setJdError] = useState<string | null>(null);
 
-  const prevReportRef = useRef<CheckupReport | null>(null);
   const lastResumeIdRef = useRef<string | null>(null);
   const viewedResumeRef = useRef<string | null>(null);
-  const deltaTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const snapMetaRef = useRef<{
-    total: number;
-    issueCount: number;
-    contentHash: string;
-  } | null>(null);
-  const snapLastWriteRef = useRef(0);
-  const snapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const resumeId = resume?.id ?? null;
 
-  // 切换简历时加载对应的体检分数变化趋势
   useEffect(() => {
-    if (!resumeId) return;
-    let alive = true;
-    getCheckupTrend(resumeId)
-      .then((points) => {
-        if (alive) setTrendPoints(points);
-      })
-      .catch(() => {
-        if (alive) setTrendPoints([]);
-      });
-    return () => {
-      alive = false;
-    };
+    if (!resumeId || lastResumeIdRef.current === resumeId) return;
+    lastResumeIdRef.current = resumeId;
+    const timer = window.setTimeout(() => {
+      setFocusedDimension(null);
+      setShowAllIssues(false);
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [resumeId]);
 
   // 共享 JD 文本或简历更新时自动防抖重算本地匹配度
@@ -288,146 +262,8 @@ export function CheckupPanel() {
     void trackWorkspaceEvent("checkup_viewed");
   }, [collapsed, report, resumeId]);
 
-  const writeSnapshot = useCallback((target: Resume, rep: CheckupReport) => {
-    const contentHash = hashResumeContent(target);
-    const dims: Record<string, number> = {};
-    let issueCount = 0;
-    for (const d of rep.dimensions) {
-      dims[d.dimension] = d.score;
-      issueCount += d.issues.filter((i) => !isPositiveNote(i)).length;
-    }
-    snapMetaRef.current = { total: rep.total, issueCount, contentHash };
-    snapLastWriteRef.current = Date.now();
-    saveCheckupSnapshot(target.id, {
-      total: rep.total,
-      dims,
-      issueCount,
-      computedAt: Date.now(),
-      contentHash,
-      methodologyVersion: rep.methodologyVersion,
-    })
-      .then(() => getCheckupTrend(target.id))
-      .then((points) => setTrendPoints(points))
-      .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    if (!resume) return;
-    const timer = setTimeout(() => {
-      if (typeof window === "undefined") return;
-      if (lastResumeIdRef.current !== resume.id) {
-        lastResumeIdRef.current = resume.id;
-        prevReportRef.current = null;
-        setFocusedDimension(null);
-        setShowAllIssues(false);
-        snapMetaRef.current = null;
-        snapLastWriteRef.current = 0;
-      }
-      const next = runCheckup(resume);
-      setReport(next);
-      setComputedFor(resume);
-
-      const prev = prevReportRef.current;
-      const comparable =
-        prev && prev.methodologyVersion === next.methodologyVersion;
-      if (comparable && next.total > prev.total) {
-        setDelta(next.total - prev.total);
-        if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
-        deltaTimerRef.current = setTimeout(() => setDelta(null), 2500);
-        if (prev.total < MILESTONE_GOOD && next.total >= MILESTONE_GOOD) {
-          toast.success("体检分达到 60 分，基础信息与模块已齐全");
-        }
-        if (prev.total < MILESTONE_GREAT && next.total >= MILESTONE_GREAT) {
-          toast.success("体检分达到 80 分，可以进入 5 种招聘视角首筛");
-        }
-      } else if (prev && !comparable) {
-        setDelta(null);
-        if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
-      }
-      prevReportRef.current = next;
-
-      const contentHash = hashResumeContent(resume);
-      const issueCount = next.dimensions.reduce(
-        (acc, d) => acc + d.issues.filter((i) => !isPositiveNote(i)).length,
-        0
-      );
-      const meta = snapMetaRef.current;
-      const scoreChanged =
-        !meta || meta.total !== next.total || meta.issueCount !== issueCount;
-      const hashStale = !meta || meta.contentHash !== contentHash;
-      if (snapTimerRef.current) {
-        clearTimeout(snapTimerRef.current);
-        snapTimerRef.current = null;
-      }
-      if (scoreChanged) {
-        writeSnapshot(resume, next);
-      } else if (hashStale) {
-        const wait = Math.max(
-          0,
-          SNAPSHOT_IDLE_MS - (Date.now() - snapLastWriteRef.current)
-        );
-        if (wait === 0) {
-          writeSnapshot(resume, next);
-        } else {
-          const target = resume;
-          const rep = next;
-          snapTimerRef.current = setTimeout(
-            () => writeSnapshot(target, rep),
-            wait
-          );
-        }
-      }
-    }, 800);
-    return () => {
-      clearTimeout(timer);
-      if (snapTimerRef.current) {
-        clearTimeout(snapTimerRef.current);
-        snapTimerRef.current = null;
-      }
-    };
-  }, [resume, writeSnapshot]);
-
-  useEffect(
-    () => () => {
-      if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
-    },
-    []
-  );
-
-  // 体检问题同步标到编辑区对应原文
-  useEffect(() => {
-    if (!computedFor || !report) return;
-    const suggestions = report.dimensions.flatMap((dimension) =>
-      dimension.issues.flatMap((issue) => {
-        if (isPositiveNote(issue) || !issue.targetSectionId) return [];
-        const item = issue.targetItemId
-          ? computedFor.sections
-              .find((section) => section.id === issue.targetSectionId)
-              ?.items.find((candidate) => candidate.id === issue.targetItemId)
-          : undefined;
-        return [
-          {
-            id: issue.id,
-            sectionId: issue.targetSectionId,
-            itemId: issue.targetItemId,
-            evidence: issue.highlight ?? "",
-            message: issue.message,
-            warnings: [],
-            isPreview: false,
-            baseItemText: item
-              ? htmlToText(item.text).replace(/\s+/g, " ").trim()
-              : "",
-            issue,
-          },
-        ];
-      })
-    );
-    replaceReviewSource(computedFor.id, "checkup", suggestions);
-  }, [computedFor, report, replaceReviewSource]);
-
   if (!resume) return null;
 
-  const reviewing = resume !== computedFor;
   const gate = isResumeReadyForScreening(resume);
   const running = screeningStatus === "running";
   const busy = reviewing || running;
@@ -446,6 +282,12 @@ export function CheckupPanel() {
 
   const allIssues = report ? report.dimensions.flatMap((d) => d.issues) : [];
   const positiveNotes = allIssues.filter(isPositiveNote);
+  const focusedPositiveNote = focusedDimension
+    ? positiveNotes.find((note) => note.dimension === focusedDimension) ?? null
+    : positiveNotes[0] ?? null;
+  const focusedDimensionSummary = focusedDimension
+    ? report?.dimensions.find((d) => d.dimension === focusedDimension)?.summary ?? null
+    : null;
   const actionableIssues = allIssues
     .filter((i) => !isPositiveNote(i))
     .sort((a, b) => issueRank(b) - issueRank(a));
@@ -481,7 +323,7 @@ export function CheckupPanel() {
           : "该段内容当前隐藏，已定位到编辑区"
       );
     }
-    locateResumeTarget(issue.targetSectionId, issue.targetItemId);
+    locateResumeTarget(issue.targetSectionId, issue.targetItemId, issue.targetBasicField);
   };
 
   const launchScreening = () => {
@@ -532,9 +374,16 @@ export function CheckupPanel() {
   };
 
   const applyQuickFix = (issue: CheckupIssue) => {
-    if (!issue.quickFix || issue.quickFix.kind !== "layout") return;
-    setLayout(issue.quickFix.patch);
-    toast.success(`${issue.quickFix.label}，正在重新体检…`);
+    if (!issue.quickFix) return;
+    if (issue.quickFix.kind === "layout") {
+      setLayout(issue.quickFix.patch);
+      toast.success(`${issue.quickFix.label}，正在重新体检…`);
+      return;
+    }
+    if (issue.quickFix.kind === "template") {
+      setTemplate(issue.quickFix.templateId);
+      toast.success(`${issue.quickFix.label}，正在重新体检…`);
+    }
   };
 
   return (
@@ -682,8 +531,11 @@ export function CheckupPanel() {
                                   {issue.quickFix.label}
                                 </button>
                               ) : issue.rewriteKind ? (
-                                <RewriteButton issue={issue} />
-                              ) : issue.targetSectionId ? (
+                                <RewriteButton
+                                  issue={issue}
+                                  jdKeywords={jdResult?.missing}
+                                />
+                              ) : issue.targetSectionId || issue.targetBasicField ? (
                                 <button
                                   type="button"
                                   onClick={() => locateIssue(issue)}
@@ -720,11 +572,13 @@ export function CheckupPanel() {
                   <div className="space-y-1.5 rounded-lg bg-success/10 px-2.5 py-2 text-xs text-success">
                     <p className="flex items-center gap-1.5 font-medium">
                       <CheckCircle2 className="size-3.5 shrink-0" />
-                      当前范围体检全部通过，可以进入 5 种招聘视角首筛
+                      {focusedDimension
+                        ? `${DIMENSION_LABELS[focusedDimension]}当前无待优化问题`
+                        : "当前范围体检全部通过，可以进入 5 种招聘视角首筛"}
                     </p>
-                    {positiveNotes.length > 0 && (
+                    {(focusedPositiveNote?.message || focusedDimensionSummary) && (
                       <p className="text-[11px] text-muted-foreground">
-                        {positiveNotes[0].message}
+                        {focusedPositiveNote?.message ?? focusedDimensionSummary}
                       </p>
                     )}
                   </div>
@@ -742,8 +596,6 @@ export function CheckupPanel() {
                     setFocusedDimension(dimension);
                     if (dimension) setShowAllIssues(true);
                   }}
-                  onLocateIssue={locateIssue}
-                  onApplyQuickFix={applyQuickFix}
                 />
               </div>
             )}

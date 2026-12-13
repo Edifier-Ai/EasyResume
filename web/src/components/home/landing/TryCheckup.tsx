@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
@@ -72,23 +72,37 @@ export function TryCheckup() {
   const [text, setText] = useState("");
   const [analyzing, setAnalyzing] = useState(false);
   const [report, setReport] = useState<CheckupReport | null>(null);
+  const revealTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (revealTimerRef.current !== null) {
+        window.clearTimeout(revealTimerRef.current);
+      }
+    };
+  }, []);
 
   const canRun = text.trim().length >= 10;
 
-  const actionable = useMemo(() => {
+  const allActionable = useMemo(() => {
     if (!report) return [];
     return report.dimensions
       .flatMap((d) => d.issues)
-      .filter((i) => !isPositiveNote(i))
-      .slice(0, 4);
+      .filter((i) => !isPositiveNote(i));
   }, [report]);
+  const actionable = useMemo(() => allActionable.slice(0, 4), [allActionable]);
+  const hiddenActionableCount = Math.max(0, allActionable.length - actionable.length);
 
   const runOnText = (raw: string) => {
+    if (revealTimerRef.current !== null) {
+      window.clearTimeout(revealTimerRef.current);
+    }
     setAnalyzing(true);
     setReport(null);
     // 单段文本模式：只评表达可信度、成果证据与段落可读性，过滤依赖完整简历的字段/时间线/ATS 报错
     const result = runCheckup(wrapAsResume(raw.trim()), { singleSnippetMode: true });
-    window.setTimeout(() => {
+    revealTimerRef.current = window.setTimeout(() => {
+      revealTimerRef.current = null;
       setReport(result);
       setAnalyzing(false);
     }, REVEAL_MS);
@@ -244,8 +258,8 @@ export function TryCheckup() {
                         </span>
                       </p>
                       <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                        {actionable.length > 0
-                          ? `有 ${actionable.length} 处表达或成果可改进；进编辑器可查齐全部 7 项（含时间线、网申兼容与篇幅）`
+                        {allActionable.length > 0
+                          ? `有 ${allActionable.length} 处表达或成果可改进；进编辑器可查齐全部 7 项（含时间线、网申兼容与篇幅）`
                           : "表达清楚实在；进编辑器可查齐全部 7 项并核对岗位关键词"}
                       </p>
                     </div>
@@ -293,6 +307,11 @@ export function TryCheckup() {
                           )}
                         </motion.div>
                       ))}
+                      {hiddenActionableCount > 0 && (
+                        <p className="px-1.5 pt-1 text-[11px] text-muted-foreground">
+                          其余 {hiddenActionableCount} 处建议可在编辑器内查看并逐条定位修改
+                        </p>
+                      )}
                     </div>
                   )}
 

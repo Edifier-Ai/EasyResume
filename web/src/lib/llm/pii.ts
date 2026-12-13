@@ -102,7 +102,7 @@ function isBasicFieldVisible(resume: Resume, key: string): boolean {
   return resume.basics.fieldOrder.find((f) => f.key === key)?.visible ?? true;
 }
 
-function collectResumeSensitiveValues(resume: Resume): string[] {
+export function collectResumeSensitiveValues(resume: Resume): string[] {
   const b = resume.basics;
   const values: string[] = [];
   if (b.email?.trim()) values.push(b.email.trim());
@@ -192,43 +192,121 @@ export function resumeToSafePromptText(resume: Resume): string {
   return lines.join("\n");
 }
 
-/**
- * 把简历序列化为带定位 ID 的脱敏 JSON（供深度体检、JD 语义分析、对话陪练使用）。
- */
-export function resumeToSafeJsonWithIds(resume: Resume): string {
+export interface SafeResumeJsonPayload {
+  meta?: {
+    targetRole?: string;
+    targetCompany?: string;
+    language?: Resume["language"];
+  };
+  basics: {
+    name: string;
+    label: string;
+    status?: string;
+    location?: string;
+    contactFilled: boolean;
+    urlFilled?: boolean;
+    customFields?: Array<{ label: string; value: string }>;
+    summary: string;
+  };
+  sections: Array<{
+    sectionId: string;
+    title: string;
+    type: Resume["sections"][number]["type"];
+    items: Array<{
+      itemId: string;
+      heading: string;
+      subheading: string;
+      dates?: Resume["sections"][number]["items"][number]["dates"];
+      major?: string;
+      degree?: string;
+      gpa?: string;
+      link?: string;
+      text: string;
+    }>;
+  }>;
+}
+
+export function buildSafeResumeJsonPayload(resume: Resume): SafeResumeJsonPayload {
   const b = resume.basics;
   const secrets = collectResumeSensitiveValues(resume);
   const sanitize = (s: string | undefined) => (s ? redactPiiText(s, secrets).redactedText : "");
 
-  return JSON.stringify(
-    {
-      basics: {
-        name: b.name?.trim() ? "候选人（已脱敏）" : "",
-        label: isBasicFieldVisible(resume, "label") ? sanitize(b.label) : "",
-        summary: isBasicFieldVisible(resume, "summary") ? sanitize(htmlToText(b.summary || "")) : "",
-      },
-      sections: resume.sections
-        .filter((section) => section.visible ?? true)
-        .map((section) => ({
-          sectionId: section.id,
-          title: section.title,
-          type: section.type,
-          items: section.items
-            .filter((item) => item.visible ?? true)
-            .map((item) => ({
-              itemId: item.id,
-              heading: sanitize(item.heading),
-              subheading: sanitize(item.subheading),
-              dates: item.dates,
-              major: item.major,
-              degree: item.degree,
-              gpa: item.gpa,
-              link: item.link ? item.linkLabel || "已填写链接（已脱敏）" : undefined,
-              text: sanitize(htmlToText(item.text)),
-            })),
-        })),
+  const hasVisibleContact =
+    (isBasicFieldVisible(resume, "email") && Boolean(b.email?.trim())) ||
+    (isBasicFieldVisible(resume, "phone") && Boolean(b.phone?.trim()));
+
+  const safeCustoms = (b.customFields ?? [])
+    .filter(
+      (c) =>
+        (c.visible ?? true) &&
+        c.label?.trim() &&
+        c.value?.trim() &&
+        !CONTACT_FIELD_LABEL_RE.test(c.label)
+    )
+    .map((c) => ({
+      label: c.label.trim(),
+      value: sanitize(c.value.trim()),
+    }));
+
+  const targetRole = resume.targetRole?.trim() ? sanitize(resume.targetRole.trim()) : undefined;
+  const targetCompany = resume.targetCompany?.trim()
+    ? sanitize(resume.targetCompany.trim())
+    : undefined;
+  const meta =
+    targetRole || targetCompany || resume.language
+      ? {
+          ...(targetRole ? { targetRole } : {}),
+          ...(targetCompany ? { targetCompany } : {}),
+          ...(resume.language ? { language: resume.language } : {}),
+        }
+      : undefined;
+
+  const status = isBasicFieldVisible(resume, "status") && b.status?.trim()
+    ? sanitize(b.status.trim())
+    : undefined;
+  const location = isBasicFieldVisible(resume, "location") && b.location?.trim()
+    ? sanitize(b.location.trim())
+    : undefined;
+  const urlFilled = isBasicFieldVisible(resume, "url") && Boolean(b.url?.trim());
+
+  return {
+    ...(meta ? { meta } : {}),
+    basics: {
+      name: b.name?.trim() ? "候选人（已脱敏）" : "",
+      label: isBasicFieldVisible(resume, "label") ? sanitize(b.label) : "",
+      ...(status ? { status } : {}),
+      ...(location ? { location } : {}),
+      contactFilled: hasVisibleContact,
+      ...(urlFilled ? { urlFilled: true } : {}),
+      ...(safeCustoms.length > 0 ? { customFields: safeCustoms } : {}),
+      summary: isBasicFieldVisible(resume, "summary") ? sanitize(htmlToText(b.summary || "")) : "",
     },
-    null,
-    2
-  );
+    sections: resume.sections
+      .filter((section) => section.visible ?? true)
+      .map((section) => ({
+        sectionId: section.id,
+        title: section.title,
+        type: section.type,
+        items: section.items
+          .filter((item) => item.visible ?? true)
+          .map((item) => ({
+            itemId: item.id,
+            heading: sanitize(item.heading),
+            subheading: sanitize(item.subheading),
+            dates: item.dates,
+            major: item.major,
+            degree: item.degree,
+            gpa: item.gpa,
+            link: item.link ? item.linkLabel || "已填写链接（已脱敏）" : undefined,
+            text: sanitize(htmlToText(item.text)),
+          })),
+      })),
+  };
+}
+
+/**
+ * 把简历序列化为带定位 ID 的脱敏 JSON（供深度体检、JD 语义分析、对话陪练使用）。
+ */
+export function resumeToSafeJsonWithIds(resume: Resume): string {
+  return JSON.stringify(buildSafeResumeJsonPayload(resume), null, 2);
 }

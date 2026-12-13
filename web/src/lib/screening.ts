@@ -20,6 +20,7 @@ import {
   screeningReportMatchesResume,
   type ScreeningRunToken,
 } from "./screening-run";
+import { EXPERIENCE_CUSTOM_TITLE_RE } from "./checkup/objectiveDimensions";
 import { PREVIEW_MODE_LABEL } from "./copy";
 
 export type AgentSlot =
@@ -108,11 +109,18 @@ export function isResumeReadyForScreening(resume: Resume): {
   if (!resume.basics.name?.trim()) {
     return { ready: false, reason: "请先在基本信息中填写姓名" };
   }
-  const hasExperience = resume.sections.some(
-    (s) =>
-      (s.type === "work" || s.type === "project" || s.type === "education") &&
-      s.items.some((i) => i.text.trim().length > 0 || i.heading?.trim())
-  );
+  const hasExperience = resume.sections.some((s) => {
+    if (s.visible === false) return false;
+    const isExpSection =
+      s.type === "work" ||
+      s.type === "project" ||
+      s.type === "education" ||
+      (s.type === "custom" && EXPERIENCE_CUSTOM_TITLE_RE.test(s.title));
+    if (!isExpSection) return false;
+    return s.items.some(
+      (i) => i.visible !== false && (i.text.trim().length > 0 || Boolean(i.heading?.trim()))
+    );
+  });
   if (!hasExperience) {
     return {
       ready: false,

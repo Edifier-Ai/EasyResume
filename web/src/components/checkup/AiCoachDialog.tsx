@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertTriangle,
   BrainCircuit,
   Check,
   Copy,
@@ -10,6 +11,7 @@ import {
   KeyRound,
   Languages,
   Loader2,
+  MapPin,
   MessageSquareText,
   SearchCheck,
   Sparkles,
@@ -37,10 +39,13 @@ import { useEditor } from "@/lib/store";
 import { rewriteStructuredHtmlForItem } from "@/lib/rewrite";
 import { htmlToText } from "@/lib/richtext";
 import {
+  normalizeReviewText,
   type ReviewSuggestionInput,
   useReviewSuggestions,
 } from "@/lib/reviewSuggestions";
 import { getCoachSession, saveCoachSession, saveResume } from "@/lib/db";
+import { locateResumeTarget } from "@/lib/locate";
+import { hashResumeContent } from "@/lib/schema";
 import { copyToClipboard } from "@/lib/share";
 import { useIsApplePlatform } from "@/lib/use-media";
 import { DIMENSION_LABELS } from "@/lib/checkup/engine";
@@ -85,6 +90,17 @@ const COPY_KINDS: readonly ApplicationCopyKind[] = [
 
 function editKey(edit: SuggestedEdit): string {
   return `${edit.sectionId}::${edit.itemId}::${edit.suggested}`;
+}
+
+function hashJdText(jd: string): string {
+  const normalized = jd.replace(/\s+/g, "").trim();
+  if (!normalized) return "";
+  let hash = 2166136261;
+  for (let i = 0; i < normalized.length; i += 1) {
+    hash ^= normalized.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
 }
 
 function buildOfflineDeepCheckupPrompt(resume: Resume, report: CheckupReport): string {
@@ -144,24 +160,37 @@ function EditCard({
   onMarkApplied: (key: string) => void;
 }) {
   const updateItemText = useEditor((state) => state.updateItemText);
+  const updateBasics = useEditor((state) => state.updateBasics);
   const undo = useEditor((state) => state.undo);
   const resumeId = useEditor((state) => state.resume?.id);
   const clearReviewItem = useReviewSuggestions((state) => state.clearItem);
+  const isSummaryEdit = edit.sectionId === "basics" && edit.itemId === "summary";
   const location = useEditor((state) => {
+    if (isSummaryEdit) {
+      return {
+        sectionTitle: "基本信息",
+        itemHeading: "个人简介",
+        exists: Boolean(state.resume),
+        currentRawText: state.resume
+          ? htmlToText(state.resume.basics.summary || "").replace(/\s+/g, " ").trim()
+          : "",
+      };
+    }
     const sec = state.resume?.sections.find((s) => s.id === edit.sectionId);
     const itm = sec?.items.find((i) => i.id === edit.itemId);
     return {
       sectionTitle: sec?.title,
       itemHeading: itm?.heading,
-      item: itm,
+      exists: Boolean(itm),
+      currentRawText: itm ? htmlToText(itm.text).replace(/\s+/g, " ").trim() : "",
     };
   });
 
   const warnings = edit.warnings ?? ["这条建议生成时间较早，替换前请确认内容与当前简历一致"];
-  const currentText = location.item
-    ? htmlToText(location.item.text).replace(/\s+/g, " ").trim()
-    : "";
-  const stale = !applied && (!location.item || currentText !== edit.baseText);
+  const stale =
+    !applied &&
+    (!location.exists ||
+      normalizeReviewText(location.currentRawText) !== normalizeReviewText(edit.baseText));
   const provenance = [location.sectionTitle, location.itemHeading].filter(Boolean).join(" · ");
 
   return (
@@ -177,12 +206,16 @@ function EditCard({
       applied={applied}
       onApply={() => {
         if (stale || applied) return;
-        updateItemText(
-          edit.sectionId,
-          edit.itemId,
-          rewriteStructuredHtmlForItem(edit.suggested)
-        );
-        if (resumeId) clearReviewItem(resumeId, edit.sectionId, edit.itemId);
+        if (isSummaryEdit) {
+          updateBasics({ summary: edit.suggested });
+        } else {
+          updateItemText(
+            edit.sectionId,
+            edit.itemId,
+            rewriteStructuredHtmlForItem(edit.suggested)
+          );
+          if (resumeId) clearReviewItem(resumeId, edit.sectionId, edit.itemId);
+        }
         onMarkApplied(editKey(edit));
         toast.success("已替换到简历正文", {
           action: {
@@ -300,13 +333,26 @@ export function AiCoachDialog({
 
   const [active, setActive] = useState<CoachTabId>(initialTab ?? "checkup");
   const [loading, setLoading] = useState<string | null>(null);
+  const [receivedChars, setReceivedChars] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [deep, setDeep] = useState<DeepCheckupResult | null>(null);
+  const [deepResumeHash, setDeepResumeHash] = useState<string | undefined>(undefined);
   const [semantic, setSemantic] = useState<JdSemanticResult | null>(null);
+  const [semanticResumeHash, setSemanticResumeHash] = useState<string | undefined>(undefined);
+  const [semanticJdHash, setSemanticJdHash] = useState<string | undefined>(undefined);
   const [messages, setMessages] = useState<CoachMessage[]>([]);
   const [draft, setDraft] = useState("");
   const [chatEdits, setChatEdits] = useState<SuggestedEdit[]>([]);
   const [appliedKeys, setAppliedKeys] = useState<string[]>([]);
+
+  const currentResumeHash = useMemo(() => hashResumeContent(resume), [resume]);
+  const currentJdHash = useMemo(() => hashJdText(sharedJdText), [sharedJdText]);
+  const deepStale = Boolean(deep && deepResumeHash && deepResumeHash !== currentResumeHash);
+  const semanticStale = Boolean(
+    semantic &&
+      ((semanticResumeHash && semanticResumeHash !== currentResumeHash) ||
+        (semanticJdHash && semanticJdHash !== currentJdHash))
+  );
 
   // 求职配套文案状态
   const [copyKind, setCopyKind] = useState<ApplicationCopyKind>("boss_greeting");
@@ -343,7 +389,10 @@ export function AiCoachDialog({
         if (!alive) return;
         if (session) {
           setDeep((session.deep as DeepCheckupResult | null) ?? null);
+          setDeepResumeHash(session.deepResumeHash);
           setSemantic((session.semantic as JdSemanticResult | null) ?? null);
+          setSemanticResumeHash(session.semanticResumeHash);
+          setSemanticJdHash(session.semanticJdHash);
           setMessages(session.messages ?? []);
           setChatEdits((session.chatEdits as SuggestedEdit[]) ?? []);
           setAppliedKeys(session.appliedKeys ?? []);
@@ -352,7 +401,10 @@ export function AiCoachDialog({
           }
         } else {
           setDeep(null);
+          setDeepResumeHash(undefined);
           setSemantic(null);
+          setSemanticResumeHash(undefined);
+          setSemanticJdHash(undefined);
           setMessages([]);
           setChatEdits([]);
           setAppliedKeys([]);
@@ -383,7 +435,10 @@ export function AiCoachDialog({
       saveCoachSession({
         resumeId: resume.id,
         deep,
+        deepResumeHash,
         semantic,
+        semanticResumeHash,
+        semanticJdHash,
         jdText: sharedJdText,
         messages,
         chatEdits,
@@ -392,7 +447,18 @@ export function AiCoachDialog({
       }).catch(() => {});
     }, 400);
     return () => window.clearTimeout(timer);
-  }, [appliedKeys, chatEdits, deep, messages, resume.id, semantic, sharedJdText]);
+  }, [
+    appliedKeys,
+    chatEdits,
+    deep,
+    deepResumeHash,
+    messages,
+    resume.id,
+    semantic,
+    semanticJdHash,
+    semanticResumeHash,
+    sharedJdText,
+  ]);
 
   // 接收初始标签页或来自 HR 追问的草稿（平滑切换，不叠多层弹窗）
   useEffect(() => {
@@ -451,7 +517,7 @@ export function AiCoachDialog({
 
   const run = async <T,>(
     name: string,
-    fn: (signal: AbortSignal) => Promise<T>,
+    fn: (signal: AbortSignal, onDelta: (delta: string) => void) => Promise<T>,
     done: (value: T) => void
   ) => {
     const runId = ++runIdRef.current;
@@ -459,9 +525,14 @@ export function AiCoachDialog({
     requestRef.current?.abort();
     requestRef.current = controller;
     setLoading(name);
+    setReceivedChars(0);
     setError(null);
+    const onDelta = (delta: string) => {
+      if (runId !== runIdRef.current || controller.signal.aborted) return;
+      setReceivedChars((prev) => prev + delta.length);
+    };
     try {
-      const value = await fn(controller.signal);
+      const value = await fn(controller.signal, onDelta);
       if (runId !== runIdRef.current || controller.signal.aborted) return;
       done(value);
     } catch (reason) {
@@ -473,6 +544,7 @@ export function AiCoachDialog({
       if (runId === runIdRef.current) {
         requestRef.current = null;
         setLoading(null);
+        setReceivedChars(0);
       }
     }
   };
@@ -482,8 +554,24 @@ export function AiCoachDialog({
     requestRef.current?.abort();
     requestRef.current = null;
     setLoading(null);
+    setReceivedChars(0);
     setError(null);
     toast.info("已取消本次分析，简历原文未变化");
+  };
+
+  const locateFromCoach = (sectionId?: string, itemId?: string) => {
+    if (!sectionId) return;
+    onOpenChange(false);
+    locateResumeTarget(
+      sectionId,
+      sectionId === "basics" ? undefined : itemId,
+      sectionId === "basics" ? "summary" : undefined
+    );
+  };
+
+  const sendPromptToChatTab = (promptText: string) => {
+    setActive("chat");
+    setDraft(promptText);
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -499,7 +587,7 @@ export function AiCoachDialog({
     setDraft("");
     void run(
       "chat",
-      (signal) => chatResumeCoach(resume, next, signal),
+      (signal, onDelta) => chatResumeCoach(resume, next, { signal, onDelta }),
       (result) => {
         setMessages((current) => [
           ...current,
@@ -516,7 +604,10 @@ export function AiCoachDialog({
     saveCoachSession({
       resumeId: resume.id,
       deep,
+      deepResumeHash,
       semantic,
+      semanticResumeHash,
+      semanticJdHash,
       jdText: sharedJdText,
       messages: [],
       chatEdits: [],
@@ -662,6 +753,7 @@ export function AiCoachDialog({
                           ? "正在生成双语译本"
                           : "正在结合简历与对话生成建议"
                 }
+                receivedChars={receivedChars}
                 onCancel={cancelRun}
               />
             </div>
@@ -687,9 +779,22 @@ export function AiCoachDialog({
               <Button
                 className="w-full"
                 disabled={Boolean(loading)}
-                onClick={() =>
-                  void run("deep", (signal) => runDeepCheckup(resume, report, signal), setDeep)
-                }
+                onClick={() => {
+                  const snapshotHash = currentResumeHash;
+                  void run(
+                    "deep",
+                    (signal, onDelta) =>
+                      runDeepCheckup(resume, report, {
+                        signal,
+                        onDelta,
+                        jdText: sharedJdText || undefined,
+                      }),
+                    (result) => {
+                      setDeep(result);
+                      setDeepResumeHash(snapshotHash);
+                    }
+                  );
+                }}
               >
                 {loading === "deep" ? (
                   <Loader2 className="size-4 animate-spin" />
@@ -702,6 +807,12 @@ export function AiCoachDialog({
 
             {deep && (
               <div className="space-y-3">
+                {deepStale && (
+                  <div className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    <span>简历内容已更新，以下为上次深度体检结果，建议重新运行获取最新分析。</span>
+                  </div>
+                )}
                 <p className="rounded-lg bg-muted/50 p-3 text-sm leading-relaxed">
                   {deep.summary}
                 </p>
@@ -709,8 +820,8 @@ export function AiCoachDialog({
                   <div>
                     <p className="text-xs font-semibold text-success">简历亮点</p>
                     <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
-                      {deep.strengths.map((item) => (
-                        <li key={item}>• {item}</li>
+                      {deep.strengths.map((item, idx) => (
+                        <li key={`${idx}-${item}`}>• {item}</li>
                       ))}
                     </ul>
                   </div>
@@ -720,8 +831,15 @@ export function AiCoachDialog({
                     key={`${risk.title}-${index}`}
                     className="rounded-lg border border-border p-3 text-xs"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold">{risk.title}</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="font-semibold">{risk.title}</p>
+                        {risk.kind === "missing" && (
+                          <Badge variant="secondary" className="text-[11px]">
+                            信息缺失
+                          </Badge>
+                        )}
+                      </div>
                       <Badge variant="outline" className="text-[11px]">
                         把握度：{LEVEL_ZH[risk.confidence] ?? risk.confidence}
                       </Badge>
@@ -729,6 +847,32 @@ export function AiCoachDialog({
                     <p className="mt-1 text-muted-foreground">对应原文：{risk.evidence}</p>
                     <p className="mt-1">影响：{risk.impact}</p>
                     <p className="mt-1 text-primary">改法：{risk.action}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {risk.sectionId && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => locateFromCoach(risk.sectionId, risk.itemId)}
+                        >
+                          <MapPin className="size-3" /> 定位原文
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() =>
+                          sendPromptToChatTab(
+                            `深度体检指出「${risk.title}」（建议：${risk.action}）。请针对这个问题向我提问补充事实，再给一版不夸大的改写。`
+                          )
+                        }
+                      >
+                        <MessageSquareText className="size-3" /> 带入对话改写
+                      </Button>
+                    </div>
                   </div>
                 ))}
                 {deep.priorityActions.length > 0 && (
@@ -736,18 +880,18 @@ export function AiCoachDialog({
                     <p className="text-xs font-semibold text-primary">优先修改顺序</p>
                     <ol className="mt-1 space-y-1 text-xs">
                       {deep.priorityActions.map((item, i) => (
-                        <li key={item}>
+                        <li key={`${i}-${item}`}>
                           {i + 1}. {item}
                         </li>
                       ))}
                     </ol>
                   </div>
                 )}
-                {deep.edits.map((edit) => {
+                {deep.edits.map((edit, idx) => {
                   const key = editKey(edit);
                   return (
                     <EditCard
-                      key={key}
+                      key={`${idx}-${key}`}
                       edit={edit}
                       applied={appliedKeys.includes(key)}
                       onMarkApplied={markApplied}
@@ -799,11 +943,11 @@ export function AiCoachDialog({
                 </p>
               )}
             </div>
-            {chatEdits.map((edit) => {
+            {chatEdits.map((edit, idx) => {
               const key = editKey(edit);
               return (
                 <EditCard
-                  key={key}
+                  key={`${idx}-${key}`}
                   edit={edit}
                   applied={appliedKeys.includes(key)}
                   onMarkApplied={markApplied}
@@ -905,14 +1049,23 @@ export function AiCoachDialog({
               <Button
                 className="w-full"
                 disabled={Boolean(loading) || sharedJdText.replace(/\s+/g, "").length < 30}
-                onClick={() =>
+                onClick={() => {
+                  const snapshotResumeHash = currentResumeHash;
+                  const snapshotJdHash = currentJdHash;
                   void run(
                     "jd",
-                    (signal) =>
-                      analyzeJdSemantic(resume, sharedJdText, localJdBaseline, signal),
-                    setSemantic
-                  )
-                }
+                    (signal, onDelta) =>
+                      analyzeJdSemantic(resume, sharedJdText, localJdBaseline, {
+                        signal,
+                        onDelta,
+                      }),
+                    (result) => {
+                      setSemantic(result);
+                      setSemanticResumeHash(snapshotResumeHash);
+                      setSemanticJdHash(snapshotJdHash);
+                    }
+                  );
+                }}
               >
                 {loading === "jd" ? (
                   <Loader2 className="size-4 animate-spin" />
@@ -931,6 +1084,12 @@ export function AiCoachDialog({
 
             {semantic && (
               <div className="space-y-3">
+                {semanticStale && (
+                  <div className="flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+                    <AlertTriangle className="size-3.5 shrink-0" />
+                    <span>简历或目标岗位 JD 已变动，以下为历史匹配结果，建议重新分析。</span>
+                  </div>
+                )}
                 <div className="rounded-lg bg-muted/50 p-3">
                   <p className="text-2xl font-bold tabular-nums text-primary">
                     {semantic.fitScore}
@@ -941,8 +1100,8 @@ export function AiCoachDialog({
                   <div>
                     <p className="text-xs font-semibold text-success">已体现的匹配点</p>
                     <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
-                      {semantic.matchedStrengths.map((item) => (
-                        <li key={item}>• {item}</li>
+                      {semantic.matchedStrengths.map((item, idx) => (
+                        <li key={`${idx}-${item}`}>• {item}</li>
                       ))}
                     </ul>
                   </div>
@@ -960,13 +1119,39 @@ export function AiCoachDialog({
                     </div>
                     <p className="mt-1 text-muted-foreground">对应原文：{gap.evidence}</p>
                     <p className="mt-1 text-primary">改法：{gap.action}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {gap.sectionId && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2 text-[11px]"
+                          onClick={() => locateFromCoach(gap.sectionId, gap.itemId)}
+                        >
+                          <MapPin className="size-3" /> 定位原文
+                        </Button>
+                      )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        className="h-7 px-2 text-[11px]"
+                        onClick={() =>
+                          sendPromptToChatTab(
+                            `目标 JD 要求「${gap.requirement}」，分析建议：${gap.action}。请先向我确认是否有对应真实经历，再帮我补充表达。`
+                          )
+                        }
+                      >
+                        <MessageSquareText className="size-3" /> 带入对话补证据
+                      </Button>
+                    </div>
                   </div>
                 ))}
-                {semantic.rewrites.map((edit) => {
+                {semantic.rewrites.map((edit, idx) => {
                   const key = editKey(edit);
                   return (
                     <EditCard
-                      key={key}
+                      key={`${idx}-${key}`}
                       edit={edit}
                       applied={appliedKeys.includes(key)}
                       onMarkApplied={markApplied}

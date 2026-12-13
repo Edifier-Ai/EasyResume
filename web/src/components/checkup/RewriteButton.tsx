@@ -14,11 +14,16 @@ import { useEditor } from "@/lib/store";
 import { useSettings } from "@/lib/settings";
 import { locateResumeTarget } from "@/lib/locate";
 import { htmlToText } from "@/lib/richtext";
-import { redactPiiText } from "@/lib/llm/pii";
+import { collectResumeSensitiveValues, redactPiiText } from "@/lib/llm/pii";
+import {
+  normalizeReviewText,
+  useReviewSuggestions,
+} from "@/lib/reviewSuggestions";
 import {
   buildRewritePrompt,
   rewriteItemText,
   rewriteStructuredHtmlForItem,
+  type RewriteContext,
   type RewriteResult,
 } from "@/lib/rewrite";
 import type { CheckupIssue } from "@/lib/types";
@@ -26,6 +31,8 @@ import { ReviewRewriteCard } from "./ReviewRewriteCard";
 
 interface RewriteButtonProps {
   issue: CheckupIssue;
+  /** 可选：当前目标 JD 关键词，辅助措辞对齐 */
+  jdKeywords?: readonly string[];
   /** 应用成功后回调（用于刷新体检） */
   onApplied?: () => void;
   /** 可选兼容回调；未传时直接打开全局个人 API 密钥配置弹窗 */
@@ -38,11 +45,13 @@ interface RewriteButtonProps {
  */
 export function RewriteButton({
   issue,
+  jdKeywords,
   onApplied,
   onOpenQuickConfig,
 }: RewriteButtonProps) {
   const resume = useEditor((s) => s.resume);
   const updateItem = useEditor((s) => s.updateItem);
+  const clearReviewItem = useReviewSuggestions((s) => s.clearItem);
   const byokEnabled = useSettings((s) => s.byokEnabled);
   const provider = useSettings((s) => s.provider);
   const apiKey = useSettings((s) => s.apiKey);
@@ -52,8 +61,10 @@ export function RewriteButton({
 
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [receivedChars, setReceivedChars] = useState(0);
   const [result, setResult] = useState<RewriteResult | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [baseText, setBaseText] = useState<string>("");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const runIdRef = useRef(0);
 
@@ -72,11 +83,27 @@ export function RewriteButton({
 
   const originalText = item ? htmlToText(item.text) : "";
   const hasList = Boolean(item && /<(ul|ol|li)\b/i.test(item.text));
+  const targetRole = resume?.targetRole?.trim() || resume?.basics.label?.trim() || undefined;
+  const sectionTitle = section?.title;
+  const itemHeading = item?.heading;
+  const itemSubheading = item?.subheading;
+  const rewriteContext = useMemo<RewriteContext>(
+    () => ({
+      targetRole,
+      sectionTitle,
+      itemHeading,
+      itemSubheading,
+      jdKeywords,
+    }),
+    [itemHeading, itemSubheading, jdKeywords, sectionTitle, targetRole]
+  );
+
   const promptToCopy = useMemo(() => {
     if (!originalText.trim()) return "";
-    const { redactedText } = redactPiiText(originalText);
-    return buildRewritePrompt(issue, redactedText, hasList);
-  }, [hasList, issue, originalText]);
+    const secrets = resume ? collectResumeSensitiveValues(resume) : [];
+    const { redactedText } = redactPiiText(originalText, secrets);
+    return buildRewritePrompt(issue, redactedText, hasList, rewriteContext);
+  }, [hasList, issue, originalText, resume, rewriteContext]);
 
   if (!resume || !sectionId || !itemId || !issue.rewriteKind) return null;
 
@@ -84,11 +111,16 @@ export function RewriteButton({
     (section && (section.visible ?? true) === false) ||
     (item && (item.visible ?? true) === false);
 
+  const stale =
+    Boolean(result && !result.isDemo && baseText) &&
+    normalizeReviewText(originalText) !== normalizeReviewText(baseText);
+
   const cancelRewrite = (silent = false) => {
     runIdRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
     setLoading(false);
+    setReceivedChars(0);
     if (!silent) toast.info("已取消本次改写");
   };
 
@@ -98,22 +130,35 @@ export function RewriteButton({
     const controller = new AbortController();
     abortRef.current = controller;
     const runId = ++runIdRef.current;
+    const snapshotText = htmlToText(item.text);
 
     setLoading(true);
-    setFailed(false);
+    setReceivedChars(0);
+    setErrorMessage(null);
     setResult(null);
+    setBaseText(snapshotText);
     try {
       const r = await rewriteItemText({
         issue,
         itemHtml: item.text,
+        resume,
+        context: rewriteContext,
         signal: controller.signal,
+        onDelta: (delta) => {
+          if (runId !== runIdRef.current) return;
+          setReceivedChars((prev) => prev + delta.length);
+        },
         byok: { enabled: byokEnabled, provider, apiKey, baseUrl, model },
       });
       if (runId !== runIdRef.current || controller.signal.aborted) return;
       setResult(r);
-    } catch {
+    } catch (error) {
       if (runId !== runIdRef.current || controller.signal.aborted) return;
-      setFailed(true);
+      setErrorMessage(
+        error instanceof Error && error.message.trim()
+          ? error.message
+          : "改写请求未成功，请检查网络、模型名称或个人 API 密钥；原文未改动。"
+      );
     } finally {
       if (runId === runIdRef.current) {
         abortRef.current = null;
@@ -134,9 +179,21 @@ export function RewriteButton({
 
   const handleApply = () => {
     if (!result || result.isDemo || !item) return;
+    const latestItem = useEditor
+      .getState()
+      .resume?.sections.find((s) => s.id === sectionId)
+      ?.items.find((i) => i.id === itemId);
+    if (
+      !latestItem ||
+      normalizeReviewText(htmlToText(latestItem.text)) !== normalizeReviewText(baseText)
+    ) {
+      toast.error("原文已改动，请重新生成改写后再替换");
+      return;
+    }
     updateItem(sectionId, itemId, {
       text: rewriteStructuredHtmlForItem(result.text),
     });
+    clearReviewItem(resume.id, sectionId, itemId);
     setOpen(false);
     setResult(null);
     toast.success("已替换原文，正在更新体检分…", {
@@ -218,7 +275,7 @@ export function RewriteButton({
           <div className="flex items-center justify-between gap-2 py-5 text-xs text-muted-foreground">
             <span className="flex items-center gap-2">
               <Loader2 className="size-4 animate-spin" />
-              正在生成改写…
+              {receivedChars > 0 ? `正在生成改写（已接收 ${receivedChars} 字）…` : "正在生成改写…"}
             </span>
             <Button
               size="sm"
@@ -231,10 +288,10 @@ export function RewriteButton({
           </div>
         )}
 
-        {failed && !loading && (
+        {errorMessage && !loading && (
           <div className="space-y-2">
             <p className="rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
-              改写请求未成功，请检查网络、模型名称或个人 API 密钥；原文未改动。
+              {errorMessage}
             </p>
             <div className="flex gap-2">
               <Button
@@ -260,10 +317,11 @@ export function RewriteButton({
         {result && !loading && (
           <ReviewRewriteCard
             compact
-            before={originalText || "（空）"}
+            before={baseText || originalText || "（空）"}
             after={result.text}
             isPreview={result.isDemo}
             warnings={result.warnings}
+            stale={stale}
             promptToCopy={promptToCopy}
             onManualEdit={handleManualEdit}
             onOpenAiConfig={handleOpenConfig}

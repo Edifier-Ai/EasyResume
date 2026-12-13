@@ -1,4 +1,4 @@
-import type { CheckupIssue, RewriteKind } from "./types";
+import type { CheckupIssue, Resume, RewriteKind } from "./types";
 import { htmlToText } from "./richtext";
 import {
   BUZZWORDS,
@@ -8,7 +8,7 @@ import {
 } from "./checkup/lexicon";
 import type { Provider } from "./settings";
 import { callModelText, ModelError } from "./llm/provider";
-import { redactPiiText } from "./llm/pii";
+import { collectResumeSensitiveValues, redactPiiText } from "./llm/pii";
 
 /**
  * 「体检 → 修复」闭环的 AI 改写层。
@@ -93,16 +93,42 @@ const KIND_GUIDE: Record<RewriteKind, string> = {
   adjective: "用事实和数据替代自夸的形容词，让结果自己说话。",
 };
 
+export interface RewriteContext {
+  targetRole?: string;
+  sectionTitle?: string;
+  itemHeading?: string;
+  itemSubheading?: string;
+  jdKeywords?: readonly string[];
+}
+
 export function buildRewritePrompt(
   issue: CheckupIssue,
   itemText: string,
-  preserveList = false
+  preserveList = false,
+  context?: RewriteContext
 ): string {
   const kind = issue.rewriteKind ?? "buzz";
+  const contextLines: string[] = [];
+  if (context?.targetRole?.trim()) {
+    contextLines.push(`目标岗位：${context.targetRole.trim()}`);
+  }
+  const loc = [context?.sectionTitle, context?.itemHeading, context?.itemSubheading]
+    .map((v) => v?.trim())
+    .filter(Boolean)
+    .join(" · ");
+  if (loc) contextLines.push(`所在经历：${loc}`);
+  const jdHints = (context?.jdKeywords ?? []).map((k) => k.trim()).filter(Boolean).slice(0, 8);
+  if (jdHints.length > 0) {
+    contextLines.push(
+      `目标 JD 关注词（仅作措辞对齐参考，原文未提及的技能或事实严禁写入）：${jdHints.join("、")}`
+    );
+  }
+
   return [
     "你是资深简历顾问。请改写下面这条简历正文，使其更符合「动词 + 做了什么 + 可验证结果」的专业写法。",
     `问题定位：${issue.message}`,
     `改写要求：${KIND_GUIDE[kind]}`,
+    ...(contextLines.length > 0 ? ["背景参考：", ...contextLines.map((l) => `- ${l}`)] : []),
     "约束：",
     "- 只输出改写后的正文文本本身，不要任何解释、前缀、引号或 Markdown 标题。",
     "- 保留原文的事实、参与程度与专业信息，不要编造不存在的内容；不得把参与/协助升级为主导/牵头。",
@@ -132,7 +158,10 @@ export function buildRewritePrompt(
 export async function rewriteItemText(params: {
   issue: CheckupIssue;
   itemHtml: string;
+  resume?: Resume;
+  context?: RewriteContext;
   signal?: AbortSignal;
+  onDelta?: (delta: string) => void;
   byok: {
     enabled: boolean;
     provider: Provider;
@@ -141,7 +170,7 @@ export async function rewriteItemText(params: {
     model: string;
   };
 }): Promise<RewriteResult> {
-  const { issue, itemHtml, byok, signal } = params;
+  const { issue, itemHtml, resume, context, byok, signal, onDelta } = params;
   const hasList = /<(ul|ol|li)\b/i.test(itemHtml);
   const itemText = htmlToText(itemHtml).trim();
   const kind = issue.rewriteKind ?? "buzz";
@@ -151,8 +180,26 @@ export async function rewriteItemText(params: {
     return { text: demoRewrite(issue.highlight ?? "该经历", kind), isDemo: true, warnings: [] };
   }
 
-  const { redactedText, restore } = redactPiiText(itemText);
-  const prompt = buildRewritePrompt(issue, redactedText, hasList);
+  const secrets = resume ? collectResumeSensitiveValues(resume) : [];
+  const { redactedText, restore } = redactPiiText(itemText, secrets);
+  const safeContext: RewriteContext | undefined = context
+    ? {
+        targetRole: context.targetRole
+          ? redactPiiText(context.targetRole, secrets).redactedText
+          : undefined,
+        sectionTitle: context.sectionTitle
+          ? redactPiiText(context.sectionTitle, secrets).redactedText
+          : undefined,
+        itemHeading: context.itemHeading
+          ? redactPiiText(context.itemHeading, secrets).redactedText
+          : undefined,
+        itemSubheading: context.itemSubheading
+          ? redactPiiText(context.itemSubheading, secrets).redactedText
+          : undefined,
+        jdKeywords: context.jdKeywords?.map((kw) => redactPiiText(kw, secrets).redactedText),
+      }
+    : undefined;
+  const prompt = buildRewritePrompt(issue, redactedText, hasList, safeContext);
 
   // 1) BYOK 直连
   if (byok.enabled && byok.apiKey.trim().length > 0) {
@@ -168,6 +215,7 @@ export async function rewriteItemText(params: {
         maxTokens: 700,
         temperature: 0.35,
         signal,
+        onDelta,
         purpose: "单条改写",
       });
       const cleaned = restore(cleanModelOutput(raw, hasList));
@@ -175,7 +223,7 @@ export async function rewriteItemText(params: {
         return {
           text: cleaned,
           isDemo: false,
-          warnings: findRewriteWarnings(itemText, cleaned),
+          warnings: findFactBoundaryWarnings(itemText, cleaned),
         };
       }
       throw new RewriteError("empty", "模型没有返回可用改写");
@@ -196,19 +244,94 @@ export async function rewriteItemText(params: {
   return { text: demoRewrite(itemText, kind), isDemo: true, warnings: [] };
 }
 
-function findRewriteWarnings(original: string, suggested: string): string[] {
-  const warnings: string[] = [];
-  const originalNumbers = new Set(original.match(/\d+(?:\.\d+)?%?/g) ?? []);
-  const newNumbers = (suggested.match(/\d+(?:\.\d+)?%?/g) ?? []).filter(
-    (value) => !originalNumbers.has(value)
-  );
-  if (newNumbers.length > 0) {
-    warnings.push(`包含原文未写明的数字：${[...new Set(newNumbers)].join("、")}`);
+const PLACEHOLDER_RE = /【\s*待(?:确认|补充)[^】]*】/;
+const NUMBER_WITH_UNIT_RE = /\d+(?:\.\d+)?(?:\s*(?:%|万|亿|[kKmM](?![A-Za-z])))?/g;
+const ZH_OWNERSHIP_CLAIMS = ["主导", "牵头", "独立负责", "全权负责", "从0到1"] as const;
+const EN_OWNERSHIP_CLAIMS = [
+  "led",
+  "spearheaded",
+  "architected",
+  "owned",
+  "single-handedly",
+] as const;
+
+function extractNumericSignatures(text: string): {
+  rawSet: Set<string>;
+  valueSet: Set<number>;
+} {
+  const rawSet = new Set<string>();
+  const valueSet = new Set<number>();
+  for (const match of text.match(NUMBER_WITH_UNIT_RE) ?? []) {
+    const compact = match.replace(/\s+/g, "").toLowerCase();
+    const numericPart = compact.match(/^\d+(?:\.\d+)?/)?.[0];
+    if (!numericPart) continue;
+    rawSet.add(compact);
+    rawSet.add(numericPart);
+    const base = Number(numericPart);
+    if (!Number.isFinite(base)) continue;
+    valueSet.add(base);
+    if (compact.endsWith("万")) valueSet.add(base * 10_000);
+    else if (compact.endsWith("亿")) valueSet.add(base * 100_000_000);
+    else if (compact.endsWith("k")) valueSet.add(base * 1_000);
+    else if (compact.endsWith("m")) valueSet.add(base * 1_000_000);
   }
-  const ownershipClaims = ["主导", "牵头", "独立负责", "全权负责", "从0到1"];
-  const upgrades = ownershipClaims.filter(
-    (claim) => suggested.includes(claim) && !original.includes(claim)
+  return { rawSet, valueSet };
+}
+
+function hasEnglishClaim(text: string, claim: string): boolean {
+  const escaped = claim.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "i").test(text);
+}
+
+/** 统一事实边界风险检测（供单条改写、深度体检、JD 语义改写与对话陪练共用） */
+export function findFactBoundaryWarnings(
+  original: string,
+  suggested: string,
+  options?: { ignoreNumbers?: ReadonlySet<string> }
+): string[] {
+  const warnings: string[] = [];
+
+  if (PLACEHOLDER_RE.test(suggested)) {
+    warnings.push("包含未填写的【待确认/待补充】占位项，请确认后补齐真实内容");
+  }
+
+  const origNums = extractNumericSignatures(original);
+  const introducedNumbers: string[] = [];
+  for (const match of suggested.match(NUMBER_WITH_UNIT_RE) ?? []) {
+    const compact = match.replace(/\s+/g, "");
+    const lower = compact.toLowerCase();
+    const numericPart = lower.match(/^\d+(?:\.\d+)?/)?.[0];
+    if (!numericPart) continue;
+    if (options?.ignoreNumbers?.has(numericPart) || options?.ignoreNumbers?.has(lower)) {
+      continue;
+    }
+    const base = Number(numericPart);
+    let scaled = base;
+    if (lower.endsWith("万")) scaled = base * 10_000;
+    else if (lower.endsWith("亿")) scaled = base * 100_000_000;
+    else if (lower.endsWith("k")) scaled = base * 1_000;
+    else if (lower.endsWith("m")) scaled = base * 1_000_000;
+
+    const matched =
+      origNums.rawSet.has(lower) ||
+      origNums.rawSet.has(numericPart) ||
+      origNums.valueSet.has(scaled) ||
+      origNums.valueSet.has(base);
+    if (!matched) introducedNumbers.push(compact);
+  }
+  if (introducedNumbers.length > 0) {
+    warnings.push(`包含原文未写明的数字：${[...new Set(introducedNumbers)].join("、")}`);
+  }
+
+  const compactOriginal = original.replace(/\s+/g, "");
+  const compactSuggested = suggested.replace(/\s+/g, "");
+  const upgradedZh = ZH_OWNERSHIP_CLAIMS.filter(
+    (claim) => compactSuggested.includes(claim) && !compactOriginal.includes(claim)
   );
+  const upgradedEn = EN_OWNERSHIP_CLAIMS.filter(
+    (claim) => hasEnglishClaim(suggested, claim) && !hasEnglishClaim(original, claim)
+  );
+  const upgrades = [...upgradedZh, ...upgradedEn];
   if (upgrades.length > 0) {
     warnings.push(`出现了原文未写明的职责表述：${upgrades.join("、")}`);
   }

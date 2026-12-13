@@ -483,12 +483,18 @@ export type CheckupLayoutPatch = Partial<
   >
 >;
 
-export interface CheckupQuickFix {
-  kind: "layout";
-  /** 按钮上展示给用户的具体动作。 */
-  label: string;
-  patch: CheckupLayoutPatch;
-}
+export type CheckupQuickFix =
+  | {
+      kind: "layout";
+      /** 按钮上展示给用户的具体动作。 */
+      label: string;
+      patch: CheckupLayoutPatch;
+    }
+  | {
+      kind: "template";
+      label: string;
+      templateId: TemplateId;
+    };
 
 export interface CheckupIssue {
   id: string;
@@ -499,6 +505,8 @@ export interface CheckupIssue {
   /** 关联的分区/条目，用于点击定位 */
   targetSectionId?: string;
   targetItemId?: string;
+  /** 关联的基本信息字段（如 name/label/email/summary），用于精确聚焦 */
+  targetBasicField?: BasicFieldKey;
   /** 命中的原文片段（用于高亮） */
   highlight?: string;
   /** 可 AI 改写标记：仅正文文本类问题（黑话/空泛成就/弱动词/形容词） */
@@ -570,7 +578,10 @@ export interface PersistedCoachSession {
   resumeId: string;
   updatedAt: string;
   deep?: unknown;
+  deepResumeHash?: string;
   semantic?: unknown;
+  semanticResumeHash?: string;
+  semanticJdHash?: string;
   jdText?: string;
   messages?: Array<{ role: "user" | "assistant"; content: string }>;
   chatEdits?: unknown[];

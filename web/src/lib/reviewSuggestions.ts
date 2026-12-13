@@ -37,6 +37,8 @@ export type ReviewSuggestionInput = Omit<
 
 interface ReviewSuggestionState {
   suggestions: ReviewSuggestion[];
+  /** 会话内按简历记忆用户手动忽略的建议 ID，避免定时体检重算后已忽略条目复活 */
+  dismissedByResume: Record<string, string[]>;
   focusedSuggestionId: string | null;
   focusSeq: number;
   /** 同一简历、同一来源的新结果原子替换旧结果，避免过期标识叠加。 */
@@ -131,19 +133,39 @@ export const useReviewSuggestions = create<ReviewSuggestionState>()((set) => {
       const next = normalizeSuggestion(resumeId, source, suggestion, index);
       return next ? [next] : [];
     });
-    set((state) => ({
-      suggestions: [
-        ...state.suggestions.filter(
-          (suggestion) =>
-            suggestion.resumeId !== resumeId || suggestion.source !== source
-        ),
-        ...normalized,
-      ],
-    }));
+    set((state) => {
+      const dismissedList = state.dismissedByResume[resumeId] ?? [];
+      const dismissedSet = new Set(dismissedList);
+      const visibleIncoming = normalized.filter((item) => !dismissedSet.has(item.id));
+
+      // 本次同步已消除的问题不再需要保留忽略记录
+      const nextDismissedByResume = { ...state.dismissedByResume };
+      if (dismissedList.length > 0) {
+        const sourcePrefix = `${resumeId}:${source}:`;
+        const activeIds = new Set(normalized.map((item) => item.id));
+        const pruned = dismissedList.filter(
+          (id) => !id.startsWith(sourcePrefix) || activeIds.has(id)
+        );
+        if (pruned.length === 0) delete nextDismissedByResume[resumeId];
+        else nextDismissedByResume[resumeId] = pruned;
+      }
+
+      return {
+        dismissedByResume: nextDismissedByResume,
+        suggestions: [
+          ...state.suggestions.filter(
+            (suggestion) =>
+              suggestion.resumeId !== resumeId || suggestion.source !== source
+          ),
+          ...visibleIncoming,
+        ],
+      };
+    });
   };
 
   return {
     suggestions: [],
+    dismissedByResume: {},
     focusedSuggestionId: null,
     focusSeq: 0,
 
@@ -157,11 +179,20 @@ export const useReviewSuggestions = create<ReviewSuggestionState>()((set) => {
       })),
 
     dismiss: (id) =>
-      set((state) => ({
-        suggestions: state.suggestions.filter(
-          (suggestion) => suggestion.id !== id
-        ),
-      })),
+      set((state) => {
+        const target = state.suggestions.find((suggestion) => suggestion.id === id);
+        const nextDismissed = { ...state.dismissedByResume };
+        if (target) {
+          const prev = nextDismissed[target.resumeId] ?? [];
+          if (!prev.includes(id)) nextDismissed[target.resumeId] = [...prev, id];
+        }
+        return {
+          dismissedByResume: nextDismissed,
+          suggestions: state.suggestions.filter(
+            (suggestion) => suggestion.id !== id
+          ),
+        };
+      }),
 
     clearItem: (resumeId, sectionId, itemId) =>
       set((state) => ({
@@ -191,11 +222,16 @@ export const useReviewSuggestions = create<ReviewSuggestionState>()((set) => {
       })),
 
     clearResume: (resumeId) =>
-      set((state) => ({
-        suggestions: state.suggestions.filter(
-          (suggestion) => suggestion.resumeId !== resumeId
-        ),
-      })),
+      set((state) => {
+        const nextDismissed = { ...state.dismissedByResume };
+        delete nextDismissed[resumeId];
+        return {
+          dismissedByResume: nextDismissed,
+          suggestions: state.suggestions.filter(
+            (suggestion) => suggestion.resumeId !== resumeId
+          ),
+        };
+      }),
   };
 });
 

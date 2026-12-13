@@ -4,6 +4,8 @@ import {
   claudeModelTraits,
   extractModelText,
   ModelError,
+  openAiChatRequestBody,
+  openAiReasoningTraits,
   PROVIDER_ORDER,
   PROVIDER_PRESETS,
 } from "./provider";
@@ -65,6 +67,41 @@ describe("anthropicRequestBody", () => {
     expect(body).toMatchObject({ max_tokens: 700, temperature: 0.3 });
     expect(body).not.toHaveProperty("output_config");
     expect(body).not.toHaveProperty("system");
+  });
+});
+
+describe("openAiReasoningTraits and openAiChatRequestBody", () => {
+  it("reserves thinking headroom and omits temperature for reasoning models", () => {
+    expect(openAiReasoningTraits("deepseek-reasoner")).toEqual({
+      acceptsTemperature: false,
+      thinksByDefault: true,
+    });
+    expect(openAiReasoningTraits("deepseek-ai/DeepSeek-R1")).toEqual({
+      acceptsTemperature: false,
+      thinksByDefault: true,
+    });
+    expect(openAiReasoningTraits("deepseek-chat")).toEqual({
+      acceptsTemperature: true,
+      thinksByDefault: false,
+    });
+
+    const reasonerBody = openAiChatRequestBody({
+      model: "deepseek-reasoner",
+      prompt: "hi",
+      maxTokens: 1500,
+      temperature: 0.3,
+    });
+    expect(reasonerBody.max_tokens).toBe(1500 + 4096);
+    expect(reasonerBody).not.toHaveProperty("temperature");
+
+    const standardBody = openAiChatRequestBody({
+      model: "deepseek-chat",
+      prompt: "hi",
+      maxTokens: 1500,
+      temperature: 0.3,
+    });
+    expect(standardBody.max_tokens).toBe(1500);
+    expect(standardBody.temperature).toBe(0.3);
   });
 });
 

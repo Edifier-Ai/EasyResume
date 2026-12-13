@@ -128,9 +128,106 @@ export function findWeakVerb(
   return undefined;
 }
 
-/** 数字锚点：含「从/由…到」或英文「from … to … / reduced … by …」说明有基线，视为有锚点 */
+/** 易被黑话词表误伤的常见技术/业务复合词（命中前先掩码） */
+const BUZZWORD_SAFE_COMPOUNDS = [
+  /(?:开源|技术|前端|后端|插件|应用|工具|云原生|软件|开发者|社区|硬件|芯片|模型|React|Vue|Node(?:\.js)?|Python|Java|Go|Rust|Linux|Android|iOS|鸿蒙|微信|小程序)\s*生态/gi,
+  /(?:文本|文字|居中|左|右|两端|垂直|水平|像素|字节|内存|样式|网格|图标|数据|接口|字段|格式|坐标|基准)\s*对齐/g,
+  /对齐(?:方式|规则|算法|模型|策略|检查)/g,
+  /(?:技术方案|架构方案|方案|项目|功能|产品|需求|改造|策略|系统|服务|工程|模块|页面|模型|算法)\s*落地/g,
+  /(?:用户|新客|账号|账户|设备|会员|卡片|功能|函数)?\s*激活(?:率|数|量|函数|状态|流程|链路|成本)?/g,
+  /(?:电路|电阻|电池|接口|任务|流程|节点)\s*串联/g,
+  /(?:知识|文档|组件|工具|经验|资产)\s*沉淀/g,
+];
+
+/** 英文高频空话 / 营销套话（按词边界匹配） */
+export const ENGLISH_BUZZWORDS = [
+  "synergy",
+  "synergies",
+  "thought leader",
+  "game-changer",
+  "game changer",
+  "paradigm shift",
+  "best-in-class",
+  "world-class",
+  "cutting-edge",
+  "rockstar",
+  "ninja",
+  "guru",
+  "leverage synergies",
+  "move the needle",
+  "boil the ocean",
+];
+
+/** 英文高频主观自评形容词（单条密集出现时提示改用具体事实） */
+export const ENGLISH_OVER_ADJECTIVES = [
+  "passionate",
+  "results-driven",
+  "self-motivated",
+  "detail-oriented",
+  "hardworking",
+  "hard-working",
+  "dynamic",
+  "proactive",
+  "innovative",
+  "exceptional",
+  "outstanding",
+  "excellent",
+  "strong",
+  "proven",
+];
+
+/** 英文含糊成果短语 */
+export const ENGLISH_VAGUE_ACHIEVEMENTS = [
+  "significantly improved",
+  "greatly improved",
+  "dramatically improved",
+  "positive impact",
+  "great results",
+  "well received",
+  "widely recognized",
+];
+
+function matchEnglishTerms(text: string, terms: readonly string[]): string[] {
+  const hits: string[] = [];
+  for (const term of terms) {
+    const re = new RegExp(`(?<![a-z0-9])${escapeRegExp(term)}(?![a-z0-9])`, "i");
+    if (re.test(text)) hits.push(term);
+  }
+  return hits;
+}
+
+/** 查找空泛黑话（先掩码常见合法技术/业务复合词，同时支持中英文） */
+export function findBuzzwords(text: string): string[] {
+  let masked = text;
+  for (const safe of BUZZWORD_SAFE_COMPOUNDS) {
+    masked = masked.replace(safe, " ");
+  }
+  const zhHits = BUZZWORDS.filter((w) => masked.includes(w));
+  const enHits = matchEnglishTerms(masked, ENGLISH_BUZZWORDS);
+  return Array.from(new Set([...zhHits, ...enHits]));
+}
+
+/** 查找主观自评修饰词（支持中英文） */
+export function findOverAdjectives(text: string): string[] {
+  const zhHits = OVER_ADJECTIVES.filter((w) => text.includes(w));
+  const enHits = matchEnglishTerms(text, ENGLISH_OVER_ADJECTIVES);
+  return Array.from(new Set([...zhHits, ...enHits]));
+}
+
+/** 查找无主体笼统成就词（支持中英文） */
+export function findVagueAchievements(text: string): string[] {
+  const zhHits = VAGUE_ACHIEVEMENTS.filter((w) => text.includes(w));
+  const enHits = matchEnglishTerms(text, ENGLISH_VAGUE_ACHIEVEMENTS);
+  return Array.from(new Set([...zhHits, ...enHits]));
+}
+
+/** 无需前后对比锚点的绝对比例/达标率/排名语境 */
+export const ABSOLUTE_RATIO_CONTEXT_RE =
+  /(?:可用性|可用率|稳定性|SLA|SLO|覆盖率|测试覆盖|代码覆盖|准确率|精确率|召回率|通过率|命中率|好评率|满意度|达标率|完成率|准时率|按时交付|毛利率|净利率|留存率|续费率|复购率|完课率|占比|占总|排名前|前\s*\d|Top\s*\d|100%|99\.\d+%|uptime|availability|coverage|accuracy|precision|recall|retention|margin|pass\s*rate|hit\s*rate|on-time)/i;
+
+/** 数字锚点：含「从/由…到/至/提升为/降低为」或英文「from … to … / reduced … by …」说明有基线，视为有锚点 */
 export const ANCHOR_PATTERN =
-  /(?:从|由)[^，。；\n]{0,20}(?:到|至|→)|\bfrom\s+[^,.;\n]{1,24}\s+to\s+\S+|\b(?:reduced|decreased|cut|improved|increased|boosted|grew|saved|lowered|raised)\b[^,.;\n]{0,28}\b(?:by|from)\s+\$?\d/i;
+  /(?:从|由)[^，。；\n]{0,24}(?:到|至|→|提升为|降低为|优化为|压缩为|缩短为|缩减为|增长为|降为|升为)|(?:翻倍|减半)|\bfrom\s+[^,.;\n]{1,24}\s+to\s+\S+|\b(?:reduced|decreased|cut|improved|increased|boosted|grew|saved|lowered|raised)\b[^,.;\n]{0,28}\b(?:by|from)\s+\$?\d/i;
 
 /** 百分比数字（用于「数字无锚点」与量化检测） */
 export const PERCENT_PATTERN = /\d+(?:\.\d+)?%/g;

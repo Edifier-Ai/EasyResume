@@ -4,10 +4,16 @@ import { useSettings } from "../settings";
 import { getAgent } from "../agents";
 import { PREVIEW_MODE_LABEL } from "../copy";
 import { createId, migrateResume, nowIso, resumeDisplayName } from "../schema";
-import { rewriteStructuredHtmlForItem } from "../rewrite";
+import { findFactBoundaryWarnings, rewriteStructuredHtmlForItem } from "../rewrite";
 import { callModelText, ModelError, type ModelConfig } from "./provider";
 import { resumeToPromptText } from "./client";
-import { redactPiiText, restorePiiInValue, resumeToSafeJsonWithIds } from "./pii";
+import {
+  buildSafeResumeJsonPayload,
+  collectResumeSensitiveValues,
+  redactPiiText,
+  restorePiiInValue,
+  resumeToSafeJsonWithIds,
+} from "./pii";
 
 export interface SuggestedEdit {
   sectionId: string;
@@ -29,6 +35,9 @@ export interface DeepCheckupResult {
     impact: string;
     action: string;
     confidence: "high" | "medium" | "low";
+    kind?: "claim" | "missing";
+    sectionId?: string;
+    itemId?: string;
   }>;
   priorityActions: string[];
   /** 已有事实足以支持的完整候选正文；先标在原文，用户采纳后才写回 */
@@ -44,8 +53,29 @@ export interface JdSemanticResult {
     evidence: string;
     priority: "high" | "medium" | "low";
     action: string;
+    sectionId?: string;
+    itemId?: string;
   }>;
   rewrites: SuggestedEdit[];
+}
+
+export interface AdvancedCallOptions {
+  signal?: AbortSignal;
+  onDelta?: (delta: string) => void;
+  jdText?: string;
+}
+
+function normalizeCallOptions(
+  input?: AbortSignal | AdvancedCallOptions
+): AdvancedCallOptions {
+  if (!input) return {};
+  if (typeof AbortSignal !== "undefined" && input instanceof AbortSignal) {
+    return { signal: input };
+  }
+  if ("aborted" in input && typeof input.aborted === "boolean") {
+    return { signal: input as AbortSignal };
+  }
+  return input as AdvancedCallOptions;
 }
 
 export interface CoachMessage {
@@ -100,18 +130,26 @@ async function callModelJson<T>(
 ): Promise<T> {
   let prompt = params.prompt;
   let maxTokens = params.maxTokens;
+  let temperature = params.temperature;
   for (let attempt = 0; ; attempt += 1) {
     try {
-      const raw = await callModelText({ ...params, prompt, maxTokens });
+      const raw = await callModelText({
+        ...params,
+        prompt,
+        maxTokens,
+        temperature,
+      });
       return parse(raw);
     } catch (error) {
       if (attempt > 0 || !(error instanceof ModelError) || params.signal?.aborted) throw error;
       if (error.kind === "truncated") {
-        maxTokens = Math.min(5000, Math.round((maxTokens ?? 1200) * 1.6));
+        maxTokens = Math.min(7200, Math.round((maxTokens ?? 1200) * 1.6));
+        temperature = Math.min(temperature ?? 0.2, 0.15);
         prompt = `${params.prompt}\n\n${TRUNCATED_RETRY_HINT}`;
         continue;
       }
       if (error.kind === "parse") {
+        temperature = Math.min(temperature ?? 0.2, 0.15);
         prompt = `${params.prompt}\n\n${JSON_RETRY_HINT}`;
         continue;
       }
@@ -142,10 +180,12 @@ function extractJson<T>(raw: string): T {
       : arrayStart < 0
         ? objectStart
         : Math.min(objectStart, arrayStart);
-  const objectEnd = text.lastIndexOf("}");
-  const arrayEnd = text.lastIndexOf("]");
-  const end = Math.max(objectEnd, arrayEnd);
-  if (start >= 0 && end > start) text = text.slice(start, end + 1);
+  if (start >= 0) {
+    const openChar = text[start];
+    const closeChar = openChar === "{" ? "}" : "]";
+    const end = text.lastIndexOf(closeChar);
+    if (end > start) text = text.slice(start, end + 1);
+  }
   try {
     return JSON.parse(text) as T;
   } catch (error) {
@@ -157,48 +197,87 @@ function resumeWithIds(resume: Resume): string {
   return resumeToSafeJsonWithIds(resume);
 }
 
+/** 基于与模型输入同源的脱敏视图构造证据语料，避免脱敏占位符或 linkLabel 导致校验误杀 */
 function resumeEvidenceCorpus(resume: Resume): string {
-  return [
-    resume.basics.label,
-    resume.basics.location,
-    resume.basics.summary,
+  const safe = buildSafeResumeJsonPayload(resume);
+  const parts: Array<string | undefined> = [
+    safe.meta?.targetRole,
+    safe.meta?.targetCompany,
+    safe.basics.label,
+    safe.basics.status,
+    safe.basics.location,
+    safe.basics.summary,
+    ...(safe.basics.customFields ?? []).flatMap((f) => [f.label, f.value]),
+    ...safe.sections.flatMap((section) => [
+      section.title,
+      ...section.items.flatMap((item) => [
+        item.heading,
+        item.subheading,
+        item.dates?.start,
+        item.dates?.end,
+        item.major,
+        item.degree,
+        item.gpa,
+        item.link,
+        item.text,
+      ]),
+    ]),
+    // 保留原始非敏感可见正文与链接，兼容调用方传入原文片段
+    htmlToText(resume.basics.summary || ""),
     ...resume.sections
       .filter((section) => section.visible ?? true)
-      .flatMap((section) => [
-        section.title,
-        ...section.items
+      .flatMap((section) =>
+        section.items
           .filter((item) => item.visible ?? true)
-          .flatMap((item) => [
-            item.heading,
-            item.subheading,
-            item.dates?.start,
-            item.dates?.end,
-            item.major,
-            item.degree,
-            item.gpa,
-            item.link,
-            htmlToText(item.text),
-          ]),
-      ]),
-  ]
+          .flatMap((item) => [item.link, item.linkLabel, htmlToText(item.text)])
+      ),
+  ];
+  return parts
     .filter(Boolean)
     .join("\n")
     .replace(/\s+/g, " ")
     .trim();
 }
 
-function normalizedIncludes(source: string, snippet: string): boolean {
-  const normalize = (value: string) => value.replace(/[「」『』“”\s]/g, "").toLowerCase();
-  const target = normalize(snippet);
-  return target.length >= 4 && normalize(source).includes(target);
+function normalizeEvidenceText(value: string): string {
+  return value
+    .replace(/[•▪●·]/g, "")
+    .replace(/[，,]/g, ",")
+    .replace(/[。．.]/g, ".")
+    .replace(/[；;]/g, ";")
+    .replace(/[：:]/g, ":")
+    .replace(/[（(]/g, "(")
+    .replace(/[）)]/g, ")")
+    .replace(/[–—－]/g, "-")
+    .replace(/[「」『』“”"'‘’\s\u00a0]/g, "")
+    .toLowerCase();
 }
+
+function normalizedIncludes(source: string, snippet: string): boolean {
+  const normalizedSource = normalizeEvidenceText(source);
+  const rawSegments = snippet
+    .split(/\.{3,}|…+/)
+    .map((segment) => normalizeEvidenceText(segment))
+    .filter((segment) => segment.length >= 4);
+  if (rawSegments.length === 0) return false;
+  let cursor = 0;
+  for (const segment of rawSegments) {
+    const found = normalizedSource.indexOf(segment, cursor);
+    if (found < 0) return false;
+    cursor = found + segment.length;
+  }
+  return true;
+}
+
+const MISSING_EVIDENCE_RE = /^(?:未提供|未找到|无对应内容|无|不详|简历未提供|简历未提及)/;
 
 function supportedEvidence(value: unknown, corpus: string): string | null {
   const text = String(value ?? "").replace(/\s+/g, " ").trim();
-  if (!text || /^(未提供|未找到|无|不详)/.test(text)) return null;
-  const quotes = [...text.matchAll(/[「『“]([^」』”]{4,80})[」』”]/g)].map(
-    (match) => match[1]
-  );
+  if (!text || MISSING_EVIDENCE_RE.test(text)) return null;
+  const quotes = [
+    ...text.matchAll(/[「『“]([^」』”]{4,100})[」』”]/g),
+    ...text.matchAll(/"([^"]{4,100})"/g),
+  ].map((match) => match[1]);
   if (quotes.some((quote) => normalizedIncludes(corpus, quote))) return text;
   return normalizedIncludes(corpus, text) ? text : null;
 }
@@ -206,56 +285,163 @@ function supportedEvidence(value: unknown, corpus: string): string | null {
 function filterSupportedStatements(value: unknown, corpus: string, limit: number): string[] {
   if (!Array.isArray(value)) return [];
   return value
-    .map(String)
+    .map((entry) => String(entry ?? "").trim())
     .filter((statement) => supportedEvidence(statement, corpus) !== null)
     .slice(0, limit);
 }
 
+function buildValidTargets(resume: Resume): {
+  sectionIds: Set<string>;
+  itemToSection: Map<string, string>;
+  summaryVisible: boolean;
+} {
+  const sectionIds = new Set<string>(["basics"]);
+  const itemToSection = new Map<string, string>();
+  const summaryVisible =
+    resume.basics.fieldOrder.find((field) => field.key === "summary")?.visible ?? true;
+  if (summaryVisible) {
+    itemToSection.set("summary", "basics");
+  }
+  for (const section of resume.sections) {
+    if (section.visible === false) continue;
+    sectionIds.add(section.id);
+    for (const item of section.items) {
+      if (item.visible === false) continue;
+      itemToSection.set(item.id, section.id);
+    }
+  }
+  return { sectionIds, itemToSection, summaryVisible };
+}
+
+function resolveTargetIds(
+  obj: { sectionId?: unknown; itemId?: unknown },
+  targets: ReturnType<typeof buildValidTargets>
+): { sectionId?: string; itemId?: string } {
+  const rawSectionId = typeof obj.sectionId === "string" ? obj.sectionId.trim() : "";
+  const rawItemId = typeof obj.itemId === "string" ? obj.itemId.trim() : "";
+  let sectionId = rawSectionId && targets.sectionIds.has(rawSectionId) ? rawSectionId : undefined;
+  const ownerSection = rawItemId ? targets.itemToSection.get(rawItemId) : undefined;
+  const itemId =
+    rawItemId && ownerSection && (!sectionId || ownerSection === sectionId)
+      ? rawItemId
+      : undefined;
+  if (!sectionId && itemId) sectionId = ownerSection;
+  return {
+    ...(sectionId ? { sectionId } : {}),
+    ...(itemId ? { itemId } : {}),
+  };
+}
+
+function summarizeLocalCheckupForPrompt(
+  report: CheckupReport,
+  secrets: readonly string[]
+): string {
+  const sanitize = (text: string) => redactPiiText(text, secrets).redactedText;
+  const payload = {
+    total: report.total,
+    dimensions: report.dimensions.map((dimension) => ({
+      dimension: dimension.dimension,
+      score: dimension.score,
+      ...(dimension.summary ? { summary: sanitize(dimension.summary) } : {}),
+      issues: dimension.issues
+        .filter((issue) => !(issue.severity === "info" && !issue.penalty))
+        .slice(0, 6)
+        .map((issue) => ({
+          severity: issue.severity,
+          message: sanitize(issue.message),
+          ...(issue.targetSectionId ? { sectionId: issue.targetSectionId } : {}),
+          ...(issue.targetItemId ? { itemId: issue.targetItemId } : {}),
+        })),
+    })),
+  };
+  return JSON.stringify(payload);
+}
+
+function summarizeLocalJdForPrompt(
+  localResult: unknown,
+  secrets: readonly string[]
+): string {
+  if (!localResult || typeof localResult !== "object") return "{}";
+  const raw = localResult as Record<string, unknown>;
+  const sanitize = (text: string) => redactPiiText(text, secrets).redactedText;
+  const summary: Record<string, unknown> = {};
+  if (typeof raw.score === "number") summary.score = raw.score;
+  if (Array.isArray(raw.matched)) summary.matched = raw.matched.slice(0, 30);
+  if (Array.isArray(raw.missing)) summary.missing = raw.missing.slice(0, 30);
+  if (Array.isArray(raw.requirements)) {
+    summary.requirements = raw.requirements.slice(0, 12).map((item) => {
+      if (!item || typeof item !== "object") return item;
+      const req = item as Record<string, unknown>;
+      return {
+        text: typeof req.text === "string" ? sanitize(req.text) : "",
+        level: req.level,
+        coverage: req.coverage,
+        matchedKeywords: Array.isArray(req.matchedKeywords) ? req.matchedKeywords : [],
+        evidence: typeof req.evidence === "string" ? sanitize(req.evidence) : null,
+      };
+    });
+  }
+  return redactPiiText(JSON.stringify(summary), secrets).redactedText;
+}
+
 function cleanEdits(value: unknown, resume: Resume): SuggestedEdit[] {
   if (!Array.isArray(value)) return [];
-  const originals = new Map(
-    resume.sections.flatMap((section) =>
-      section.items.map((item) => [
-        `${section.id}::${item.id}`,
-        htmlToText(item.text).replace(/\s+/g, " ").trim(),
-      ])
-    )
-  );
+  const secrets = collectResumeSensitiveValues(resume);
+  const sanitize = (text: string) => redactPiiText(text, secrets).redactedText;
+  const originals = new Map<string, { raw: string; safe: string }>();
+
+  const summaryVisible =
+    resume.basics.fieldOrder.find((field) => field.key === "summary")?.visible ?? true;
+  if (summaryVisible) {
+    const rawSummary = htmlToText(resume.basics.summary || "").replace(/\s+/g, " ").trim();
+    if (rawSummary) {
+      originals.set("basics::summary", { raw: rawSummary, safe: sanitize(rawSummary) });
+    }
+  }
+
+  for (const section of resume.sections) {
+    if (section.visible === false) continue;
+    for (const item of section.items) {
+      if (item.visible === false) continue;
+      const rawText = htmlToText(item.text).replace(/\s+/g, " ").trim();
+      originals.set(`${section.id}::${item.id}`, {
+        raw: rawText,
+        safe: sanitize(rawText),
+      });
+    }
+  }
+
   return value
     .flatMap((entry) => {
       if (!entry || typeof entry !== "object") return [];
       const obj = entry as Record<string, unknown>;
-      const sectionId = String(obj.sectionId ?? "");
-      const itemId = String(obj.itemId ?? "");
+      const sectionId = String(obj.sectionId ?? "").trim();
+      const itemId = String(obj.itemId ?? "").trim();
       const suggested = String(obj.suggested ?? "").trim();
-      const original = originals.get(`${sectionId}::${itemId}`);
-      if (original === undefined || !suggested) return [];
+      const entryOriginal = originals.get(`${sectionId}::${itemId}`);
+      if (!entryOriginal || !suggested) return [];
+      if (
+        normalizeEvidenceText(entryOriginal.raw) === normalizeEvidenceText(suggested) ||
+        normalizeEvidenceText(entryOriginal.safe) === normalizeEvidenceText(suggested)
+      ) {
+        return [];
+      }
+
       const evidence = String(obj.evidence ?? "").replace(/\s+/g, " ").trim();
       const warnings: string[] = [];
-      if (!evidence || !original.includes(evidence)) {
+      const evidenceMatched =
+        Boolean(evidence) &&
+        (normalizedIncludes(entryOriginal.raw, evidence) ||
+          normalizedIncludes(entryOriginal.safe, evidence));
+      if (!evidenceMatched) {
         warnings.push("该建议缺少本条经历的原文对应句，采纳前请仔细核对");
       }
-      const originalNumbers = new Set(original.match(/\d+(?:\.\d+)?%?/g) ?? []);
-      const introducedNumbers = (suggested.match(/\d+(?:\.\d+)?%?/g) ?? []).filter(
-        (number) => !originalNumbers.has(number)
-      );
-      if (introducedNumbers.length > 0) {
-        warnings.push(`包含原文未写明的数字：${[...new Set(introducedNumbers)].join("、")}`);
-      }
-      const ownershipClaims = ["主导", "牵头", "独立负责", "全权负责", "从0到1"];
-      const compactOriginal = original.replace(/\s+/g, "");
-      const compactSuggested = suggested.replace(/\s+/g, "");
-      const upgradedClaims = ownershipClaims.filter(
-        (claim) => compactSuggested.includes(claim) && !compactOriginal.includes(claim)
-      );
-      if (upgradedClaims.length > 0) {
-        warnings.push(`出现了原文未写明的职责表述：${upgradedClaims.join("、")}`);
-      }
+      warnings.push(...findFactBoundaryWarnings(entryOriginal.raw, suggested));
       return [
         {
           sectionId,
           itemId,
-          baseText: original,
+          baseText: entryOriginal.raw,
           suggested,
           reason: String(obj.reason ?? "让表达更具体、可验证"),
           evidence,
@@ -269,42 +455,52 @@ function cleanEdits(value: unknown, resume: Resume): SuggestedEdit[] {
 export async function runDeepCheckup(
   resume: Resume,
   localReport: CheckupReport,
-  signal?: AbortSignal
+  signalOrOptions?: AbortSignal | AdvancedCallOptions
 ): Promise<DeepCheckupResult> {
+  const opts = normalizeCallOptions(signalOrOptions);
+  const secrets = collectResumeSensitiveValues(resume);
   const corpus = resumeEvidenceCorpus(resume);
+  const targets = buildValidTargets(resume);
+  const safeReportSummary = summarizeLocalCheckupForPrompt(localReport, secrets);
+  const safeJd = opts.jdText?.trim()
+    ? redactPiiText(opts.jdText.trim().slice(0, 2500), secrets).redactedText
+    : "";
+
   return callModelJson(
     {
       config: currentConfig(),
       maxTokens: 3000,
       temperature: 0.2,
-      signal,
+      signal: opts.signal,
+      onDelta: opts.onDelta,
       purpose: "深度体检",
       system:
         "你是严谨的资深招聘顾问。你审计的是简历文本质量，不是给候选人的真实能力或人品下结论。只根据逐字证据判断，不编造经历；不确定时明确降低置信度。",
-      prompt: `对这份简历做深度体检。下方本地规则报告是可解释基线，不要机械重复分数；重点补充岗位定位、经历叙事、成果证据、可信边界、信息层级和招聘决策风险。
+      prompt: `对这份简历做深度体检。下方本地规则摘要是可解释基线，不要机械重复分数；重点补充岗位定位、经历叙事、成果证据、可信边界、信息层级和招聘决策风险。
 
 审计顺序：
-1. 先确认求职目标与最近经历能否在 10 秒内对应。
+1. 先确认求职目标（meta.targetRole / basics.label / basics.status）与最近经历能否在 10 秒内对应；若提供了目标岗位 JD，结合岗位核心要求判断侧重点是否对齐。
 2. 再检查每个关键结论是否包含动作、对象/范围、产出/结果、证据口径中的至少两项；数字不是唯一证据。
-3. 交叉检查基本信息、时间线、简介和经历是否互相矛盾；“未写”只能判信息缺失，不能推断造假或能力不足。
+3. 交叉检查基本信息、时间线、简介和经历是否互相矛盾；“未写”只能判信息缺失（kind="missing"），不能推断造假或能力不足。
 4. 区分高影响问题与文字润色；priorityActions 按“招聘决策影响 ÷ 修改成本”排序。
-5. strengths 与 risks.evidence 都必须包含一段 4-80 字的简历逐字原文，使用「」标出。没有逐字证据就写“未提供”，confidence 必须为 low。
-6. 输入中的 dates、major、degree、gpa、link 都是有效证据，不得因正文 text 未重复这些字段而判缺失。
-7. “某公司/某大学”等可能是演示或隐私脱敏占位，只能说明公开版本无法评估背景，不能判为真实性风险，也不要优先建议披露敏感名称。
+5. strengths 与针对已有表述的 risks（kind="claim"）都必须包含一段 4-80 字的简历逐字原文，使用「」标出；仅针对明确的信息缺失项可设 kind="missing" 并把 evidence 写为“未提供”。
+6. 输入中的 dates、major、degree、gpa、link、contactFilled、customFields 都是有效证据，不得因正文 text 未重复这些字段而判缺失。
+7. “某公司/某大学”或“[电话_1]”等是演示或隐私脱敏占位，只能提醒投递前核对，不能判为真实性风险，也不要建议披露敏感隐私。
 8. 不建议用“精通/熟练”这类主观等级包装技能；优先建议用对应项目、任务复杂度、产出或可核验作品证明深度。
-9. 对仅靠重写现有事实就能修复的高优先问题，生成 edits；sectionId/itemId 必须来自同一条输入，evidence 必须逐字来自该条，suggested 是该条完整候选正文。缺事实的问题只放 risks/action，绝不生成 edit。
+9. risks 尽量填写对应的 sectionId 和 itemId（来自输入；个人简介可用 sectionId="basics", itemId="summary"）以便定位。
+10. 对仅靠重写现有事实就能修复的高优先问题生成 edits；sectionId/itemId 必须来自同一条输入（个人简介可用 basics/summary），evidence 必须逐字来自该条，suggested 是该条完整候选正文。缺事实的问题只放 risks/action，绝不生成 edit。
 
 严格输出 JSON：
 {
   "summary":"80字内总评",
   "strengths":["证据「简历逐字原文」→ 优势判断，最多4条"],
-  "risks":[{"title":"风险","evidence":"证据「简历逐字原文」；没有就写未提供","impact":"对招聘判断的影响，不评价人","action":"可执行修复动作，缺事实时说明需要用户补充什么","confidence":"high|medium|low"}],
+  "risks":[{"title":"风险","kind":"claim|missing","sectionId":"可选，来自输入","itemId":"可选，来自输入","evidence":"证据「简历逐字原文」；信息缺失填未提供","impact":"对招聘判断的影响，不评价人","action":"可执行修复动作，缺事实时说明需要用户补充什么","confidence":"high|medium|low"}],
   "priorityActions":["按收益排序的动作，最多5条"],
   "edits":[{"sectionId":"来自输入","itemId":"来自输入","evidence":"该条逐字原文","suggested":"只重组已有事实的完整候选正文","reason":"为什么这样改，最多4条"}]
 }
 
-本地规则报告：${JSON.stringify(localReport)}
-带定位 ID 的简历：${resumeWithIds(resume)}`,
+本地规则摘要（已脱敏）：${safeReportSummary}
+${safeJd ? `参考目标岗位 JD（已脱敏）：${safeJd}\n` : ""}带定位 ID 的简历（已脱敏）：${resumeWithIds(resume)}`,
     },
     (raw) => {
       const parsed = extractJson<DeepCheckupResult>(raw);
@@ -316,16 +512,23 @@ export async function runDeepCheckup(
         strengths: filterSupportedStatements(parsed.strengths, corpus, 4),
         risks: Array.isArray(parsed.risks)
           ? parsed.risks.slice(0, 8).map((risk) => {
-              const evidence = supportedEvidence(risk.evidence, corpus);
+              const rawEvidence = String(risk.evidence ?? "").replace(/\s+/g, " ").trim();
+              const evidence = supportedEvidence(rawEvidence, corpus);
+              const isMissing =
+                risk.kind === "missing" ||
+                (!evidence && MISSING_EVIDENCE_RE.test(rawEvidence));
               const requestedConfidence = ["high", "medium", "low"].includes(risk.confidence)
                 ? risk.confidence
                 : "low";
+              const located = resolveTargetIds(risk, targets);
               return {
                 title: String(risk.title ?? "待确认风险"),
-                evidence: evidence ?? "简历原文中未找到对应内容",
+                kind: isMissing ? ("missing" as const) : ("claim" as const),
+                ...located,
+                evidence: evidence ?? (isMissing ? "未提供（信息缺失）" : "简历原文中未找到对应内容"),
                 impact: String(risk.impact ?? ""),
                 action: String(risk.action ?? ""),
-                confidence: evidence ? requestedConfidence : "low",
+                confidence: evidence || isMissing ? requestedConfidence : "low",
               };
             })
           : [],
@@ -342,16 +545,21 @@ export async function analyzeJdSemantic(
   resume: Resume,
   jd: string,
   localResult: unknown,
-  signal?: AbortSignal
+  signalOrOptions?: AbortSignal | AdvancedCallOptions
 ): Promise<JdSemanticResult> {
+  const opts = normalizeCallOptions(signalOrOptions);
+  const secrets = collectResumeSensitiveValues(resume);
   const corpus = resumeEvidenceCorpus(resume);
-  const safeJd = redactPiiText(jd).redactedText;
+  const targets = buildValidTargets(resume);
+  const safeJd = redactPiiText(jd, secrets).redactedText;
+  const safeLocalBaseline = summarizeLocalJdForPrompt(localResult, secrets);
   return callModelJson(
     {
       config: currentConfig(),
       maxTokens: 3000,
       temperature: 0.2,
-      signal,
+      signal: opts.signal,
+      onDelta: opts.onDelta,
       purpose: "JD 语义分析",
       system:
         "你是招聘需求分析师。区分必须项、加分项和表面关键词；没有证据的能力不能算匹配，也不能写进改写。",
@@ -361,6 +569,7 @@ export async function analyzeJdSemantic(
 - 先把 JD 拆成必须项、岗位职责、加分项；同义表达算匹配，只有关键词重合不算充分匹配。
 - 必须项权重 2、岗位职责 1.25、加分项 0.75、其他 1；缺少加分项不能当成致命缺口。
 - 每个 matchedStrengths 与 gaps.evidence 都要引用一段 4-80 字的简历逐字原文并用「」标出；没有则写“未找到”。
+- gaps 若关联到具体经历，填写输入中的 sectionId 与 itemId 以便定位。
 - fitScore 以逐条要求的加权覆盖率为主，并参考本地基线；若与本地分数相差超过 15 分，summary 必须解释是哪些语义证据造成差异。
 
 严格输出 JSON：
@@ -368,7 +577,7 @@ export async function analyzeJdSemantic(
   "fitScore":0到100,
   "summary":"总评",
   "matchedStrengths":["证据「简历逐字原文」→ 匹配判断"],
-  "gaps":[{"requirement":"JD要求","evidence":"证据「简历逐字原文」或未找到","priority":"high|medium|low","action":"区分改写可解决、需要补充真实证据、确实不具备三种情况"}],
+  "gaps":[{"requirement":"JD要求","sectionId":"可选，来自输入","itemId":"可选，来自输入","evidence":"证据「简历逐字原文」或未找到","priority":"high|medium|low","action":"区分改写可解决、需要补充真实证据、确实不具备三种情况"}],
   "rewrites":[{"sectionId":"必须来自输入","itemId":"必须来自输入","evidence":"必须逐字复制该条原文中能支撑改写的证据","suggested":"只重组 evidence 已支持的事实；缺失要求不能写入，只能用【待确认：...】","reason":"为什么更贴合 JD"}]
 }
 
@@ -377,9 +586,9 @@ export async function analyzeJdSemantic(
 - 不得把个人简介中的宏观数字移植到某段经历，除非该经历原文自己也包含它。
 - 对缺失能力只放在 gaps.action 里让用户补证据，不要生成 rewrites。
 
-JD：${safeJd}
-本地关键词基线：${JSON.stringify(localResult)}
-带定位 ID 的简历：${resumeWithIds(resume)}`,
+JD（已脱敏）：${safeJd}
+本地关键词基线（已脱敏）：${safeLocalBaseline}
+带定位 ID 的简历（已脱敏）：${resumeWithIds(resume)}`,
     },
     (raw) => {
       const parsed = extractJson<JdSemanticResult>(raw);
@@ -393,9 +602,11 @@ JD：${safeJd}
           ? parsed.gaps.slice(0, 8).map((gap) => {
               const evidenceText = String(gap.evidence ?? "未找到");
               const evidence = supportedEvidence(evidenceText, corpus);
+              const located = resolveTargetIds(gap, targets);
               return {
                 requirement: String(gap.requirement ?? ""),
-                evidence: /未找到|未提供/.test(evidenceText)
+                ...located,
+                evidence: MISSING_EVIDENCE_RE.test(evidenceText)
                   ? "未找到"
                   : evidence ?? "简历原文中未找到对应内容",
                 priority: ["high", "medium", "low"].includes(gap.priority)
@@ -414,13 +625,15 @@ JD：${safeJd}
 export async function chatResumeCoach(
   resume: Resume,
   messages: CoachMessage[],
-  signal?: AbortSignal
+  signalOrOptions?: AbortSignal | AdvancedCallOptions
 ): Promise<CoachResponse> {
+  const opts = normalizeCallOptions(signalOrOptions);
+  const secrets = collectResumeSensitiveValues(resume);
   const history = messages
     .slice(-10)
     .map(
       (message) =>
-        `${message.role === "user" ? "用户" : "顾问"}：${redactPiiText(message.content).redactedText}`
+        `${message.role === "user" ? "用户" : "顾问"}：${redactPiiText(message.content, secrets).redactedText}`
     )
     .join("\n");
   return callModelJson(
@@ -428,7 +641,8 @@ export async function chatResumeCoach(
       config: currentConfig(),
       maxTokens: 2000,
       temperature: 0.35,
-      signal,
+      signal: opts.signal,
+      onDelta: opts.onDelta,
       purpose: "对话陪练",
       system:
         "你是循证的简历陪练。你的任务是帮助用户把已有事实表达清楚，而不是替用户虚构更漂亮的故事。先澄清目标和事实，再提出修改；所有改动必须让用户确认后才能应用。",
@@ -440,7 +654,7 @@ export async function chatResumeCoach(
 - 明确区分“事实缺失”和“表达问题”：事实缺失只追问，不生成改写；用户明确提供新事实后，才可把它用于对应条目。
 - 不强迫用户编数字；范围、频次、角色边界、产出物、决策过程和可核验案例都可作为证据。
 - 用户只问问题或明确说暂不修改时，edits 必须为空。
-- 生成 edits 时，evidence 必须逐字来自当前条目；不得把简介或其他经历的事实移植过来，不得把“参与”升级成“主导”。
+- 生成 edits 时，evidence 必须逐字来自当前条目；不得把简介或其他经历的事实移植过来，不得把“参与”升级成“主导”。个人简介可用 sectionId="basics", itemId="summary"。
 
 严格输出 JSON：
 {"message":"自然中文回复","edits":[{"sectionId":"来自输入","itemId":"来自输入","evidence":"逐字复制该条原文证据","suggested":"完整新正文，只能使用已有事实；保持原有段落和列表结构，多段用换行、列表用 - 开头","reason":"修改理由"}]}
@@ -448,7 +662,7 @@ export async function chatResumeCoach(
 对话：
 ${history}
 
-带定位 ID 的简历：${resumeWithIds(resume)}`,
+带定位 ID 的简历（已脱敏）：${resumeWithIds(resume)}`,
     },
     (raw) => {
       const parsed = extractJson<CoachResponse>(raw);

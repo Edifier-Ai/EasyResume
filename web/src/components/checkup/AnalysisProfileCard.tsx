@@ -5,7 +5,6 @@ import {
   ChartSpline,
   CheckCircle2,
   Info,
-  MapPin,
   SlidersHorizontal,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -17,11 +16,9 @@ import {
 import { cn } from "@/lib/utils";
 import type {
   CheckupDimensionId,
-  CheckupIssue,
   CheckupReport,
   DimensionScore,
 } from "@/lib/types";
-import { RewriteButton } from "./RewriteButton";
 
 const SHORT_LABELS: Record<CheckupDimensionId, string> = {
   aiTaste: "可信",
@@ -133,11 +130,6 @@ function DimensionRadar({ dimensions }: { dimensions: DimensionScore[] }) {
   );
 }
 
-function issueRank(issue: CheckupIssue) {
-  const severity = issue.severity === "error" ? 300 : issue.severity === "warn" ? 200 : 100;
-  return severity + (issue.penalty ?? 0);
-}
-
 function explainBelowFullScore(dimension: DimensionScore): string {
   if (dimension.summary?.trim()) return dimension.summary.trim();
   const notes = dimension.issues.map((issue) => issue.message.trim()).filter(Boolean);
@@ -167,16 +159,12 @@ interface AnalysisProfileCardProps {
   report: CheckupReport;
   focusedDimension: CheckupDimensionId | null;
   onFocusDimension: (dimension: CheckupDimensionId | null) => void;
-  onLocateIssue: (issue: CheckupIssue) => void;
-  onApplyQuickFix: (issue: CheckupIssue) => void;
 }
 
 export function AnalysisProfileCard({
   report,
   focusedDimension,
   onFocusDimension,
-  onLocateIssue,
-  onApplyQuickFix,
 }: AnalysisProfileCardProps) {
   const actionableIssues = report.dimensions
     .flatMap((dimension) => dimension.issues)
@@ -185,11 +173,6 @@ export function AnalysisProfileCard({
     ? report.dimensions.find((dimension) => dimension.dimension === focusedDimension)
     : [...report.dimensions].sort((a, b) => a.score - b.score)[0];
   const selectedIssues = selectedDimension?.issues.filter((issue) => !isPositiveNote(issue)) ?? [];
-  const priorityIssues = (focusedDimension ? selectedIssues : actionableIssues)
-    .slice()
-    .sort((a, b) => issueRank(b) - issueRank(a))
-    .slice(0, 3);
-  const belowFullDimensions = report.dimensions.filter((dimension) => dimension.score < 100);
   const focusedBelowFull = Boolean(
     focusedDimension && selectedDimension && selectedDimension.score < 100
   );
@@ -315,122 +298,30 @@ export function AnalysisProfileCard({
               ))}
             </div>
           )}
+          {focusedBelowFull && selectedIssues.length === 0 && (
+            <div className="mt-2 flex items-start gap-2 rounded-md border border-warning/35 bg-warning/10 px-2 py-1.5 text-[11px] leading-relaxed text-foreground">
+              <Info className="mt-0.5 size-3.5 shrink-0 text-warning" />
+              <span>{explainBelowFullScore(selectedDimension)}</span>
+            </div>
+          )}
+          {!focusedDimension && selectedDimension.score < 100 && (
+            <button
+              type="button"
+              onClick={() => onFocusDimension(selectedDimension.dimension)}
+              className="mt-2 inline-flex min-h-7 items-center gap-1 text-xs font-medium text-primary hover:underline"
+            >
+              筛选「{DIMENSION_LABELS[selectedDimension.dimension]}」建议
+              <ArrowUpRight className="size-3.5" />
+            </button>
+          )}
+          {actionableIssues.length === 0 && (
+            <p className="mt-2 flex items-center gap-1.5 text-xs text-success">
+              <CheckCircle2 className="size-3.5 shrink-0" />
+              当前七维检查均已通过（100 分）
+            </p>
+          )}
         </div>
       )}
-
-      <div className="mt-2.5 border-t border-border/60 pt-2">
-        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
-          <p className="text-xs font-semibold">
-            {focusedDimension ? "该维度建议" : "优先建议"}
-          </p>
-        </div>
-        {priorityIssues.length > 0 ? (
-          <div className="space-y-1.5">
-            {priorityIssues.map((issue) => {
-              const quickFix = issue.quickFix;
-              return (
-                <div
-                  key={issue.id}
-                  className="rounded-lg border border-border/70 bg-card/70 px-2.5 py-2"
-                >
-                  <div className="flex items-start gap-2">
-                    <span
-                      className={cn(
-                        "mt-1.5 size-1.5 shrink-0 rounded-full",
-                        issue.severity === "error"
-                          ? "bg-destructive"
-                          : issue.severity === "warn"
-                            ? "bg-warning"
-                            : "bg-primary"
-                      )}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                        <Badge variant="outline" className="h-5 px-1.5 text-[11px]">
-                          {DIMENSION_LABELS[issue.dimension]}
-                        </Badge>
-                        {typeof issue.penalty === "number" && issue.penalty > 0 && (
-                          <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
-                            总分 -{issue.penalty}
-                          </span>
-                        )}
-                      </div>
-                      <p className="mt-1 text-xs leading-relaxed text-foreground/90">
-                        {issue.message}
-                      </p>
-                      {issue.highlight && (
-                        <p className="mt-1 line-clamp-2 border-l-2 border-primary/35 pl-1.5 text-[11px] leading-relaxed text-muted-foreground">
-                          原文：{issue.highlight}
-                        </p>
-                      )}
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      {quickFix ? (
-                        <button
-                          type="button"
-                          onClick={() => onApplyQuickFix(issue)}
-                          className="inline-flex min-h-7 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
-                        >
-                          <CheckCircle2 className="size-3" />
-                          {quickFix.label}
-                        </button>
-                      ) : issue.rewriteKind ? (
-                        <RewriteButton issue={issue} />
-                      ) : issue.targetSectionId ? (
-                        <button
-                          type="button"
-                          onClick={() => onLocateIssue(issue)}
-                          className="inline-flex min-h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[11px] font-medium transition-colors hover:bg-muted"
-                        >
-                          <MapPin className="size-3 text-primary" />
-                          定位补充
-                        </button>
-                      ) : (
-                        <span className="inline-flex min-h-7 items-center gap-1 px-1 text-[11px] text-muted-foreground">
-                          手动调整
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : focusedBelowFull && selectedDimension ? (
-          <div className="flex items-start gap-2 rounded-lg border border-warning/35 bg-warning/10 px-2.5 py-2 text-xs leading-relaxed text-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0 text-warning" />
-            <span>
-              {DIMENSION_LABELS[selectedDimension.dimension]}当前 {selectedDimension.score} 分（总分扣分说明：{explainBelowFullScore(selectedDimension)}）
-            </span>
-          </div>
-        ) : !focusedDimension && belowFullDimensions.length > 0 ? (
-          <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
-            <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-            <span>
-              暂无高优先级修改项；
-              {belowFullDimensions
-                .map((d) => `${DIMENSION_LABELS[d.dimension]} ${d.score} 分`)
-                .join("、")}
-              未达满分，点击对应维度可查看扣分说明。
-            </span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 rounded-lg bg-success/10 px-2.5 py-2 text-xs text-success">
-            <CheckCircle2 className="size-3.5 shrink-0" />
-            当前范围各项检查均已通过（100 分）
-          </div>
-        )}
-        {actionableIssues.length > 3 && !focusedDimension && (
-          <button
-            type="button"
-            onClick={() => onFocusDimension(selectedDimension?.dimension ?? null)}
-            className="mt-1.5 inline-flex min-h-7 items-center gap-1 text-xs font-medium text-primary hover:underline"
-          >
-            从最低分维度继续处理
-            <ArrowUpRight className="size-3.5" />
-          </button>
-        )}
-      </div>
     </section>
   );
 }

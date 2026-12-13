@@ -14,9 +14,13 @@ const {
   analyzeJdSemantic,
   chatResumeCoach,
   generateApplicationCopy,
+  runDeepCheckup,
   runHrFollowup,
   translateResumeBilingual,
 } = await import("./advanced");
+const { runCheckup } = await import("../checkup/engine");
+const { findFactBoundaryWarnings } = await import("../rewrite");
+const { useReviewSuggestions } = await import("../reviewSuggestions");
 const { ModelError } = await import("./provider");
 const { PREVIEW_MODE_LABEL } = await import("../copy");
 
@@ -224,5 +228,118 @@ describe("application copy and bilingual translation", () => {
     expect(translated.translatedResume!.basics.phone).toBe(resume.basics.phone);
     expect(translated.translatedResume!.basics.label).toContain("Frontend Engineer");
     expect(translated.translatedResume!.sections[0].items[0].text).toContain("3.2s to 1.1s");
+  });
+});
+
+describe("deep checkup redaction, evidence normalization, placeholders, and review suggestion dismissal", () => {
+  it("redacts PII inside localReport/localResult, keeps missing-info confidence, supports ellipsis/English quotes, and flags placeholders", async () => {
+    const piiResume = createSampleResume();
+    piiResume.basics.email = "secret_user@example.com";
+    piiResume.basics.phone = "13800138999";
+    piiResume.basics.summary = "5 年前端开发经验，聚焦性能优化。";
+    const workSection = piiResume.sections[0];
+    const workItem = workSection.items[0];
+    workItem.text = "<p>联系 13800138999，将首屏加载时间从 3.2s 优化至 1.1s，转化率提升 18%。</p>";
+
+    const localReport = runCheckup(piiResume);
+    callModelText.mockResolvedValueOnce(
+      JSON.stringify({
+        summary: "目标清晰，核心指标有支撑。",
+        strengths: [
+          '证据"首屏加载时间从3.2s...1.1s"→ 性能收益明确',
+        ],
+        risks: [
+          {
+            title: "缺少开源作品或线上演示链接",
+            kind: "missing",
+            sectionId: workSection.id,
+            itemId: workItem.id,
+            evidence: "未提供",
+            impact: "技术面试前难以直观验证代码质量",
+            action: "补充可公开访问的项目链接",
+            confidence: "high",
+          },
+        ],
+        priorityActions: ["补充项目演示链接"],
+        edits: [
+          {
+            sectionId: "basics",
+            itemId: "summary",
+            evidence: "5 年前端开发经验",
+            suggested: "5 年前端开发经验，专注性能优化与核心转化链路提升，【待确认：代表项目体量】。",
+            reason: "补充代表成果占位",
+          },
+        ],
+      })
+    );
+
+    const deep = await runDeepCheckup(piiResume, localReport, {
+      jdText: "熟悉 React 与性能优化，联系 hr@company.com",
+    });
+
+    const sentPrompt = callModelText.mock.calls[0][0].prompt as string;
+    expect(sentPrompt).not.toContain("13800138999");
+    expect(sentPrompt).not.toContain("secret_user@example.com");
+    expect(sentPrompt).not.toContain("hr@company.com");
+
+    expect(deep.strengths).toHaveLength(1);
+    expect(deep.risks[0]).toMatchObject({
+      kind: "missing",
+      confidence: "high",
+      evidence: "未提供（信息缺失）",
+      sectionId: workSection.id,
+      itemId: workItem.id,
+    });
+    expect(deep.edits).toHaveLength(1);
+    expect(deep.edits[0].sectionId).toBe("basics");
+    expect(deep.edits[0].itemId).toBe("summary");
+    expect(deep.edits[0].warnings.some((w) => w.includes("占位项"))).toBe(true);
+
+    // 事实边界检测：识别占位符、英文职责升级词，并放行 10000 与 1万 / 10k 等值数字
+    const boundary = findFactBoundaryWarnings(
+      "参与用户增长活动，覆盖 10000 名活跃用户。",
+      "Led 用户增长活动，覆盖 1万 名活跃用户，【待确认：转化率】。"
+    );
+    expect(boundary.some((w) => w.includes("占位项"))).toBe(true);
+    expect(boundary.some((w) => w.includes("led"))).toBe(true);
+    expect(boundary.some((w) => w.includes("1万"))).toBe(false);
+
+    // reviewSuggestions 会话级忽略记忆：重新同步相同确定性 ID 不复活，消除后自动释放
+    const store = useReviewSuggestions.getState();
+    store.clearResume("r-dismiss-test");
+    store.replaceSource("r-dismiss-test", "checkup", [
+      {
+        id: "chk-aiTaste-stable1",
+        sectionId: "sec1",
+        itemId: "item1",
+        evidence: "抓手",
+        message: "「抓手」偏空泛",
+        warnings: [],
+        isPreview: false,
+        baseItemText: "打造抓手",
+      },
+    ]);
+    const fullId = useReviewSuggestions.getState().suggestions[0].id;
+    store.dismiss(fullId);
+    expect(useReviewSuggestions.getState().suggestions).toHaveLength(0);
+
+    // 再次全量同步同一问题不应复活
+    store.replaceSource("r-dismiss-test", "checkup", [
+      {
+        id: "chk-aiTaste-stable1",
+        sectionId: "sec1",
+        itemId: "item1",
+        evidence: "抓手",
+        message: "「抓手」偏空泛",
+        warnings: [],
+        isPreview: false,
+        baseItemText: "打造抓手",
+      },
+    ]);
+    expect(useReviewSuggestions.getState().suggestions).toHaveLength(0);
+
+    // 问题修复后同步空列表，忽略记录自动释放
+    store.replaceSource("r-dismiss-test", "checkup", []);
+    expect(useReviewSuggestions.getState().dismissedByResume["r-dismiss-test"]).toBeUndefined();
   });
 });
