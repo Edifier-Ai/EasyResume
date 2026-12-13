@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import {
+  AlertTriangle,
   Cable,
   CheckCircle2,
   ExternalLink,
@@ -11,7 +12,7 @@ import {
   EyeOff,
   KeyRound,
   Loader2,
-  AlertTriangle,
+  Lock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -31,6 +32,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  API_KEY_FIRST_MENTION,
+  BYOK_FREE_QUOTA_GUIDES,
+  KEY_REQUIRED_FEATURES,
+} from "@/lib/copy";
 import { useSettings, type Provider } from "@/lib/settings";
 import {
   callModelText,
@@ -38,6 +44,11 @@ import {
   PROVIDER_ORDER,
   PROVIDER_PRESETS,
 } from "@/lib/llm/provider";
+
+const GUIDE_BY_PROVIDER = new Map(
+  BYOK_FREE_QUOTA_GUIDES.map((guide) => [guide.provider, guide])
+);
+const KEY_FEATURE_LIST = KEY_REQUIRED_FEATURES.map((item) => item.name).join("、");
 
 export function keyFormatHint(value: string, provider: Provider): string | null {
   const v = value.trim();
@@ -82,17 +93,21 @@ type TestState =
   | { status: "fail"; detail: string };
 
 /**
- * 编辑器内快捷配置个人 API Key 弹窗：
- * 默认展开表单，不离开当前简历页面，配置完成后原地继续使用真实 AI 能力。
+ * 工作台全局唯一的个人 API 密钥快捷配置弹窗：
+ * 由 GlobalAiConfigProvider 统一挂载，不离开当前页面即可配置并继续操作。
  */
 export function QuickAiConfigDialog({
   open,
   onOpenChange,
   onConfigured,
+  reason,
+  returnLabel,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onConfigured?: () => void;
+  reason?: string;
+  returnLabel?: string;
 }) {
   const provider = useSettings((s) => s.provider);
   const apiKey = useSettings((s) => s.apiKey);
@@ -104,6 +119,7 @@ export function QuickAiConfigDialog({
   const [test, setTest] = useState<TestState>({ status: "idle" });
 
   const preset = PROVIDER_PRESETS[provider];
+  const activeGuide = GUIDE_BY_PROVIDER.get(provider);
   const formatWarning = keyFormatHint(apiKey, provider);
   const lanWarning = lanHttpWarning(provider, baseUrl);
   const hasModels = preset.models.length > 0;
@@ -127,7 +143,7 @@ export function QuickAiConfigDialog({
   const handleTest = async () => {
     const trimmedKey = apiKey.trim();
     if (!trimmedKey) {
-      setTest({ status: "fail", detail: "请先填入 API 密钥再测试连接。" });
+      setTest({ status: "fail", detail: "请先填入个人 API 密钥再测试连接。" });
       return;
     }
     setTest({ status: "running" });
@@ -143,19 +159,19 @@ export function QuickAiConfigDialog({
       });
       setByok({ byokEnabled: true });
       setTest({ status: "ok", detail: `连接成功：${preset.label} · ${model}` });
-      toast.success("模型连接测试通过，已启用真实 AI");
+      toast.success("模型连接测试通过，已启用个人 API 密钥");
     } catch (err) {
       if (err instanceof ModelError && err.status === 429) {
         setTest({
           status: "warn",
-          detail: "接口已连通，但当前触发了服务商限流或额度不足（HTTP 429），请检查余额或稍后再试。",
+          detail: "接口已连通，但当前请求过于频繁或额度已用完，请检查账户余额或稍后再试。",
         });
       } else if (err instanceof ModelError && (err.status === 401 || err.status === 403)) {
-        setTest({ status: "fail", detail: "密钥无效或已过期，请核对后重试。" });
+        setTest({ status: "fail", detail: "个人 API 密钥无效、已过期或缺少权限，请核对后重试。" });
       } else if (err instanceof ModelError && (err.status === 400 || err.status === 404)) {
         setTest({
           status: "fail",
-          detail: `模型服务拒绝了请求（HTTP ${err.status}），多半是模型名称不正确或当前密钥无权访问该模型。`,
+          detail: "模型名称填写有误，或当前密钥无权调用该模型，请更换推荐模型后重试。",
         });
       } else if (err instanceof ModelError && err.kind === "network") {
         setTest({
@@ -173,7 +189,7 @@ export function QuickAiConfigDialog({
 
   const handleSaveAndContinue = () => {
     if (!apiKey.trim()) {
-      toast.error("请先填入 API 密钥");
+      toast.error("请先填入个人 API 密钥");
       return;
     }
     if (!model.trim()) {
@@ -185,7 +201,7 @@ export function QuickAiConfigDialog({
       return;
     }
     setByok({ byokEnabled: true });
-    toast.success("已保存个人模型配置，留在当前简历继续");
+    toast.success("已保存个人 API 密钥配置");
     onOpenChange(false);
     onConfigured?.();
   };
@@ -196,36 +212,49 @@ export function QuickAiConfigDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="size-4 text-primary" />
-            快捷配置个人 AI 模型
+            配置{API_KEY_FIRST_MENTION}
           </DialogTitle>
-          <DialogDescription>
-            简历编辑、12 套模板、本地七维体检、JD 关键词匹配和导入导出均开箱免费；
-            填写你自己的模型 API 密钥后即可就地解锁真实首筛、深度体检与对话改写。
+          <DialogDescription asChild>
+            <div className="space-y-1 text-sm text-muted-foreground">
+              <p>编辑排版、12 套模板、本地七维体检、JD 匹配与全部格式导出永久免费。</p>
+              <p>
+                {reason
+                  ? `${reason}。配置个人 API 密钥后可启用全部 ${KEY_REQUIRED_FEATURES.length} 项模型功能。`
+                  : `填写个人 API 密钥后即可启用：${KEY_FEATURE_LIST}。`}
+              </p>
+            </div>
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
-          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed text-muted-foreground">
-            <p className="font-medium text-foreground">参考费用与隐私说明</p>
+          <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed text-foreground/80">
+            <p className="font-medium text-foreground">免费额度与费用参考</p>
             <p className="mt-1">
-              • 新手推荐 DeepSeek、硅基流动或智谱 GLM（常见免费体验额度，单次 5 视角首筛约 ¥0.01–0.05）。
+              • 新手推荐智谱清言（glm-4-flash 免费）、硅基流动、Google Gemini 或 DeepSeek（单次 5 视角首筛约 ¥0.01–0.05）。
             </p>
             <p className="mt-0.5">
-              • 密钥只保存在你的浏览器本地；发送给模型前会自动隐藏邮箱、电话、微信号等联系方式。
+              • 共支持全部 {BYOK_FREE_QUOTA_GUIDES.length} 家服务商（含火山方舟与本机 Ollama）。{" "}
+              <Link
+                href="/privacy"
+                onClick={() => onOpenChange(false)}
+                className="inline-flex items-center gap-1 text-primary hover:underline"
+              >
+                <Lock className="size-3" aria-hidden /> 查看密钥存储与脱敏说明
+              </Link>
             </p>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
-              <Label htmlFor="quick-provider">选择模型服务商</Label>
-              {preset.docsUrl && (
+              <Label htmlFor="quick-provider">选择模型服务商（共 {PROVIDER_ORDER.length} 家）</Label>
+              {(activeGuide?.docsUrl || preset.docsUrl) && (
                 <a
-                  href={preset.docsUrl}
+                  href={activeGuide?.docsUrl ?? preset.docsUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline"
+                  className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
                 >
-                  去官网获取密钥 <ExternalLink className="size-3" />
+                  领取免费额度 / 获取密钥 <ExternalLink className="size-3" />
                 </a>
               )}
             </div>
@@ -244,7 +273,11 @@ export function QuickAiConfigDialog({
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-[11px] text-muted-foreground">{preset.hint}</p>
+            <p className="text-xs text-muted-foreground">
+              {activeGuide
+                ? `${activeGuide.freeQuotaSummary}（单次参考：${activeGuide.estimatedCostPerScreening}）`
+                : preset.hint}
+            </p>
           </div>
 
           {provider === "openai-compatible" && (
@@ -307,7 +340,7 @@ export function QuickAiConfigDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="quick-api-key">API 密钥</Label>
+            <Label htmlFor="quick-api-key">个人 API 密钥</Label>
             <div className="flex gap-2">
               <div className="relative flex-1">
                 <Input
@@ -369,15 +402,18 @@ export function QuickAiConfigDialog({
         <DialogFooter className="flex-wrap items-center justify-between gap-2 sm:justify-between">
           <Link
             href="/settings#ai-config"
+            onClick={() => onOpenChange(false)}
             className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
           >
-            打开完整设置页
+            打开完整设置页与额度指南
           </Link>
           <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => onOpenChange(false)}>
               暂不配置
             </Button>
-            <Button onClick={handleSaveAndContinue}>保存并继续</Button>
+            <Button onClick={handleSaveAndContinue}>
+              {returnLabel || "保存并继续"}
+            </Button>
           </div>
         </DialogFooter>
       </DialogContent>

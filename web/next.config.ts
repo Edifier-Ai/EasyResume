@@ -62,7 +62,7 @@ function buildCsp(allowBaidu: boolean): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https:",
     "font-src 'self' data:",
-    `connect-src 'self' https:${isDevelopment ? " http: ws: wss:" : " http://localhost:* http://127.0.0.1:*"}`,
+    `connect-src 'self' data: blob: https:${isDevelopment ? " http: ws: wss:" : " http://localhost:* http://127.0.0.1:*"}`,
     "worker-src 'self' blob:",
     "child-src 'self' blob:",
     "media-src 'self' data: blob:",
@@ -112,6 +112,15 @@ const nextConfig: NextConfig = {
     EASY_RESUME_RELEASE_SHA: releaseSha,
     EASY_RESUME_BUILT_AT: releaseBuiltAt,
     EASY_RESUME_RELEASE_DIRTY: String(releaseDirty),
+  },
+  async redirects() {
+    return [
+      { source: "/templates", destination: "/resume-templates", permanent: true },
+      { source: "/template", destination: "/resume-templates", permanent: true },
+      { source: "/examples", destination: "/resume-examples", permanent: true },
+      { source: "/example", destination: "/resume-examples", permanent: true },
+      { source: "/guide", destination: "/guides", permanent: true },
+    ];
   },
   async headers() {
     return [

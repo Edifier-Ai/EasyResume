@@ -10,8 +10,15 @@ vi.mock("./provider", async (importOriginal) => {
   return { ...original, callModelText: (...args: unknown[]) => callModelText(...args) };
 });
 
-const { chatResumeCoach, runHrFollowup, analyzeJdSemantic } = await import("./advanced");
+const {
+  analyzeJdSemantic,
+  chatResumeCoach,
+  generateApplicationCopy,
+  runHrFollowup,
+  translateResumeBilingual,
+} = await import("./advanced");
 const { ModelError } = await import("./provider");
+const { PREVIEW_MODE_LABEL } = await import("../copy");
 
 const resume = createSampleResume();
 const report: ScreeningReport = {
@@ -97,5 +104,125 @@ describe("structured AI calls", () => {
     );
     await expect(runHrFollowup({ resume, report, round: 2 })).rejects.toMatchObject({ kind: "parse" });
     expect(callModelText).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("application copy and bilingual translation", () => {
+  it("returns structured templates and redacted copy prompts without calling model when API key is missing", async () => {
+    useSettings.setState({ byokEnabled: false, apiKey: "" });
+    const kinds = ["boss_greeting", "cover_letter", "self_intro_60s", "email_body"] as const;
+
+    for (const kind of kinds) {
+      const res = await generateApplicationCopy({
+        kind,
+        resume,
+        targetCompany: "示例团队",
+        targetRole: "前端工程师",
+        agentId: "universe-factory",
+      });
+      expect(res.isPreview).toBe(true);
+      expect(res.modeLabel).toBe(PREVIEW_MODE_LABEL);
+      expect(res.content.length).toBeGreaterThan(20);
+      expect(res.promptToCopy).toContain("宇宙厂 HR");
+      // 脱敏校验：绝不泄露真实邮箱或手机号
+      expect(res.promptToCopy).not.toContain(resume.basics.email);
+      expect(res.promptToCopy).not.toContain(resume.basics.phone);
+      if (kind === "email_body") {
+        expect(res.subject).toBeTruthy();
+      }
+    }
+    expect(callModelText).not.toHaveBeenCalled();
+  });
+
+  it("uses the real LLM channel and HR persona context for application copy when BYOK is configured", async () => {
+    callModelText.mockResolvedValueOnce(
+      JSON.stringify({
+        subject: "应聘前端工程师-候选人-性能优化与组件库",
+        content: "您好，我曾将首屏加载时间从 3.2s 优化至 1.1s，转化率提升 18%，附件为个人简历。",
+        highlights: ["首屏加载时间从 3.2s 优化至 1.1s"],
+      })
+    );
+
+    const res = await generateApplicationCopy({
+      kind: "email_body",
+      resume,
+      targetRole: "前端工程师",
+      agentId: "universe-factory",
+    });
+
+    expect(callModelText).toHaveBeenCalledTimes(1);
+    expect(callModelText.mock.calls[0][0].prompt).toContain("宇宙厂 HR");
+    expect(callModelText.mock.calls[0][0].prompt).not.toContain(resume.basics.email);
+    expect(res.isPreview).toBe(false);
+    expect(res.subject).toContain("前端工程师");
+    expect(res.content).toContain("3.2s");
+    expect(res.warnings).toEqual([]);
+  });
+
+  it("provides redacted translation prompt offline and builds bilingual resume copy via PII-redacted model call", async () => {
+    useSettings.setState({ byokEnabled: false, apiKey: "" });
+    const offline = await translateResumeBilingual({
+      resume,
+      direction: "zh-to-en",
+      targetRole: "Frontend Engineer",
+    });
+    expect(offline.isPreview).toBe(true);
+    expect(offline.modeLabel).toBe(PREVIEW_MODE_LABEL);
+    expect(offline.translatedResume).toBeNull();
+    expect(offline.promptToCopy).not.toContain(resume.basics.name);
+    expect(offline.promptToCopy).not.toContain(resume.basics.email);
+    expect(offline.promptToCopy).not.toContain(resume.basics.phone);
+    expect(callModelText).not.toHaveBeenCalled();
+
+    useSettings.setState({ byokEnabled: true, apiKey: "sk-ant-test" });
+    const workSection = resume.sections[0];
+    const workItem = workSection.items[0];
+    callModelText.mockResolvedValueOnce(
+      JSON.stringify({
+        basics: {
+          label: "Frontend Engineer",
+          location: "Shanghai",
+          status: "Open to opportunities",
+          summary: "5 years of frontend engineering focused on performance optimization.",
+        },
+        sections: [
+          {
+            sectionId: workSection.id,
+            title: "Work Experience",
+            items: [
+              {
+                itemId: workItem.id,
+                heading: "Tech Company",
+                subheading: "Senior Frontend Engineer",
+                major: "",
+                degree: "",
+                text: "- Upgraded core checkout architecture, cutting FCP from 3.2s to 1.1s and lifting conversion by 18%.",
+              },
+            ],
+          },
+        ],
+      })
+    );
+
+    const translated = await translateResumeBilingual({
+      resume,
+      direction: "zh-to-en",
+      outputLanguage: "bilingual",
+    });
+
+    expect(callModelText).toHaveBeenCalledTimes(1);
+    expect(callModelText.mock.calls[0][0].prompt).not.toContain(resume.basics.email);
+    expect(callModelText.mock.calls[0][0].prompt).not.toContain(resume.basics.phone);
+    expect(callModelText.mock.calls[0][0].prompt).not.toContain(resume.basics.name);
+    expect(translated.isPreview).toBe(false);
+    expect(translated.targetLanguage).toBe("bilingual");
+    expect(translated.translatedResume).not.toBeNull();
+    expect(translated.translatedResume!.parentId).toBe(resume.id);
+    expect(translated.translatedResume!.language).toBe("bilingual");
+    // 本地隐私字段应完好保留
+    expect(translated.translatedResume!.basics.email).toBe(resume.basics.email);
+    expect(translated.translatedResume!.basics.phone).toBe(resume.basics.phone);
+    expect(translated.translatedResume!.basics.label).toContain("Frontend Engineer");
+    expect(translated.translatedResume!.sections[0].items[0].text).toContain("3.2s to 1.1s");
   });
 });

@@ -19,7 +19,19 @@ import {
 import type { Resume, Section, ContentItem } from "./types";
 import { parseRichTextBlocks, type RichTextBlock } from "./richtext";
 import { itemGap, sectionGap, pdfFontFamily } from "./layout";
-import { CERT_MAX_DIM, PHOTO_MAX_DIM, resolvePdfSafeImageSrc } from "./photo";
+import {
+  CERT_MAX_DIM,
+  PHOTO_MAX_DIM,
+  dataUrlToPdfImageBlob,
+  resolvePdfSafeImageSrc,
+} from "./photo";
+import {
+  buildResumePlainTextLines,
+  downloadBlob,
+  resumeFileName,
+} from "./export";
+import { extractPdfTextFromData } from "./pdfExtract";
+import { trackWorkspaceEvent } from "./workspaceEvents";
 import {
   fetchGithubContributions,
   type ContributionWeeks,
@@ -334,6 +346,10 @@ function ContributionGrid({ weeks, s, light }: { weeks: ContributionWeeks; s: PS
   );
 }
 
+function toPdfImageSrc(src: string): string | Blob {
+  return dataUrlToPdfImageBlob(src) ?? src;
+}
+
 function BasicsView({
   resume,
   s,
@@ -363,7 +379,7 @@ function BasicsView({
   const photo =
     b.photo && s.photoVisible ? (
       <Image
-        src={b.photo}
+        src={toPdfImageSrc(b.photo)}
         style={{ width: s.photoW, height: s.photoH, objectFit: "cover", borderRadius: s.photoRadius }}
       />
     ) : null;
@@ -678,7 +694,7 @@ function CertificatesBody({
         <View style={{ flexDirection: "row", flexWrap: "wrap" }}>
           {imgs.map((i) => (
             <View key={i.id} style={{ width: `${i.photoWidth ?? 100}%`, paddingRight: 4 * s.unit, marginBottom: 4 * s.unit }}>
-              <Image src={i.photoUrl!} style={{ width: "100%", objectFit: "cover", borderRadius: 3 * s.unit }} />
+              <Image src={toPdfImageSrc(i.photoUrl!)} style={{ width: "100%", objectFit: "cover", borderRadius: 3 * s.unit }} />
               {i.heading ? (
                 <Text
                   style={{
@@ -1093,7 +1109,10 @@ export function ResumePDFDocument({
       <ClassicDoc resume={resume} s={s} contributions={contributions} />
     );
   return (
-    <Document title={`${resume.basics.name || "简历"}-简历`} author={resume.basics.name || "Easy Resume"}>
+    <Document
+      title={resumeFileName(resume, "pdf").replace(/\.pdf$/i, "")}
+      author={resume.basics.name || "Easy Resume"}
+    >
       {doc}
     </Document>
   );
@@ -1139,7 +1158,7 @@ async function countPages(blob: Blob): Promise<number> {
       import.meta.url
     ).toString();
   }
-  const task = pdfjs.getDocument({ data: await blob.arrayBuffer() });
+  const task = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) });
   try {
     return (await task.promise).numPages;
   } finally {
@@ -1151,9 +1170,19 @@ export interface PdfExportResult {
   pageCount: number;
   fittedToOnePage: boolean;
   droppedImages?: number;
+  filename: string;
 }
 
-export async function exportResumePDF(resume: Resume): Promise<PdfExportResult> {
+export interface GeneratedResumePdf {
+  blob: Blob;
+  pageCount: number;
+  fittedToOnePage: boolean;
+  droppedImages: number;
+  filename: string;
+}
+
+/** 生成标准 PDF Blob（自动执行图片本地化、无 data: fetch 解码与可选一页纸自适应） */
+export async function generateResumePdfBlob(resume: Resume): Promise<GeneratedResumePdf> {
   await ensurePdfFonts();
   const { safeResume, droppedImages } = await sanitizeResumeImagesForPdf(resume);
 
@@ -1167,33 +1196,135 @@ export async function exportResumePDF(resume: Resume): Promise<PdfExportResult> 
     }
   }
 
-  let blob = await pdf(
+  let rawBlob = await pdf(
     <ResumePDFDocument resume={safeResume} contributions={contributions} />
   ).toBlob();
 
-  let pageCount = await countPages(blob);
+  let pageCount = await countPages(rawBlob);
   if (safeResume.meta.layout.autoOnePage) {
     for (const k of [0.9, 0.8, 0.72, 0.64, 0.6]) {
       if (pageCount <= 1) break;
-      blob = await pdf(
+      rawBlob = await pdf(
         <ResumePDFDocument resume={safeResume} scale={k} contributions={contributions} />
       ).toBlob();
-      pageCount = await countPages(blob);
+      pageCount = await countPages(rawBlob);
     }
   }
 
-  const name = safeResume.basics.name?.trim() || "未命名";
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `${name}-简历.pdf`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const pdfBlob =
+    rawBlob.type === "application/pdf"
+      ? rawBlob
+      : new Blob([rawBlob], { type: "application/pdf" });
+
   return {
+    blob: pdfBlob,
     pageCount,
     fittedToOnePage: !safeResume.meta.layout.autoOnePage || pageCount <= 1,
     droppedImages,
+    filename: resumeFileName(safeResume, "pdf"),
   };
+}
+
+export async function exportResumePDF(resume: Resume): Promise<PdfExportResult> {
+  const generated = await generateResumePdfBlob(resume);
+  downloadBlob(generated.blob, generated.filename, "application/pdf");
+  void trackWorkspaceEvent("export_pdf");
+  return {
+    pageCount: generated.pageCount,
+    fittedToOnePage: generated.fittedToOnePage,
+    droppedImages: generated.droppedImages,
+    filename: generated.filename,
+  };
+}
+
+export interface AtsTextPreviewResult {
+  /** ATS/HR 解析得到的纯文本阅读顺序 */
+  text: string;
+  /** 按页拆分的文本数组 */
+  pages: string[];
+  pageCount: number;
+  /** `pdf-text-layer` 表示基于真实导出 PDF 提取；`structured-fallback` 表示结构化纯文本回退 */
+  source: "pdf-text-layer" | "structured-fallback";
+  charCount: number;
+  lineCount: number;
+  fittedToOnePage: boolean;
+  /** ATS 解析风险提示（如双栏阅读顺序、姓名缺失、文字层稀疏） */
+  warnings: string[];
+}
+
+const TWO_COLUMN_TEMPLATES = new Set(["modern", "sidebar-left", "sidebar-right"]);
+
+function diagnoseAtsText(resume: Resume, text: string, source: AtsTextPreviewResult["source"]): string[] {
+  const warnings: string[] = [];
+  if (TWO_COLUMN_TEMPLATES.has(resume.meta.templateId)) {
+    warnings.push("当前为双栏侧栏模板，部分老旧招聘系统可能按栏交替读取，建议投递网申时核对下方阅读顺序或改用单栏模板。");
+  }
+  const name = resume.basics.name?.trim();
+  if (name && !text.includes(name)) {
+    warnings.push(`提取结果中未定位到姓名“${name}”，请检查基础信息是否已隐藏。`);
+  }
+  const nonSpaceChars = text.replace(/\s+/g, "").length;
+  if (nonSpaceChars < 60) {
+    warnings.push("当前可提取文本偏少（不足 60 字），建议补充核心工作/项目成果或检查是否有模块处于隐藏状态。");
+  }
+  if (source === "structured-fallback") {
+    warnings.push("当前展示的是结构化纯文本预览（未触发浏览器 PDF 渲染）；导出 PDF 后可再次核对完整文字层。");
+  }
+  return warnings;
+}
+
+/**
+ * “HR / ATS 实际看到的内容”文字层预览：
+ * 优先基于真实生成的 PDF 调用 pdfjs-dist 提取真实文字层阅读顺序；
+ * 在无浏览器字体环境或显式要求快速预览时，平滑回退到确定性纯文本结构预览。
+ */
+export async function extractResumeAtsTextPreview(
+  resume: Resume,
+  options?: {
+    signal?: AbortSignal;
+    forceFallback?: boolean;
+  }
+): Promise<AtsTextPreviewResult> {
+  const buildFallback = (): AtsTextPreviewResult => {
+    const lines = buildResumePlainTextLines(resume);
+    const text = lines.join("\n").trim();
+    const charCount = text.replace(/\s+/g, "").length;
+    return {
+      text,
+      pages: [text],
+      pageCount: 1,
+      source: "structured-fallback",
+      charCount,
+      lineCount: text ? text.split("\n").length : 0,
+      fittedToOnePage: true,
+      warnings: diagnoseAtsText(resume, text, "structured-fallback"),
+    };
+  };
+
+  if (options?.forceFallback || typeof window === "undefined") {
+    return buildFallback();
+  }
+
+  try {
+    const generated = await generateResumePdfBlob(resume);
+    const buffer = await generated.blob.arrayBuffer();
+    const extracted = await extractPdfTextFromData(buffer, undefined, options?.signal);
+    const text = extracted.text.trim();
+    if (!text) {
+      return buildFallback();
+    }
+    return {
+      text,
+      pages: extracted.pageTexts,
+      pageCount: extracted.pageCount,
+      source: "pdf-text-layer",
+      charCount: text.replace(/\s+/g, "").length,
+      lineCount: text.split("\n").length,
+      fittedToOnePage: generated.fittedToOnePage,
+      warnings: diagnoseAtsText(resume, text, "pdf-text-layer"),
+    };
+  } catch (error) {
+    if (options?.signal?.aborted) throw error;
+    return buildFallback();
+  }
 }

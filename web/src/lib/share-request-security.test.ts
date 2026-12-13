@@ -8,11 +8,16 @@ const {
   ShareBodyTooLargeError,
   checkShareCreationRateLimit,
   checkShareReadRateLimit,
+  checkShareUnlockRateLimit,
   clientAddress,
   hashShareSecret,
+  isAllowedShareTtlDays,
+  isAuditHeaderPresent,
   randomOpaqueId,
   readJsonBodyWithLimit,
+  resolveShareTtl,
   shouldLookupShareMetadata,
+  unlockCookieName,
 } = (await import(securityPath)) as typeof import("./share-request-security");
 
 test("body reader enforces the byte limit before JSON parsing", async () => {
@@ -114,4 +119,29 @@ test("revoke tokens are high entropy and hashes are stable", async () => {
   assert.notEqual(first, second);
   assert.equal(await hashShareSecret(first), await hashShareSecret(first));
   assert.notEqual(await hashShareSecret(first), await hashShareSecret(second));
+});
+
+test("share TTL resolution, unlock limiter, cookie name, and audit header detection", () => {
+  assert.equal(isAllowedShareTtlDays(7), true);
+  assert.equal(isAllowedShareTtlDays(30), true);
+  assert.equal(isAllowedShareTtlDays(90), true);
+  assert.equal(isAllowedShareTtlDays(14), false);
+
+  assert.equal(resolveShareTtl(7).ttlDays, 7);
+  assert.equal(resolveShareTtl(undefined).ttlDays, 30);
+  assert.equal(resolveShareTtl(90).ttlSeconds, 90 * 86_400);
+  assert.equal(unlockCookieName("AbCdEf0123_-"), "easy_resume_unlock_AbCdEf0123_-");
+
+  const now = 3_000_000_000;
+  const headers = new Headers({ "x-real-ip": "198.51.100.77" });
+  for (let i = 0; i < 10; i += 1) {
+    assert.equal(checkShareUnlockRateLimit(headers, "AbCdEf0123_-", now).allowed, true);
+  }
+  assert.equal(checkShareUnlockRateLimit(headers, "AbCdEf0123_-", now).allowed, false);
+
+  assert.equal(isAuditHeaderPresent(new Headers()), false);
+  assert.equal(isAuditHeaderPresent(new Headers({ "X-Easy-Resume-Audit": "1" })), true);
+  assert.equal(isAuditHeaderPresent(new Headers({ "X-Easy-Resume-Audit": "true" })), true);
+  assert.equal(isAuditHeaderPresent(new Headers({ "X-Easy-Resume-Audit": "0" })), false);
+  assert.equal(isAuditHeaderPresent(new Headers({ "X-Easy-Resume-Audit": "false" })), false);
 });

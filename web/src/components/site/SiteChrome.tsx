@@ -55,7 +55,7 @@ export function SiteHeader() {
           </Button>
           <ThemeToggle />
           <Button size="sm" asChild className="ml-1">
-            <Link href="/dashboard">进入工作台</Link>
+            <Link href="/dashboard">我的简历</Link>
           </Button>
         </nav>
 

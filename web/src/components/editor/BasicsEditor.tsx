@@ -44,6 +44,7 @@ import { validateEmail, validatePhone } from "@/lib/validate";
 import { useCoarsePointer } from "@/lib/use-media";
 import { IconSelector } from "./IconSelector";
 import { PhotoConfigDialog } from "./PhotoConfigDialog";
+import { ChineseDatePicker } from "./ChineseDatePicker";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import type { BasicFieldKey, Basics } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -61,6 +62,7 @@ const FIELD_LABELS: Record<BasicFieldKey, string> = {
 };
 
 const FIXED_KEYS = new Set<BasicFieldKey>(["name", "label"]);
+const CURRENT_YEAR = new Date().getFullYear();
 
 function AlignButton({
   active,
@@ -205,10 +207,19 @@ function BasicFieldRow({
             rows={2}
             className="resize-none text-sm"
           />
+        ) : field.key === "birthDate" ? (
+          <ChineseDatePicker
+            value={value}
+            onChange={(next) => updateBasics({ birthDate: next })}
+            ariaLabel="生日"
+            allowDay
+            minYear={1950}
+            maxYear={CURRENT_YEAR}
+          />
         ) : (
           <>
             <Input
-              type={field.key === "birthDate" ? "month" : "text"}
+              type="text"
               value={value}
               onChange={(e) => {
                 updateBasics({ [field.key]: e.target.value } as Partial<Basics>);
@@ -217,7 +228,9 @@ function BasicFieldRow({
               onBlur={() => setError(basicFieldError(field.key, value))}
               aria-invalid={!!showError}
               placeholder={
-                field.key === "birthDate" ? "yyyy-mm" : field.key === "status" ? "例：在职 · 看机会" : `请输入${FIELD_LABELS[field.key]}`
+                field.key === "status"
+                  ? "例：2026 届应届生 · 随时到岗"
+                  : `请输入${FIELD_LABELS[field.key]}`
               }
               className={cn("h-8 text-sm", showError && "border-destructive focus-visible:ring-destructive/40")}
             />
@@ -336,7 +349,7 @@ function CustomFieldRow({
             onCheckedChange={(v) => updateCustomField(id, { displayLabel: v })}
             className="scale-75"
           />
-          <span className="text-[10px] text-muted-foreground">显示标签</span>
+          <span className="text-[11px] text-muted-foreground">显示标签</span>
         </div>
         <Button
           variant="ghost"
@@ -427,9 +440,8 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
 
   const content = (
     <>
-      {/* 布局三选（随简历主题字体，app 编辑器自身恒为无衬线，需自带字体避免 serif 主题下跳变） */}
       <div className="mb-3 space-y-1" style={{ fontFamily: webFontStack(fontFamily ?? "sans") }}>
-        <Label className="text-xs text-muted-foreground">布局（随简历主题字体）</Label>
+        <Label className="text-xs text-muted-foreground">头像布局</Label>
         <LayoutPicker value={basics.layout} onChange={(layout) => updateBasics({ layout })} />
       </div>
 
@@ -560,7 +572,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
             <Input
               value={basics.githubKey}
               onChange={(e) => updateBasics({ githubKey: e.target.value })}
-              placeholder="GitHub Access Token（仅存本地）"
+              placeholder="GitHub 访问令牌（仅存本机）"
               type="password"
               className="h-8 text-xs"
             />
@@ -570,8 +582,8 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
               placeholder="GitHub 用户名"
               className="h-8 text-xs"
             />
-            <p className="text-[10px] text-muted-foreground">
-              贡献图直连 api.github.com 渲染，token 不离开浏览器。
+            <p className="text-[11px] text-muted-foreground">
+              贡献图由浏览器直连 GitHub 获取，访问令牌仅保存在本机。
             </p>
           </div>
         )}

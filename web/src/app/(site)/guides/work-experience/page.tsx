@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { CheckCircle2, XCircle } from "lucide-react";
 import { seoPage } from "@/lib/seo";
 import {
@@ -74,7 +75,7 @@ export default function WorkExperienceGuidePage() {
             <p className="text-muted-foreground">· 每条一行，动词开头</p>
           </div>
           <ul className="space-y-1.5 text-sm text-muted-foreground">
-            <li>· 时间统一「YYYY.MM」，起止都写全年份，在职写「至今」</li>
+            <li>· 时间统一「YYYY.MM」，起止都写全年份，仍在读或在岗写「至今」</li>
             <li>· 最近的一段写 3–4 条，早期经历 1–2 条即可</li>
             <li>· 倒序排列：最近的放最前面</li>
           </ul>
@@ -134,7 +135,11 @@ export default function WorkExperienceGuidePage() {
           <p className="text-sm text-muted-foreground">
             量化不一定都是「提升 XX%」。规模（服务 200+ 客户）、频次（年交付 12 版）、
             对比（响应 480ms → 120ms）、排名（组内前 10%）、从 0 到 1（独立搭建）都是量化。
-            详见 <a href="/guides/quantify-achievements" className="text-primary hover:underline">如何量化工作成果</a>。
+            详见{" "}
+            <Link href="/guides/quantify-achievements" className="text-primary hover:underline">
+              如何量化工作成果
+            </Link>
+            。
           </p>
         </section>
 

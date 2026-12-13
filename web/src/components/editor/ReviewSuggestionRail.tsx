@@ -14,6 +14,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { RewriteButton } from "@/components/checkup/RewriteButton";
 import { TextDiffView } from "@/components/shared/TextDiffView";
+import { AUTHENTICITY_CONFIRM_LABEL, PREVIEW_MODE_LABEL } from "@/lib/copy";
 import { htmlToText } from "@/lib/richtext";
 import { rewriteStructuredHtmlForItem } from "@/lib/rewrite";
 import {
@@ -108,12 +109,12 @@ function SuggestionCard({
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium text-primary">
               {REVIEW_SOURCE_LABELS[suggestion.source]}
             </span>
             {suggestion.isPreview && (
-              <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                <Eye className="size-3" /> 演示建议 · 不可写回
+              <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                <Eye className="size-3" /> {PREVIEW_MODE_LABEL} · 不可写回
               </span>
             )}
           </div>
@@ -140,22 +141,26 @@ function SuggestionCard({
 
       {suggestion.suggested && (
         <div className="mt-2 rounded-md bg-primary/[0.055] p-2 ring-1 ring-primary/15">
-          <p className="mb-1 text-[10px] font-medium text-primary">改写对比</p>
-          <TextDiffView before={currentText || suggestion.baseItemText} after={suggestion.suggested} />
+          <p className="mb-1 text-[11px] font-medium text-primary">改写对比</p>
+          <TextDiffView
+            before={currentText || suggestion.baseItemText}
+            after={suggestion.suggested}
+            mode={suggestion.isPreview ? "preview-template" : undefined}
+          />
         </div>
       )}
 
       {suggestion.warnings.length > 0 && (
         <div className="mt-2 rounded-md border border-warning/35 bg-warning/10 p-2">
-          <p className="flex items-center gap-1 text-[10px] font-semibold text-warning">
+          <p className="flex items-center gap-1 text-[11px] font-semibold text-warning">
             <AlertTriangle className="size-3" /> 应用前核实事实边界
           </p>
-          <ul className="mt-1 space-y-0.5 text-[10px] leading-relaxed text-warning">
+          <ul className="mt-1 space-y-0.5 text-[11px] leading-relaxed text-warning">
             {suggestion.warnings.map((warning) => (
               <li key={warning}>• {warning}</li>
             ))}
           </ul>
-          <label htmlFor={checkboxId} className="mt-2 flex cursor-pointer items-start gap-2 text-[10px] leading-relaxed text-foreground">
+          <label htmlFor={checkboxId} className="mt-2 flex cursor-pointer items-start gap-2 text-[11px] leading-relaxed text-foreground">
             <input
               id={checkboxId}
               type="checkbox"
@@ -163,13 +168,13 @@ function SuggestionCard({
               onChange={(event) => setVerified(event.target.checked)}
               className="mt-0.5 size-3.5 accent-primary"
             />
-            <span>我已确认建议中的经历、职责和数字都是真实的</span>
+            <span>{AUTHENTICITY_CONFIRM_LABEL}</span>
           </label>
         </div>
       )}
 
       {stale && (
-        <p className="mt-2 rounded bg-warning/10 px-2 py-1.5 text-[10px] text-warning" role="status">
+        <p className="mt-2 rounded bg-warning/10 px-2 py-1.5 text-[11px] text-warning" role="status">
           原文已变化，请重新生成建议后再采纳。
         </p>
       )}
@@ -188,7 +193,7 @@ function SuggestionCard({
           />
         )}
         {suggestion.suggested && !suggestion.itemId && (
-          <span className="text-[10px] text-muted-foreground">需要先定位到具体条目才能采纳</span>
+          <span className="text-[11px] text-muted-foreground">需要先定位到具体条目才能采纳</span>
         )}
         {suggestion.suggested && suggestion.itemId && (
           <Button

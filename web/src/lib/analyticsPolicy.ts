@@ -12,7 +12,7 @@ const SENSITIVE_QUERY_KEYS = new Set([
   "revoke",
 ]);
 
-function hasExcludedQuery(search: string): boolean {
+export function hasExcludedAnalyticsQuery(search: string): boolean {
   if (!search) return false;
   const params = new URLSearchParams(search);
   const audit = params.get("audit")?.trim().toLowerCase();
@@ -21,6 +21,12 @@ function hasExcludedQuery(search: string): boolean {
     if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) return true;
   }
   return false;
+}
+
+export function isDoNotTrackEnabled(doNotTrack: string | null | undefined): boolean {
+  if (!doNotTrack) return false;
+  const normalized = doNotTrack.trim().toLowerCase();
+  return normalized === "1" || normalized === "yes";
 }
 
 export function canCountPublicVisit(input: {
@@ -39,8 +45,8 @@ export function canCountPublicVisit(input: {
     input.production &&
     input.origin === ANALYTICS_ORIGIN &&
     !input.automated &&
-    input.doNotTrack !== "1" &&
-    !hasExcludedQuery(input.search) &&
+    !isDoNotTrackEnabled(input.doNotTrack) &&
+    !hasExcludedAnalyticsQuery(input.search) &&
     publicPageViewKey(input.pathname) !== null
   );
 }
@@ -48,4 +54,43 @@ export function canCountPublicVisit(input: {
 export function canLoadBaidu(input: Parameters<typeof canCountPublicVisit>[0]): boolean {
   // The privacy page contains a local storage/network inspector.
   return canCountPublicVisit(input) && input.pathname.replace(/\/+$/, "") !== "/privacy";
+}
+
+export type WorkspaceAnalyticsBlockReason =
+  | "disabled_by_user"
+  | "do_not_track"
+  | "automated"
+  | "audit_or_sensitive_query";
+
+export interface WorkspaceAnalyticsDecision {
+  allowed: boolean;
+  reason?: WorkspaceAnalyticsBlockReason;
+}
+
+/**
+ * 工作台纯计数匿名事件发送判定：
+ * - 严禁依赖第三方统计脚本；
+ * - 受用户本地开关 analyticsEnabled（默认开启）控制；
+ * - 遵循浏览器 Do Not Track 与 navigator.webdriver 过滤；
+ * - 排除 ?audit=1 及携带敏感查询参数的 URL。
+ */
+export function evaluateWorkspaceEventPolicy(input: {
+  analyticsEnabled: boolean;
+  automated: boolean;
+  doNotTrack: string | null | undefined;
+  search: string;
+}): WorkspaceAnalyticsDecision {
+  if (!input.analyticsEnabled) {
+    return { allowed: false, reason: "disabled_by_user" };
+  }
+  if (isDoNotTrackEnabled(input.doNotTrack)) {
+    return { allowed: false, reason: "do_not_track" };
+  }
+  if (input.automated) {
+    return { allowed: false, reason: "automated" };
+  }
+  if (hasExcludedAnalyticsQuery(input.search)) {
+    return { allowed: false, reason: "audit_or_sensitive_query" };
+  }
+  return { allowed: true };
 }

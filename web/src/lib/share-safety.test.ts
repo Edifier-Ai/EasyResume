@@ -112,9 +112,11 @@ test("server parser accepts the legitimate DTO and recomputes a safe public resu
     isDemo: true,
   });
 
+  assert.equal(parsed.shareKind, "screening");
   assert.equal(parsed.results.length, 1);
   assert.equal(parsed.results[0].roast, "成果清晰，可以继续量化影响。");
   assert.equal(parsed.isDemo, true);
+  assert.equal(parsed.ttlDays, 30);
   assert.equal(parsed.sanitized, false);
 });
 
@@ -122,7 +124,7 @@ test("server parser redacts common PII and drops unused verbatim fields", () => 
   const parsed = parseShareCreationInput({
     results: [
       result({
-        roast: "<img src=x> 联系 139-1234-5678，编号 123456789",
+        roast: "<img src=x> 联系 139-1234-5678，QQ:98765432，github.com/myhandle，编号 123456789",
         suggestion: {
           text: "邮箱 foo@example.com",
           evidence: "完整简历原文",
@@ -133,7 +135,7 @@ test("server parser redacts common PII and drops unused verbatim fields", () => 
   });
 
   const stored = parsed.results[0];
-  assert.doesNotMatch(stored.roast, /img|139|123456789|[<>]/);
+  assert.doesNotMatch(stored.roast, /img|139|98765432|myhandle|123456789|[<>]/);
   assert.equal("suggestion" in stored, false);
   assert.deepEqual(Object.keys(stored).sort(), [
     "agentId",
@@ -143,6 +145,49 @@ test("server parser redacts common PII and drops unused verbatim fields", () => 
     "roast",
   ]);
   assert.equal(parsed.sanitized, true);
+});
+
+test("server parser supports preview flag, checkup report cards, roastLevel, ttlDays, and password bounds", () => {
+  const checkup = parseShareCreationInput({
+    shareKind: "checkup",
+    isPreview: true,
+    roastLevel: "mild",
+    ttlDays: 7,
+    hideContact: true,
+    password: "  pass1234  ",
+    checkupSummary: {
+      total: 86,
+      atsScore: 92,
+      issueCount: 3,
+      dimensions: [
+        { dimension: "ats", label: "ATS 兼容", score: 92 },
+        { dimension: "quantification", label: "数据量化", score: 80 },
+      ],
+      highlights: ["联系 alice@example.com 进一步核实指标"],
+    },
+  });
+
+  assert.equal(checkup.shareKind, "checkup");
+  assert.equal(checkup.isPreview, true);
+  assert.equal(checkup.roastLevel, "mild");
+  assert.equal(checkup.ttlDays, 7);
+  assert.equal(checkup.password, "pass1234");
+  assert.equal(checkup.checkupSummary?.total, 86);
+  assert.doesNotMatch(checkup.checkupSummary?.highlights?.[0] ?? "", /alice@example\.com/);
+  assert.equal(checkup.sanitized, true);
+
+  assert.throws(
+    () => parseShareCreationInput({ results: [publicResult()], ttlDays: 15 }),
+    InvalidShareSnapshotError
+  );
+  assert.throws(
+    () => parseShareCreationInput({ results: [publicResult()], password: "123" }),
+    InvalidShareSnapshotError
+  );
+  assert.throws(
+    () => parseShareCreationInput({ shareKind: "checkup" }),
+    InvalidShareSnapshotError
+  );
 });
 
 test("server parser rejects unknown fields, duplicate agents and oversized text", () => {

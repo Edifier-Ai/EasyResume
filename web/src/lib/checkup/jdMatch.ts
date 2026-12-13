@@ -9,14 +9,30 @@
  * 匹配时对英文/短缩写强制词边界校验，并对常见同义词组（如 K8s/Kubernetes、TS/TypeScript）双向归一化。
  */
 
-import type { Resume } from "../types";
+import type { Resume, SectionType } from "../types";
 import { htmlToText } from "../richtext";
+
+export interface JdMatchedKeyword {
+  keyword: string;
+  /** 命中的主要来源模块名（如 "工作经历"、"教育经历"、"专业技能"、"基本信息"） */
+  sourceSection: string;
+  /** 展示用来源标注（如 "来源：工作经历"、"来源：教育经历"） */
+  sourceLabel: string;
+  /** 命中该关键词的全部来源模块列表 */
+  sources: string[];
+  /** 命中的来源模块 ID（基本信息为 "basics"） */
+  sectionId?: string;
+  /** 命中的具体条目 ID（若来自条目） */
+  itemId?: string;
+}
 
 export interface JdMatchResult {
   /** 匹配度 0-100 */
   score: number;
   /** 简历已覆盖的关键词 */
   matched: string[];
+  /** 每条命中关键词的来源标注详情（与 matched 一一对应） */
+  matchedDetails: JdMatchedKeyword[];
   /** JD 要求但简历未出现的关键词（建议补充） */
   missing: string[];
   /** 从 JD 提取出的全部关键词（matched + missing 的有序并集） */
@@ -34,6 +50,8 @@ export interface JdRequirementMatch {
   matchedKeywords: string[];
   coverage: number;
   evidence: string | null;
+  /** 最佳证据的来源模块标注（如 "来源：工作经历"） */
+  sourceLabel: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -199,9 +217,58 @@ const ENGLISH_STOPWORDS = new Set([
   "production", "solid", "capabilities", "capability",
 ]);
 
+const CJK_CHAR_RE = /[\u3400-\u9fff\uf900-\ufaff]/;
+const SHORT_CJK_TERM_RE = /^[\u3400-\u9fff\uf900-\ufaff]{1,2}$/;
+
+/** 不可出现在中文 n-gram 首尾的单字虚词/助词 */
+const CJK_EDGE_STOPCHARS = new Set([
+  "的", "了", "和", "与", "及", "或", "等", "对", "在", "有", "无", "为",
+  "是", "你", "您", "我", "他", "她", "它", "们", "并", "能", "会", "可",
+  "以", "于", "从", "到", "向", "把", "被", "让", "使", "按", "如", "若",
+  "且", "而", "但", "因", "所", "该", "其", "之", "者", "各", "每", "此",
+]);
+
+/** 短中文词（1-2 字）允许紧邻其左侧出现的单字边界（连词/介词/助词） */
+const CJK_LEFT_BOUNDARY_CHARS = new Set([
+  "的", "了", "和", "与", "及", "或", "等", "把", "被", "让", "使",
+  "且", "而", "但", "对", "在", "从", "到", "向", "按", "如", "若",
+]);
+
+/** 短中文词（1-2 字）允许紧邻其左侧出现的常见双字动词/引导词 */
+const CJK_LEFT_BOUNDARY_WORDS = new Set([
+  "熟悉", "精通", "掌握", "了解", "擅长", "具备", "拥有", "具有",
+  "负责", "参与", "协助", "使用", "推动", "推进", "主导", "牵头",
+  "完成", "搭建", "构建", "建立", "落地", "引入", "采用", "实践",
+  "开展", "执行", "进行", "加强", "提升", "优化", "注重", "重视",
+  "关注", "支持", "提供", "通过", "基于", "结合", "运用", "包括",
+  "涵盖", "涉及", "偏向", "强调", "需要", "要求", "扎实", "深入",
+  "良好", "较强",
+]);
+
+/** 短中文词（1-2 字）允许紧邻其右侧出现的单字边界（连词/助词/方位词） */
+const CJK_RIGHT_BOUNDARY_CHARS = new Set([
+  "的", "了", "和", "与", "及", "或", "等", "中", "内", "上", "下",
+  "前", "后", "时", "并", "且", "而", "但",
+]);
+
+/** 短中文词（1-2 字）允许紧邻其右侧出现的独立双字泛化名词（如“工程能力”“敏捷开发”） */
+const CJK_RIGHT_BOUNDARY_WORDS = new Set([
+  "能力", "经验", "实践", "规范", "体系", "流程", "方法", "工具",
+  "平台", "方案", "方向", "管理", "开发", "设计", "建设", "搭建",
+  "协作", "效率", "质量", "标准", "文档", "项目", "工作", "任务",
+  "需求", "背景", "基础", "知识", "技能", "水平", "读写", "口语",
+  "听力", "六级", "四级", "测试", "优化", "调优", "改造", "升级",
+  "落地", "应用", "支持", "服务", "系统", "模块", "指标", "报告",
+  "培训", "相关", "交付", "意识", "思维", "素养", "功底", "积累",
+  "沉淀",
+]);
+
 function isMeaningfulGram(gram: string): boolean {
   if (gram.length < 2) return false;
   if ([...gram].every((ch) => STOPWORDS.has(ch))) return false;
+  if (CJK_EDGE_STOPCHARS.has(gram[0]) || CJK_EDGE_STOPCHARS.has(gram[gram.length - 1])) {
+    return false;
+  }
   if (/[\d\s，。；：、（）()【】\[\]！!？?]/.test(gram)) return false;
   return true;
 }
@@ -215,6 +282,40 @@ function isAsciiKeyword(term: string): boolean {
   return /^[\x20-\x7e]+$/.test(term);
 }
 
+function isShortCjkTerm(term: string): boolean {
+  return SHORT_CJK_TERM_RE.test(term);
+}
+
+/**
+ * 短中文词边界校验：
+ * 杜绝“软件工程”命中“工程”、“前端工程师”命中“工程”、“工程化”命中“工程”等复合词中间/尾部子串误命中。
+ */
+function hasValidCjkLeftBoundary(text: string, start: number): boolean {
+  if (start <= 0) return true;
+  const prev1 = text[start - 1];
+  if (!CJK_CHAR_RE.test(prev1)) return true;
+  // 排除“计算机科学与工程”“控制科学与工程”等高校学科固定名称中的并列尾词
+  if (start >= 3 && text.slice(start - 3, start) === "科学与") return false;
+  if (CJK_LEFT_BOUNDARY_CHARS.has(prev1)) return true;
+  if (start >= 2 && CJK_LEFT_BOUNDARY_WORDS.has(text.slice(start - 2, start))) return true;
+  return false;
+}
+
+function hasValidCjkRightBoundary(text: string, end: number): boolean {
+  if (end >= text.length) return true;
+  const next1 = text[end];
+  if (!CJK_CHAR_RE.test(next1)) return true;
+  if (CJK_RIGHT_BOUNDARY_CHARS.has(next1)) return true;
+  if (end + 2 <= text.length && CJK_RIGHT_BOUNDARY_WORDS.has(text.slice(end, end + 2))) {
+    return true;
+  }
+  return false;
+}
+
+function hasValidShortCjkBoundary(text: string, start: number, end: number): boolean {
+  return hasValidCjkLeftBoundary(text, start) && hasValidCjkRightBoundary(text, end);
+}
+
 function countTermInText(textLower: string, term: string): number {
   const needle = term.toLowerCase();
   if (isAsciiKeyword(term)) {
@@ -222,10 +323,13 @@ function countTermInText(textLower: string, term: string): number {
     const re = new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "gi");
     return (textLower.match(re) ?? []).length;
   }
+  const enforceShortCjk = isShortCjkTerm(needle);
   let count = 0;
   let idx = textLower.indexOf(needle);
   while (idx !== -1) {
-    count += 1;
+    if (!enforceShortCjk || hasValidShortCjkBoundary(textLower, idx, idx + needle.length)) {
+      count += 1;
+    }
     idx = textLower.indexOf(needle, idx + needle.length);
   }
   return count;
@@ -237,7 +341,15 @@ function textHasSingleTerm(textLower: string, term: string): boolean {
     const escaped = escapeRegExp(needle);
     return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`, "i").test(textLower);
   }
-  return textLower.includes(needle);
+  if (!isShortCjkTerm(needle)) {
+    return textLower.includes(needle);
+  }
+  let idx = textLower.indexOf(needle);
+  while (idx !== -1) {
+    if (hasValidShortCjkBoundary(textLower, idx, idx + needle.length)) return true;
+    idx = textLower.indexOf(needle, idx + 1);
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------
@@ -340,14 +452,18 @@ function extractLexiconHits(text: string, out: Map<string, number>) {
 }
 
 function extractChineseNgrams(text: string, out: Map<string, number>) {
-  const segments = text.match(/[一-龥]+/g) ?? [];
   const gramCount = new Map<string, number>();
-  for (const seg of segments) {
+  for (const match of text.matchAll(/[一-龥]+/g)) {
+    const seg = match[0];
+    const segStart = match.index ?? 0;
     if (seg.length < 2) continue;
     for (const n of [4, 3, 2]) {
       for (let i = 0; i + n <= seg.length; i++) {
         const gram = seg.slice(i, i + n);
         if (!isMeaningfulGram(gram)) continue;
+        if (n === 2 && !hasValidShortCjkBoundary(text, segStart + i, segStart + i + 2)) {
+          continue;
+        }
         gramCount.set(gram, (gramCount.get(gram) ?? 0) + 1);
       }
     }
@@ -393,30 +509,129 @@ export function extractJdKeywords(jdText: string, maxKeywords = 30): string[] {
 }
 
 // ---------------------------------------------------------------------------
-// 简历全文拼接
+// 简历全文拼接与按模块溯源切片
 // ---------------------------------------------------------------------------
 
-export function buildResumeCorpus(resume: Resume): string {
-  const parts: string[] = [];
+interface ResumeCorpusChunk {
+  sectionId: string;
+  sectionType: SectionType | "basics";
+  sourceSection: string;
+  itemId?: string;
+  textLower: string;
+}
+
+const SECTION_FALLBACK_LABELS: Record<SectionType, string> = {
+  work: "工作经历",
+  project: "项目经历",
+  education: "教育经历",
+  skill: "专业技能",
+  selfEvaluation: "自我评价",
+  certificates: "证书与荣誉",
+  custom: "其他模块",
+};
+
+const SOURCE_PRIORITY: Record<SectionType | "basics", number> = {
+  work: 1,
+  project: 2,
+  skill: 3,
+  custom: 4,
+  selfEvaluation: 5,
+  certificates: 6,
+  education: 7,
+  basics: 8,
+};
+
+function buildResumeChunks(resume: Resume): ResumeCorpusChunk[] {
+  const chunks: ResumeCorpusChunk[] = [];
   const b = resume.basics;
   if (b) {
-    parts.push(b.name, b.label, b.location, b.status);
-    parts.push(htmlToText(b.summary || ""));
+    const basicParts: string[] = [
+      b.name,
+      b.label,
+      b.location,
+      b.status,
+      htmlToText(b.summary || ""),
+    ];
     for (const f of b.customFields ?? []) {
-      if (f.visible !== false) parts.push(f.label, f.value);
+      if (f.visible !== false) basicParts.push(f.label, f.value);
+    }
+    const text = basicParts.filter(Boolean).join("\n").toLowerCase();
+    if (text) {
+      chunks.push({
+        sectionId: "basics",
+        sectionType: "basics",
+        sourceSection: "基本信息",
+        textLower: text,
+      });
     }
   }
+
   for (const section of resume.sections) {
     if (section.visible === false) continue;
-    parts.push(section.title);
+    const sourceSection = section.title.trim() || SECTION_FALLBACK_LABELS[section.type];
+    const titleLower = section.title.trim().toLowerCase();
+    if (titleLower) {
+      chunks.push({
+        sectionId: section.id,
+        sectionType: section.type,
+        sourceSection,
+        textLower: titleLower,
+      });
+    }
     for (const item of section.items) {
       if (item.visible === false) continue;
-      parts.push(item.heading ?? "", item.subheading ?? "");
-      parts.push(item.major ?? "", item.degree ?? "", item.gpa ?? "");
-      parts.push(htmlToText(item.text || ""));
+      const itemText = [
+        item.heading ?? "",
+        item.subheading ?? "",
+        item.major ?? "",
+        item.degree ?? "",
+        item.gpa ?? "",
+        htmlToText(item.text || ""),
+      ]
+        .filter(Boolean)
+        .join("\n")
+        .toLowerCase();
+      if (itemText) {
+        chunks.push({
+          sectionId: section.id,
+          sectionType: section.type,
+          sourceSection,
+          itemId: item.id,
+          textLower: itemText,
+        });
+      }
     }
   }
-  return parts.filter(Boolean).join("\n").toLowerCase();
+
+  return chunks;
+}
+
+export function buildResumeCorpus(resume: Resume): string {
+  return buildResumeChunks(resume)
+    .map((chunk) => chunk.textLower)
+    .filter(Boolean)
+    .join("\n");
+}
+
+function locateKeywordSource(
+  chunks: ResumeCorpusChunk[],
+  keyword: string
+): JdMatchedKeyword | null {
+  const hits = chunks.filter((chunk) => corpusHas(chunk.textLower, keyword));
+  if (hits.length === 0) return null;
+  const ordered = [...hits].sort(
+    (a, b) => SOURCE_PRIORITY[a.sectionType] - SOURCE_PRIORITY[b.sectionType]
+  );
+  const sources = [...new Set(ordered.map((chunk) => chunk.sourceSection))];
+  const primary = ordered[0];
+  return {
+    keyword,
+    sourceSection: primary.sourceSection,
+    sourceLabel: `来源：${primary.sourceSection}`,
+    sources,
+    sectionId: primary.sectionId,
+    ...(primary.itemId ? { itemId: primary.itemId } : {}),
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -455,29 +670,65 @@ function splitSentences(text: string): string[] {
     .filter(Boolean);
 }
 
-function resumeEvidenceUnits(resume: Resume): string[] {
-  return resume.sections.flatMap((section) =>
-    section.visible === false
-      ? []
-      : section.items.flatMap((item) => {
-          if (item.visible === false) return [];
-          const prefix = [section.title, item.heading, item.subheading].filter(Boolean).join(" · ");
-          return splitSentences(htmlToText(item.text || "")).map(
-            (sentence) => `${prefix}：${sentence}`
-          );
-        })
-  );
+interface EvidenceUnit {
+  text: string;
+  sourceLabel: string;
 }
 
-function findEvidence(units: string[], keywords: string[]): string | null {
-  let best: { text: string; hits: number } | null = null;
-  for (const unit of units) {
-    const lower = unit.toLowerCase();
-    const hits = keywords.filter((keyword) => corpusHas(lower, keyword)).length;
-    if (hits > 0 && (!best || hits > best.hits)) best = { text: unit, hits };
+function resumeEvidenceUnits(resume: Resume): EvidenceUnit[] {
+  const units: EvidenceUnit[] = [];
+  const summaryText = htmlToText(resume.basics?.summary || "").trim();
+  if (summaryText) {
+    for (const sentence of splitSentences(summaryText)) {
+      units.push({
+        text: `基本信息：${sentence}`,
+        sourceLabel: "来源：基本信息",
+      });
+    }
   }
-  if (!best) return null;
-  return best.text.length > 120 ? `${best.text.slice(0, 117)}…` : best.text;
+  for (const section of resume.sections) {
+    if (section.visible === false) continue;
+    const sourceSection = section.title.trim() || SECTION_FALLBACK_LABELS[section.type];
+    const sourceLabel = `来源：${sourceSection}`;
+    for (const item of section.items) {
+      if (item.visible === false) continue;
+      const prefix = [sourceSection, item.heading, item.subheading].filter(Boolean).join(" · ");
+      const structuredLine = [item.major, item.degree, item.gpa ? `GPA ${item.gpa}` : ""]
+        .filter(Boolean)
+        .join(" · ");
+      if (structuredLine) {
+        units.push({
+          text: `${prefix}：${structuredLine}`,
+          sourceLabel,
+        });
+      }
+      for (const sentence of splitSentences(htmlToText(item.text || ""))) {
+        units.push({
+          text: `${prefix}：${sentence}`,
+          sourceLabel,
+        });
+      }
+    }
+  }
+  return units;
+}
+
+function findEvidence(
+  units: EvidenceUnit[],
+  keywords: string[]
+): { evidence: string | null; sourceLabel: string | null } {
+  let best: { unit: EvidenceUnit; hits: number } | null = null;
+  for (const unit of units) {
+    const lower = unit.text.toLowerCase();
+    const hits = keywords.filter((keyword) => corpusHas(lower, keyword)).length;
+    if (hits > 0 && (!best || hits > best.hits)) best = { unit, hits };
+  }
+  if (!best) return { evidence: null, sourceLabel: null };
+  const text = best.unit.text;
+  return {
+    evidence: text.length > 120 ? `${text.slice(0, 117)}…` : text,
+    sourceLabel: best.unit.sourceLabel,
+  };
 }
 
 function analyzeRequirements(jdText: string, resume: Resume, corpus: string): JdRequirementMatch[] {
@@ -499,13 +750,15 @@ function analyzeRequirements(jdText: string, resume: Resume, corpus: string): Jd
     const keywords = extractJdKeywords(text, 10);
     if (keywords.length === 0) continue;
     const matchedKeywords = keywords.filter((keyword) => corpusHas(corpus, keyword));
+    const found = findEvidence(units, matchedKeywords);
     requirements.push({
       text: text.length > 140 ? `${text.slice(0, 137)}…` : text,
       level,
       keywords,
       matchedKeywords,
       coverage: Math.round((matchedKeywords.length / keywords.length) * 100),
-      evidence: findEvidence(units, matchedKeywords),
+      evidence: found.evidence,
+      sourceLabel: found.sourceLabel,
     });
     if (requirements.length >= 12) break;
   }
@@ -517,14 +770,21 @@ export function analyzeJdMatch(jdText: string, resume: Resume): JdMatchResult | 
   if (cleaned.length < 30) return null;
 
   const jdKeywords = extractJdKeywords(jdText);
-  const corpus = buildResumeCorpus(resume);
+  const chunks = buildResumeChunks(resume);
+  const corpus = chunks.map((chunk) => chunk.textLower).join("\n");
   const requirements = analyzeRequirements(jdText, resume, corpus);
 
   const matched: string[] = [];
+  const matchedDetails: JdMatchedKeyword[] = [];
   const missing: string[] = [];
   for (const kw of jdKeywords) {
-    if (corpusHas(corpus, kw)) matched.push(kw);
-    else missing.push(kw);
+    const detail = locateKeywordSource(chunks, kw);
+    if (detail) {
+      matched.push(kw);
+      matchedDetails.push(detail);
+    } else {
+      missing.push(kw);
+    }
   }
 
   const keywordScore =
@@ -551,5 +811,5 @@ export function analyzeJdMatch(jdText: string, resume: Resume): JdMatchResult | 
       : keywordScore
   );
 
-  return { score, matched, missing, jdKeywords, requirements };
+  return { score, matched, matchedDetails, missing, jdKeywords, requirements };
 }

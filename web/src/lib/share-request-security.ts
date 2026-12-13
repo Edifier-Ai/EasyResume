@@ -1,10 +1,28 @@
 export const SHARE_BODY_MAX_BYTES = 48 * 1024;
-export const SHARE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+export const ALLOWED_SHARE_TTL_DAYS = [7, 30, 90] as const;
+export type ShareTtlDays = (typeof ALLOWED_SHARE_TTL_DAYS)[number];
+export const DEFAULT_SHARE_TTL_DAYS: ShareTtlDays = 30;
+export const SHARE_TTL_MS = DEFAULT_SHARE_TTL_DAYS * 24 * 60 * 60 * 1000;
 export const SHARE_TTL_SECONDS = SHARE_TTL_MS / 1000;
 
+const DAY_MS = 24 * 60 * 60 * 1000;
 const ID_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const NEW_SHARE_CODE = /^[A-Za-z0-9_-]{12}$/;
 const LEGACY_SHARE_CODE = /^[a-z2-9]{6}$/;
+
+export function isAllowedShareTtlDays(value: unknown): value is ShareTtlDays {
+  return value === 7 || value === 30 || value === 90;
+}
+
+export function resolveShareTtl(ttlDays?: ShareTtlDays): {
+  ttlDays: ShareTtlDays;
+  ttlMs: number;
+  ttlSeconds: number;
+} {
+  const days: ShareTtlDays = isAllowedShareTtlDays(ttlDays) ? ttlDays : DEFAULT_SHARE_TTL_DAYS;
+  const ttlMs = days * DAY_MS;
+  return { ttlDays: days, ttlMs, ttlSeconds: ttlMs / 1000 };
+}
 
 export class ShareBodyTooLargeError extends Error {
   constructor() {
@@ -136,7 +154,9 @@ const newReadLimiter = new FixedWindowRateLimiter(
   5_000
 );
 const shareDeleteLimiter = new FixedWindowRateLimiter(30, 60 * 1000, 5_000);
+const shareUnlockLimiter = new FixedWindowRateLimiter(10, 5 * 60 * 1000, 5_000);
 const pageViewLimiter = new FixedWindowRateLimiter(120, 60 * 1000, 5_000);
+const workspaceEventLimiter = new FixedWindowRateLimiter(180, 60 * 1000, 5_000);
 
 function normalizedAddress(value: string | null): string | undefined {
   const candidate = value?.trim();
@@ -187,11 +207,34 @@ export function checkShareDeleteRateLimit(
   return shareDeleteLimiter.consume(clientAddress(headers), now);
 }
 
+export function checkShareUnlockRateLimit(
+  headers: Headers,
+  code: string,
+  now = Date.now()
+): RateLimitDecision {
+  return shareUnlockLimiter.consume(`${clientAddress(headers)}:${code}`, now);
+}
+
 export function checkPageViewRateLimit(
   headers: Headers,
   now = Date.now()
 ): RateLimitDecision {
   return pageViewLimiter.consume(clientAddress(headers), now);
+}
+
+export function checkWorkspaceEventRateLimit(
+  headers: Headers,
+  now = Date.now()
+): RateLimitDecision {
+  return workspaceEventLimiter.consume(clientAddress(headers), now);
+}
+
+export function isAuditHeaderPresent(headers: Headers): boolean {
+  const raw = headers.get("x-easy-resume-audit");
+  if (raw === null) return false;
+  const normalized = raw.trim().toLowerCase();
+  if (normalized === "0" || normalized === "false") return false;
+  return true;
 }
 
 export function randomOpaqueId(length: number): string {
@@ -229,4 +272,8 @@ export function shouldLookupShareMetadata(code: string): boolean {
 
 export function revokeCookieName(code: string): string {
   return `easy_resume_revoke_${code}`;
+}
+
+export function unlockCookieName(code: string): string {
+  return `easy_resume_unlock_${code}`;
 }

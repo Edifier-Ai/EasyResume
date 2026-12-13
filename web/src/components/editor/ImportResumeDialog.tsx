@@ -30,6 +30,8 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { ChineseDatePicker } from "./ChineseDatePicker";
+import { useGlobalAiConfig } from "@/components/settings/GlobalAiConfigProvider";
 import {
   parseResumeByRules,
   enhanceResumeWithLlm,
@@ -51,18 +53,24 @@ import {
   PDF_OCR_PAGE_MIN_CHARS,
   PdfLimitError,
 } from "@/lib/pdfPolicy";
-import { migrateResume, createId, resumeDisplayName } from "@/lib/schema";
+import { createResume, migrateResume, resumeDisplayName } from "@/lib/schema";
 import { saveResume, restoreLocalBackup, isDbUnavailable } from "@/lib/db";
-import { isFullBackupEnvelope, parseBackup } from "@/lib/backup";
+import {
+  applyImportedResume,
+  isFullBackupEnvelope,
+  parseBackup,
+  parseExternalResume,
+  type ExternalImportFormat,
+  type ImportMergeMode,
+} from "@/lib/backup";
+import { trackWorkspaceEvent } from "@/lib/workspaceEvents";
 import { useEditor } from "@/lib/store";
 import { htmlToText } from "@/lib/richtext";
-import { QuickAiConfigDialog } from "@/components/settings/QuickAiConfigDialog";
-import type { Resume, Section, TemplateId } from "@/lib/types";
+import type { ContentItem, Resume, Section, TemplateId } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Stage = "input" | "parsing" | "preview";
 type ActivityPhase = "pdf" | "ocr" | "llm" | "saving";
-type ImportMode = "create" | "merge" | "overwrite";
 
 interface ImportActivity {
   phase: ActivityPhase;
@@ -74,13 +82,13 @@ interface ImportActivity {
 interface Props {
   open: boolean;
   onOpenChange: (v: boolean) => void;
-  /** 在编辑器内打开时传入当前简历，开放「合并/覆盖」模式 */
+  /** 在编辑器内打开时传入当前简历，开放「新建 / 覆盖 / 合并」选择 */
   targetResume?: Resume | null;
-  /** 从空白草稿引导页打开时设为 true：复用当前空白草稿 ID 与已选模板，不留孤儿空白简历 */
+  /** 从空白草稿引导页打开时设为 true：复用当前空白草稿 ID 与已选模板 */
   reuseDraft?: boolean;
-  /** Dashboard 新建流程选定模板后再导入时，保留所选模板 */
+  /** 工作台新建流程选定模板后再导入时，保留所选模板 */
   preferredTemplateId?: TemplateId;
-  /** 导入完成后额外回调（如刷新 Dashboard 列表） */
+  /** 导入完成后额外回调（如刷新工作台列表） */
   onImported?: () => void;
 }
 
@@ -91,8 +99,27 @@ const SECTION_LABEL: Record<string, string> = {
   skill: "专业技能",
   selfEvaluation: "自我评价",
   certificates: "证书与荣誉",
-  custom: "自定义",
+  custom: "自定义模块",
 };
+
+const FORMAT_LABELS: Record<ExternalImportFormat, string> = {
+  "easy-resume": "Easy Resume JSON",
+  "json-resume": "JSON Resume 标准格式",
+  "linkedin-json": "LinkedIn JSON",
+  "linkedin-text": "LinkedIn 导出文本",
+};
+
+const IMPORT_MODE_OPTIONS: ReadonlyArray<{
+  mode: ImportMergeMode;
+  label: string;
+  desc: string;
+}> = [
+  { mode: "create", label: "新建简历", desc: "生成独立副本，不影响当前简历" },
+  { mode: "overwrite", label: "覆盖当前简历", desc: "保留当前模板与排版，支持撤销" },
+  { mode: "merge", label: "合并到当前简历", desc: "补齐空白字段并去重追加经历" },
+];
+
+const MAX_IMPORT_YEAR = new Date().getFullYear() + 6;
 
 function ActivityProgress({
   activity,
@@ -110,7 +137,9 @@ function ActivityProgress({
   return (
     <div className="w-full max-w-sm space-y-2">
       <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
-        <span role="status" aria-live="polite">{activity.label}</span>
+        <span role="status" aria-live="polite">
+          {activity.label}
+        </span>
         <span className="shrink-0" aria-live="off">
           {value !== undefined ? `${value}%` : `处理中${elapsed}`}
         </span>
@@ -140,9 +169,83 @@ function textToParagraphHtml(text: string): string {
     .join("");
 }
 
+function detectMissingFields(resume: Resume): string[] {
+  const missing: string[] = [];
+  if (!resume.basics.name?.trim()) missing.push("姓名");
+  if (!resume.basics.email?.trim() && !resume.basics.phone?.trim()) missing.push("联系方式");
+  if (resume.sections.every((s) => s.items.length === 0)) missing.push("主要经历");
+  return missing;
+}
+
+function ImportModeRadioGroup({
+  value,
+  onChange,
+  overwriteConfirmed,
+  onOverwriteConfirmedChange,
+  name,
+}: {
+  value: ImportMergeMode;
+  onChange: (mode: ImportMergeMode) => void;
+  overwriteConfirmed: boolean;
+  onOverwriteConfirmedChange: (checked: boolean) => void;
+  name: string;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label="导入方式"
+      className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs"
+    >
+      <p className="font-medium text-foreground">导入方式</p>
+      <div className="grid gap-1.5 sm:grid-cols-3">
+        {IMPORT_MODE_OPTIONS.map((opt) => {
+          const checked = value === opt.mode;
+          return (
+            <label
+              key={opt.mode}
+              className={cn(
+                "flex cursor-pointer items-start gap-2 rounded-md border px-2.5 py-2 transition-colors",
+                checked
+                  ? "border-primary bg-primary/10 text-foreground"
+                  : "border-border bg-background/70 text-muted-foreground hover:border-primary/40 hover:text-foreground"
+              )}
+            >
+              <input
+                type="radio"
+                name={name}
+                value={opt.mode}
+                checked={checked}
+                onChange={() => onChange(opt.mode)}
+                className="mt-0.5 size-3.5 accent-primary"
+              />
+              <span className="min-w-0">
+                <span className="block font-medium text-foreground">{opt.label}</span>
+                <span className="mt-0.5 block text-[11px] text-muted-foreground">
+                  {opt.desc}
+                </span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+      {value === "overwrite" && (
+        <label className="mt-1 flex cursor-pointer items-center gap-2 text-destructive">
+          <input
+            type="checkbox"
+            checked={overwriteConfirmed}
+            onChange={(e) => onOverwriteConfirmedChange(e.target.checked)}
+            className="size-3.5 accent-destructive"
+          />
+          <span>我确认用导入内容覆盖当前简历（保留当前模板，且可通过撤销恢复）</span>
+        </label>
+      )}
+    </div>
+  );
+}
+
 /**
- * 统一导入弹窗（粘贴文本 / 拖拽上传 PDF（含扫描件 OCR）/ JSON 备份）。
- * 支持预览微调、回看编辑 OCR 原文重新解析，以及「新建 / 合并 / 覆盖（二次确认）」。
+ * 统一导入弹窗：支持粘贴文本、拖拽上传 PDF（含扫描件本地 OCR）、
+ * Easy Resume JSON、JSON Resume 标准格式与 LinkedIn 导出导入。
  */
 export function ImportResumeDialog({
   open,
@@ -154,6 +257,8 @@ export function ImportResumeDialog({
 }: Props) {
   const router = useRouter();
   const setActive = useEditor((s) => s.setActive);
+  const { openAiConfig } = useGlobalAiConfig();
+
   const [stage, setStage] = useState<Stage>("input");
   const [tab, setTab] = useState<"paste" | "pdf" | "json">("paste");
   const [text, setText] = useState("");
@@ -162,7 +267,8 @@ export function ImportResumeDialog({
   const [pdfName, setPdfName] = useState<string | null>(null);
   const [draggingPdf, setDraggingPdf] = useState(false);
   const [parsed, setParsed] = useState<ParsedResume | null>(null);
-  const [importMode, setImportMode] = useState<ImportMode>(
+  const [externalFormat, setExternalFormat] = useState<ExternalImportFormat | null>(null);
+  const [importMode, setImportMode] = useState<ImportMergeMode>(
     reuseDraft ? "overwrite" : "create"
   );
   const [overwriteConfirmed, setOverwriteConfirmed] = useState(false);
@@ -175,7 +281,6 @@ export function ImportResumeDialog({
   const [activity, setActivity] = useState<ImportActivity | null>(null);
   const [enhanceStartedAt, setEnhanceStartedAt] = useState<number | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
-  const [quickConfigOpen, setQuickConfigOpen] = useState(false);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const jsonFileRef = useRef<HTMLInputElement>(null);
@@ -227,6 +332,7 @@ export function ImportResumeDialog({
     setPdfName(null);
     setDraggingPdf(false);
     setParsed(null);
+    setExternalFormat(null);
     setImportMode(reuseDraft ? "overwrite" : "create");
     setOverwriteConfirmed(false);
     setUsedOcr(false);
@@ -298,6 +404,7 @@ export function ImportResumeDialog({
   ) => {
     try {
       setRawExtractedText(rawText);
+      setExternalFormat(null);
       const fallback = parseResumeByRules(rawText);
       if (!isCurrentRun(runId) || controller.signal.aborted) return;
       setParsed(fallback);
@@ -315,6 +422,23 @@ export function ImportResumeDialog({
     }
   };
 
+  const openExternalPreview = (
+    resume: Resume,
+    format: ExternalImportFormat,
+    rawText: string
+  ) => {
+    setRawExtractedText(rawText);
+    setExternalFormat(format);
+    setParsed({
+      resume,
+      confidence: 1,
+      mode: "rules",
+      missing: detectMissingFields(resume),
+    });
+    setStage("preview");
+    setActivity(null);
+  };
+
   const handleParsePaste = () => {
     if (!text.trim()) {
       toast.error("先贴点内容", { description: "把简历全文粘贴到上面的文本框" });
@@ -325,6 +449,13 @@ export function ImportResumeDialog({
     setUsedOcr(false);
     setOcrConfidence(null);
     setLowConfidencePages([]);
+
+    const external = parseExternalResume(text);
+    if (external) {
+      openExternalPreview(external.resume, external.format, text);
+      return;
+    }
+
     showRulesThenEnhance(text, run.id, run.controller);
   };
 
@@ -332,6 +463,12 @@ export function ImportResumeDialog({
     if (!rawExtractedText.trim()) return;
     const run = beginRun();
     setEnhancementMessage(null);
+    const external = parseExternalResume(rawExtractedText);
+    if (external) {
+      openExternalPreview(external.resume, external.format, rawExtractedText);
+      toast.success(`已按 ${FORMAT_LABELS[external.format]} 重新解析`);
+      return;
+    }
     showRulesThenEnhance(rawExtractedText, run.id, run.controller);
     toast.success("已按编辑后的原文重新解析");
   };
@@ -388,7 +525,6 @@ export function ImportResumeDialog({
         run.controller.signal
       );
       if (!isCurrentRun(run.id) || run.controller.signal.aborted) return;
-      // 与 pdfOcr.ts 使用统一的 PDF_OCR_PAGE_MIN_CHARS（80 字）阈值，避免含页眉/水印的单页扫描件跳过 OCR
       if (
         rawText.replace(/\s+/g, "").length < PDF_OCR_PAGE_MIN_CHARS ||
         pageTexts.some((page) => page.replace(/\s+/g, "").length < PDF_OCR_PAGE_MIN_CHARS)
@@ -460,16 +596,84 @@ export function ImportResumeDialog({
     void processPdfFile(file);
   };
 
+  const commitImportedResume = async (
+    incoming: Resume,
+    mode: ImportMergeMode,
+    sourceNote?: string
+  ) => {
+    const templateId = targetResume?.meta.templateId ?? preferredTemplateId ?? "classic";
+    const baseExisting = targetResume ?? createResume(templateId);
+
+    if (targetResume && (reuseDraft || mode === "overwrite")) {
+      const applied = applyImportedResume(baseExisting, incoming, "overwrite");
+      const finalResume: Resume = {
+        ...applied,
+        meta: {
+          ...applied.meta,
+          templateId: targetResume.meta.templateId,
+          title:
+            targetResume.meta.title?.trim() ||
+            applied.meta.title?.trim() ||
+            applied.basics.name?.trim() ||
+            "未命名简历",
+        },
+      };
+      setActive(finalResume);
+      await saveResume(finalResume);
+      void trackWorkspaceEvent("resume_imported");
+      toast.success(`已导入到当前简历「${resumeDisplayName(finalResume)}」`, {
+        description: sourceNote,
+      });
+      onImported?.();
+      reset();
+      onOpenChange(false);
+      return;
+    }
+
+    if (targetResume && mode === "merge") {
+      const combined = applyImportedResume(targetResume, incoming, "merge");
+      setActive(combined);
+      await saveResume(combined);
+      void trackWorkspaceEvent("resume_imported");
+      toast.success(`已合并到当前简历「${resumeDisplayName(combined)}」`, {
+        description: sourceNote ?? "保留原有非空字段，新增内容已去重合并",
+      });
+      onImported?.();
+      reset();
+      onOpenChange(false);
+      return;
+    }
+
+    const fresh = applyImportedResume(baseExisting, incoming, "create");
+    await saveResume(fresh);
+    void trackWorkspaceEvent("resume_imported");
+    try {
+      sessionStorage.setItem("er:skip-onboarding", fresh.id);
+    } catch {
+      // ignore
+    }
+    toast.success(`已导入为新简历「${resumeDisplayName(fresh)}」`, {
+      description: sourceNote ?? "不影响已有简历",
+    });
+    onImported?.();
+    reset();
+    onOpenChange(false);
+    router.push(`/editor/${fresh.id}`);
+  };
+
   const processJsonFile = async (file: File) => {
     setImporting(true);
     try {
-      const raw: unknown = JSON.parse(await file.text());
-      const backup = parseBackup(raw);
-      if (!backup || backup.resumes.length + backup.reports.length === 0) {
-        throw new Error("无法识别的 Easy Resume JSON");
-      }
+      const rawText = await file.text();
+      const raw: unknown = JSON.parse(rawText);
+
       if (isFullBackupEnvelope(raw)) {
+        const backup = parseBackup(raw);
+        if (!backup || backup.resumes.length + backup.reports.length === 0) {
+          throw new Error("无法识别的完整备份文件");
+        }
         const restored = await restoreLocalBackup(backup);
+        void trackWorkspaceEvent("resume_imported");
         toast.success(
           `已还原 ${restored.resumes} 份简历、${restored.reports} 份首筛报告`,
           restored.skipped > 0
@@ -481,33 +685,28 @@ export function ImportResumeDialog({
         onOpenChange(false);
         return;
       }
-      const migrated = migrateResume(backup.resumes[0]);
-      if (reuseDraft && targetResume) {
-        const applied: Resume = {
-          ...migrated,
-          id: targetResume.id,
-          meta: { ...migrated.meta, templateId: targetResume.meta.templateId },
-        };
-        setActive(applied);
-        await saveResume(applied);
-        toast.success(`已导入「${resumeDisplayName(applied)}」`);
-        onImported?.();
-        reset();
-        onOpenChange(false);
+
+      const external = parseExternalResume(raw);
+      const fallbackBackup = !external ? parseBackup(raw) : null;
+      const incoming = external?.resume ?? (fallbackBackup?.resumes[0] ? migrateResume(fallbackBackup.resumes[0]) : null);
+      if (!incoming) {
+        throw new Error("无法识别的 JSON 格式");
+      }
+
+      const format = external?.format ?? "easy-resume";
+      if (targetResume && !reuseDraft && importMode === "overwrite" && !overwriteConfirmed) {
+        openExternalPreview(incoming, format, rawText);
         return;
       }
-      const fresh: Resume = { ...migrated, id: createId() };
-      await saveResume(fresh);
-      toast.success(`已导入为新简历「${resumeDisplayName(fresh)}」`, {
-        description: "不影响已有简历",
-      });
-      onImported?.();
-      reset();
-      onOpenChange(false);
-      router.push(`/editor/${fresh.id}`);
+
+      await commitImportedResume(
+        incoming,
+        reuseDraft ? "overwrite" : importMode,
+        FORMAT_LABELS[format]
+      );
     } catch {
       toast.error("无法读取这个 JSON 文件", {
-        description: "请选择 Easy Resume 导出的单份简历或完整备份 JSON",
+        description: "支持 Easy Resume 导出、完整备份、JSON Resume 及 LinkedIn JSON",
       });
     } finally {
       setImporting(false);
@@ -545,6 +744,7 @@ export function ImportResumeDialog({
     setEnhanceStartedAt(null);
     setActivity(null);
     setEnhancementMessage(null);
+    setExternalFormat(null);
     setParsed(null);
     setStage("input");
   };
@@ -578,6 +778,19 @@ export function ImportResumeDialog({
     });
   };
 
+  const updateParsedItem = (
+    sectionIdx: number,
+    itemIdx: number,
+    patch: Partial<ContentItem>
+  ) => {
+    updateParsedSection(sectionIdx, (sec) => ({
+      ...sec,
+      items: sec.items.map((cand, idx) =>
+        idx === itemIdx ? { ...cand, ...patch } : cand
+      ),
+    }));
+  };
+
   const handleImport = async () => {
     if (!parsed || importing) return;
     if (
@@ -609,83 +822,23 @@ export function ImportResumeDialog({
     try {
       const templateId =
         targetResume?.meta.templateId ?? preferredTemplateId ?? "classic";
+      const incoming = migrateResume(
+        buildResumeFromParsed(current, {
+          templateId,
+          existingId: targetResume && (reuseDraft || importMode === "overwrite") ? targetResume.id : undefined,
+        })
+      );
+      const sourceNote = externalFormat
+        ? FORMAT_LABELS[externalFormat]
+        : current.mode === "rules"
+          ? "本地规则解析 · 导入后可在编辑器中微调"
+          : "已生成新简历";
 
-      if (targetResume && (reuseDraft || importMode === "overwrite")) {
-        const merged = buildResumeFromParsed(current, {
-          templateId: targetResume.meta.templateId,
-          existingId: targetResume.id,
-        });
-        const migrated = migrateResume(merged);
-        const applied: Resume = {
-          ...migrated,
-          id: targetResume.id,
-          meta: {
-            ...migrated.meta,
-            templateId: targetResume.meta.templateId,
-            title:
-              targetResume.meta.title?.trim() ||
-              migrated.basics.name?.trim() ||
-              "未命名简历",
-          },
-        };
-        setActive(applied);
-        await saveResume(applied);
-        toast.success(`已导入到当前简历「${resumeDisplayName(applied)}」`);
-        onImported?.();
-        reset();
-        onOpenChange(false);
-        return;
-      }
-
-      if (targetResume && importMode === "merge") {
-        const incoming = migrateResume(
-          buildResumeFromParsed(current, { templateId: targetResume.meta.templateId })
-        );
-        const nextBasics = { ...targetResume.basics };
-        for (const key of ["name", "label", "email", "phone", "location", "url", "summary"] as const) {
-          if (!nextBasics[key]?.trim() && incoming.basics[key]?.trim()) {
-            nextBasics[key] = incoming.basics[key];
-          }
-        }
-        const appendedSections = incoming.sections.map((s) => ({
-          ...s,
-          id: createId(),
-          items: s.items.map((it) => ({ ...it, id: createId() })),
-        }));
-        const combined: Resume = {
-          ...targetResume,
-          basics: nextBasics,
-          sections: [...targetResume.sections, ...appendedSections],
-        };
-        setActive(combined);
-        await saveResume(combined);
-        toast.success(`已合并 ${appendedSections.length} 个模块到当前简历`);
-        onImported?.();
-        reset();
-        onOpenChange(false);
-        return;
-      }
-
-      // 默认：新建一份独立简历
-      const merged = buildResumeFromParsed(current, { templateId });
-      const migrated = migrateResume(merged);
-      const fresh: Resume = { ...migrated, id: createId() };
-      await saveResume(fresh);
-      try {
-        sessionStorage.setItem("er:skip-onboarding", fresh.id);
-      } catch {
-        // ignore
-      }
-      toast.success(`已导入「${resumeDisplayName(fresh)}」`, {
-        description:
-          current.mode === "rules"
-            ? "本地规则解析 · 导入后可在编辑器中微调"
-            : "已生成新简历",
-      });
-      onImported?.();
-      reset();
-      onOpenChange(false);
-      router.push(`/editor/${fresh.id}`);
+      await commitImportedResume(
+        incoming,
+        reuseDraft ? "overwrite" : importMode,
+        sourceNote
+      );
     } catch (err) {
       console.warn("[import] 导入失败", err);
       toast.error("导入未成功", {
@@ -701,214 +854,235 @@ export function ImportResumeDialog({
   const showModeSelector = Boolean(targetResume && !reuseDraft);
 
   return (
-    <>
-      <Dialog open={open} onOpenChange={close}>
-        <DialogContent
-          busy={busy}
-          className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl"
-        >
-          <DialogHeader>
-            <DialogTitle>导入简历</DialogTitle>
-            <DialogDescription>
-              {stage === "input" &&
-                "支持粘贴全文、拖拽上传 PDF（含扫描件本地 OCR）或导入 JSON 备份。"}
-              {stage === "parsing" && "正在解析，请稍候…"}
-              {stage === "preview" &&
-                "可直接微调识别结果或回看编辑原文，再确认导入。"}
-            </DialogDescription>
-          </DialogHeader>
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent
+        busy={busy}
+        className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden sm:max-w-2xl"
+      >
+        <DialogHeader>
+          <DialogTitle>导入简历</DialogTitle>
+          <DialogDescription>
+            {stage === "input" &&
+              "支持粘贴全文、上传 PDF（含扫描件本地识别）、JSON Resume 与 LinkedIn 导出。"}
+            {stage === "parsing" && "正在解析，请稍候…"}
+            {stage === "preview" &&
+              "可直接微调识别结果（含教育专业、学历与起止时间），再确认导入。"}
+          </DialogDescription>
+        </DialogHeader>
 
-          {stage === "input" && (
-            <Tabs
-              value={tab}
-              onValueChange={(v) => {
-                const next = v as "paste" | "pdf" | "json";
-                setTab(next);
-                if (next === "pdf") prewarmPdf();
-              }}
-              className="min-h-0 overflow-hidden"
-            >
-              <TabsList>
-                <TabsTrigger value="paste">
-                  <ClipboardPaste className="size-4" /> 粘贴文本
-                </TabsTrigger>
-                <TabsTrigger
-                  value="pdf"
-                  onPointerEnter={prewarmPdf}
-                  onFocus={prewarmPdf}
-                >
-                  <FileUp className="size-4" /> 上传 PDF
-                </TabsTrigger>
-                <TabsTrigger value="json">
-                  <FileJson className="size-4" /> JSON 备份
-                </TabsTrigger>
-              </TabsList>
-
-              <TabsContent
-                value="paste"
-                className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1"
-              >
-                <Textarea
-                  aria-label="旧简历全文"
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                  placeholder="把旧简历的全文粘贴到这里（从 Word / PDF / 网页复制均可）…"
-                  className="field-sizing-fixed h-56 min-h-32 max-h-[40dvh] resize-none overflow-y-auto"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-                  <span>
-                    开箱免费使用本地规则解析；配置个人 API 密钥后可叠加 AI 结构增强（发送前自动脱敏）。
-                  </span>
-                  {!isResumeLlmEnabled() && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setQuickConfigOpen(true)}
-                    >
-                      <KeyRound className="size-3.5" /> 快捷配置 API
-                    </Button>
-                  )}
-                </div>
-              </TabsContent>
-
-              <TabsContent
+        {stage === "input" && (
+          <Tabs
+            value={tab}
+            onValueChange={(v) => {
+              const next = v as "paste" | "pdf" | "json";
+              setTab(next);
+              if (next === "pdf") prewarmPdf();
+            }}
+            className="min-h-0 overflow-hidden"
+          >
+            <TabsList>
+              <TabsTrigger value="paste">
+                <ClipboardPaste className="size-4" /> 粘贴文本
+              </TabsTrigger>
+              <TabsTrigger
                 value="pdf"
-                className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1"
+                onPointerEnter={prewarmPdf}
+                onFocus={prewarmPdf}
               >
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDraggingPdf(true);
-                  }}
-                  onDragLeave={() => setDraggingPdf(false)}
-                  onDrop={handlePdfDrop}
-                  onPointerEnter={prewarmPdf}
-                  className={cn(
-                    "flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-10 text-sm text-muted-foreground transition-colors",
-                    draggingPdf
-                      ? "border-primary bg-primary/5 text-foreground"
-                      : "border-border hover:border-primary hover:text-foreground"
-                  )}
-                  onClick={() => fileRef.current?.click()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      fileRef.current?.click();
-                    }
-                  }}
-                >
-                  <FileText className="size-8" aria-hidden />
-                  <span>
-                    {pdfName
-                      ? `已选：${pdfName}`
-                      : draggingPdf
-                        ? "松开即可开始解析 PDF"
-                        : "点击选择或将 PDF 文件拖拽到这里"}
-                  </span>
-                  <span className="text-xs">
-                    文字版直接提取 · 扫描版浏览器本地 OCR · 最多 20 MB / 20 页
-                  </span>
-                </div>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="application/pdf,.pdf"
-                  className="hidden"
-                  tabIndex={-1}
-                  aria-hidden
-                  onChange={handlePdfInput}
-                />
-              </TabsContent>
+                <FileUp className="size-4" /> 上传 PDF
+              </TabsTrigger>
+              <TabsTrigger value="json">
+                <FileJson className="size-4" /> JSON 备份
+              </TabsTrigger>
+            </TabsList>
 
-              <TabsContent
-                value="json"
-                className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1"
+            <TabsContent
+              value="paste"
+              className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1"
+            >
+              <Textarea
+                aria-label="旧简历全文"
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="粘贴旧简历全文、LinkedIn 个人主页文本，或 JSON Resume / LinkedIn JSON…"
+                className="field-sizing-fixed h-56 min-h-32 max-h-[40dvh] resize-none overflow-y-auto"
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <span>
+                  开箱免费使用本地规则解析；配置个人 API 密钥后可叠加 AI 结构增强（发送前自动脱敏）。
+                </span>
+                {!isResumeLlmEnabled() && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      openAiConfig({
+                        reason: "导入简历时叠加 AI 结构增强",
+                        returnLabel: "返回导入弹窗",
+                      })
+                    }
+                  >
+                    <KeyRound className="size-3.5" /> 快捷配置 API
+                  </Button>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent
+              value="pdf"
+              className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1"
+            >
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDraggingPdf(true);
+                }}
+                onDragLeave={() => setDraggingPdf(false)}
+                onDrop={handlePdfDrop}
+                onPointerEnter={prewarmPdf}
+                className={cn(
+                  "flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-10 text-sm text-muted-foreground transition-colors",
+                  draggingPdf
+                    ? "border-primary bg-primary/5 text-foreground"
+                    : "border-border hover:border-primary hover:text-foreground"
+                )}
+                onClick={() => fileRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    fileRef.current?.click();
+                  }
+                }}
               >
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDraggingPdf(true);
+                <FileText className="size-8" aria-hidden />
+                <span>
+                  {pdfName
+                    ? `已选：${pdfName}`
+                    : draggingPdf
+                      ? "松开即可开始解析 PDF"
+                      : "点击选择或将 PDF 文件拖拽到这里"}
+                </span>
+                <span className="text-xs">
+                  文字版直接提取 · 扫描版浏览器本地 OCR · 最多 20 MB / 20 页
+                </span>
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/pdf,.pdf"
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden
+                onChange={handlePdfInput}
+              />
+            </TabsContent>
+
+            <TabsContent
+              value="json"
+              className="mt-4 min-h-0 space-y-3 overflow-y-auto pr-1"
+            >
+              {showModeSelector && (
+                <ImportModeRadioGroup
+                  name="json-import-mode"
+                  value={importMode}
+                  onChange={(mode) => {
+                    setImportMode(mode);
+                    setOverwriteConfirmed(false);
                   }}
-                  onDragLeave={() => setDraggingPdf(false)}
-                  onDrop={handlePdfDrop}
-                  onClick={() => jsonFileRef.current?.click()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      jsonFileRef.current?.click();
-                    }
-                  }}
-                  className={cn(
-                    "flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-10 text-sm text-muted-foreground transition-colors",
-                    draggingPdf
-                      ? "border-primary bg-primary/5 text-foreground"
-                      : "border-border hover:border-primary hover:text-foreground"
-                  )}
-                >
-                  <FileJson className="size-8" aria-hidden />
-                  <span>点击选择或拖拽 Easy Resume JSON 文件</span>
-                  <span className="text-xs">
-                    单份简历 JSON 将新建副本，完整备份包按原记录还原
-                  </span>
-                </div>
-                <input
-                  ref={jsonFileRef}
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  tabIndex={-1}
-                  aria-hidden
-                  onChange={handleJsonInput}
+                  overwriteConfirmed={overwriteConfirmed}
+                  onOverwriteConfirmedChange={setOverwriteConfirmed}
                 />
-              </TabsContent>
-            </Tabs>
-          )}
-
-          {stage === "parsing" && (
-            <div className="flex flex-col items-center justify-center gap-3 py-14">
-              <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
-              {activity ? (
-                <ActivityProgress activity={activity} />
-              ) : (
-                <p className="text-sm text-muted-foreground">准备本地解析…</p>
               )}
-            </div>
-          )}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDraggingPdf(true);
+                }}
+                onDragLeave={() => setDraggingPdf(false)}
+                onDrop={handlePdfDrop}
+                onClick={() => jsonFileRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    jsonFileRef.current?.click();
+                  }
+                }}
+                className={cn(
+                  "flex w-full cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed p-8 text-sm text-muted-foreground transition-colors",
+                  draggingPdf
+                    ? "border-primary bg-primary/5 text-foreground"
+                    : "border-border hover:border-primary hover:text-foreground"
+                )}
+              >
+                <FileJson className="size-8" aria-hidden />
+                <span>点击选择或拖拽 JSON 文件</span>
+                <span className="text-center text-xs">
+                  支持 Easy Resume 备份、JSON Resume 标准格式与 LinkedIn 导出 JSON
+                </span>
+              </div>
+              <input
+                ref={jsonFileRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                tabIndex={-1}
+                aria-hidden
+                onChange={handleJsonInput}
+              />
+            </TabsContent>
+          </Tabs>
+        )}
 
-          {stage === "preview" && parsed && b && (
-            <div className="max-h-[54vh] space-y-4 overflow-y-auto pr-1">
-              {activity && (
-                <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
-                  <ActivityProgress
-                    activity={activity}
-                    elapsedSeconds={activity.phase === "llm" ? elapsedSeconds : undefined}
-                  />
-                </div>
-              )}
+        {stage === "parsing" && (
+          <div className="flex flex-col items-center justify-center gap-3 py-14">
+            <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
+            {activity ? (
+              <ActivityProgress activity={activity} />
+            ) : (
+              <p className="text-sm text-muted-foreground">准备本地解析…</p>
+            )}
+          </div>
+        )}
 
-              {enhancementMessage && !activity && (
-                <p className="rounded-lg border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
-                  {enhancementMessage}
-                </p>
-              )}
+        {stage === "preview" && parsed && b && (
+          <div className="max-h-[54vh] space-y-4 overflow-y-auto pr-1">
+            {activity && (
+              <div className="rounded-lg border border-primary/20 bg-primary/5 p-3">
+                <ActivityProgress
+                  activity={activity}
+                  elapsedSeconds={activity.phase === "llm" ? elapsedSeconds : undefined}
+                />
+              </div>
+            )}
 
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant={parsed.mode === "llm" ? "default" : "secondary"}>
-                  <Sparkles className="size-3" />
-                  {parsed.mode === "llm" ? "AI 结构解析" : "本地规则解析"}
+            {enhancementMessage && !activity && (
+              <p className="rounded-lg border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
+                {enhancementMessage}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge variant={parsed.mode === "llm" ? "default" : "secondary"}>
+                <Sparkles className="size-3" />
+                {externalFormat
+                  ? FORMAT_LABELS[externalFormat]
+                  : parsed.mode === "llm"
+                    ? "AI 结构解析"
+                    : "本地规则解析"}
+              </Badge>
+              <Badge variant={parsed.confidence >= 0.6 ? "secondary" : "destructive"}>
+                识别完整度 {Math.round(parsed.confidence * 100)}%
+              </Badge>
+              {parsed.missing.map((m) => (
+                <Badge key={m} variant="destructive">
+                  <AlertTriangle className="size-3" /> 缺 {m}
                 </Badge>
-                <Badge variant={parsed.confidence >= 0.6 ? "secondary" : "destructive"}>
-                  置信度 {Math.round(parsed.confidence * 100)}%
-                </Badge>
-                {parsed.missing.map((m) => (
-                  <Badge key={m} variant="destructive">
-                    <AlertTriangle className="size-3" /> 缺 {m}
-                  </Badge>
-                ))}
+              ))}
+              {rawExtractedText && (
                 <Button
                   type="button"
                   size="sm"
@@ -918,59 +1092,63 @@ export function ImportResumeDialog({
                 >
                   {showRawEditor ? "收起原文" : "查看 / 编辑提取原文"}
                 </Button>
+              )}
+            </div>
+
+            {showRawEditor && (
+              <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+                <Label htmlFor="raw-extracted-text" className="text-xs">
+                  提取原文（可先修正识别错字或换行，再重新解析）
+                </Label>
+                <Textarea
+                  id="raw-extracted-text"
+                  rows={6}
+                  value={rawExtractedText}
+                  onChange={(e) => setRawExtractedText(e.target.value)}
+                  className="text-xs leading-relaxed"
+                />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={handleReparseRaw}
+                  disabled={enhancing}
+                >
+                  <RefreshCw className="size-3.5" /> 按编辑后的原文重新解析
+                </Button>
               </div>
+            )}
 
-              {showRawEditor && (
-                <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-                  <Label htmlFor="raw-extracted-text" className="text-xs">
-                    提取原文（可先修正 OCR 错字或换行，再重新解析）
-                  </Label>
-                  <Textarea
-                    id="raw-extracted-text"
-                    rows={6}
-                    value={rawExtractedText}
-                    onChange={(e) => setRawExtractedText(e.target.value)}
-                    className="text-xs leading-relaxed"
-                  />
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={handleReparseRaw}
-                    disabled={enhancing}
-                  >
-                    <RefreshCw className="size-3.5" /> 按编辑后的原文重新解析
-                  </Button>
-                </div>
-              )}
-
-              {usedOcr && (
-                <div className="rounded-lg border border-warning/30 bg-warning/10 p-2 text-xs leading-relaxed text-warning">
-                  <p>
-                    扫描页已在浏览器本地 OCR
-                    {ocrConfidence !== null ? `（文字识别平均置信度 ${ocrConfidence}%）` : ""}。
-                    表格和双栏布局仍可能造成顺序错乱，可直接修改下方字段或点右上角「编辑提取原文」。
+            {usedOcr && (
+              <div className="rounded-lg border border-warning/30 bg-warning/10 p-2 text-xs leading-relaxed text-warning">
+                <p>
+                  扫描页已在浏览器本地 OCR
+                  {ocrConfidence !== null ? `（文字识别平均清晰度 ${ocrConfidence}%）` : ""}。
+                  表格和双栏布局仍可能造成顺序错乱，可直接修改下方字段或点右上角「查看 / 编辑提取原文」。
+                </p>
+                {lowConfidencePages.length > 0 && (
+                  <p className="mt-1 font-medium">
+                    第 {lowConfidencePages.join("、")} 页清晰度较低，建议对照原 PDF 逐项核对。
                   </p>
-                  {lowConfidencePages.length > 0 && (
-                    <p className="mt-1 font-medium">
-                      第 {lowConfidencePages.join("、")} 页清晰度较低，建议对照原 PDF 逐项核对。
-                    </p>
-                  )}
-                </div>
-              )}
+                )}
+              </div>
+            )}
 
-              {/* 可直接微调的基础信息 */}
-              <div className="space-y-2.5 rounded-lg border border-border p-3">
-                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-2 text-xs">
-                  <span className="font-semibold text-foreground">
-                    {b.name || "未识别姓名"}
-                    {b.label ? <span className="font-normal text-muted-foreground"> · {b.label}</span> : null}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {[b.email, b.phone, b.location].filter(Boolean).join(" · ") || "可直接补充联系方式"}
-                  </span>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
+            {/* 可直接微调的基础信息 */}
+            <div className="space-y-2.5 rounded-lg border border-border p-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-border/60 pb-2 text-xs">
+                <span className="font-semibold text-foreground">
+                  {b.name || "未识别姓名"}
+                  {b.label ? (
+                    <span className="font-normal text-muted-foreground"> · {b.label}</span>
+                  ) : null}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  {[b.email, b.phone, b.location].filter(Boolean).join(" · ") ||
+                    "可直接补充联系方式"}
+                </span>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
                 <div>
                   <Label className="text-[11px] text-muted-foreground">姓名</Label>
                   <Input
@@ -985,7 +1163,7 @@ export function ImportResumeDialog({
                   <Input
                     value={b.label}
                     onChange={(e) => updateParsedBasics("label", e.target.value)}
-                    placeholder="如 前端工程师"
+                    placeholder="例：前端工程师"
                     className="mt-1 h-8 text-xs"
                   />
                 </div>
@@ -1007,199 +1185,261 @@ export function ImportResumeDialog({
                     className="mt-1 h-8 text-xs"
                   />
                 </div>
-                </div>
               </div>
+            </div>
 
-              {/* 可微调的模块与条目预览 */}
-              <div className="space-y-2">
-                {sections.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">
-                    未识别出任何模块，可直接编辑原文重新解析或导入后手动添加。
-                  </p>
-                ) : (
-                  sections.map((s, sIdx) => (
-                    <div key={s.id} className="space-y-2 rounded-lg border border-border p-3">
-                      <div className="flex items-center gap-2">
-                        <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
-                        <Input
-                          value={s.title}
-                          onChange={(e) =>
-                            updateParsedSection(sIdx, (sec) => ({
-                              ...sec,
-                              title: e.target.value,
-                            }))
-                          }
-                          aria-label="模块名称"
-                          className="h-7 max-w-44 text-xs font-medium"
-                        />
-                        <span className="text-[11px] text-muted-foreground">
-                          {SECTION_LABEL[s.type] ?? s.type} · {s.items.length} 条
-                        </span>
-                      </div>
-                      <div className="space-y-2">
-                        {s.items.map((it, iIdx) => (
+            {/* 可微调的模块与条目预览（含教育专业/学历/起止时间） */}
+            <div className="space-y-2">
+              {sections.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  未识别出任何模块，可直接编辑原文重新解析或导入后手动添加。
+                </p>
+              ) : (
+                sections.map((s, sIdx) => (
+                  <div key={s.id} className="space-y-2 rounded-lg border border-border p-3">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="size-4 shrink-0 text-success" aria-hidden />
+                      <Input
+                        value={s.title}
+                        onChange={(e) =>
+                          updateParsedSection(sIdx, (sec) => ({
+                            ...sec,
+                            title: e.target.value,
+                          }))
+                        }
+                        aria-label="模块名称"
+                        className="h-7 max-w-44 text-xs font-medium"
+                      />
+                      <span className="text-[11px] text-muted-foreground">
+                        {SECTION_LABEL[s.type] ?? s.type} · {s.items.length} 条
+                      </span>
+                    </div>
+                    <div className="space-y-2">
+                      {s.items.map((it, iIdx) => {
+                        const isEdu = s.type === "education";
+                        const hasDates =
+                          s.type === "education" ||
+                          s.type === "work" ||
+                          s.type === "project" ||
+                          s.type === "custom";
+                        const headerLine = isEdu
+                          ? [it.heading, it.major, it.degree].filter(Boolean).join(" · ")
+                          : [it.heading, it.subheading].filter(Boolean).join(" · ");
+
+                        return (
                           <div
                             key={it.id}
-                            className="space-y-1.5 rounded-md bg-muted/30 p-2"
+                            className="space-y-2 rounded-md bg-muted/30 p-2.5"
                           >
-                            {it.heading ? (
+                            {headerLine ? (
                               <p className="text-[11px] font-medium text-foreground/85">
-                                {it.heading}
-                                {it.subheading ? ` · ${it.subheading}` : ""}
+                                {headerLine}
                               </p>
                             ) : null}
-                            <div className="grid gap-1.5 sm:grid-cols-2">
-                              <Input
-                                value={it.heading ?? ""}
-                                onChange={(e) =>
-                                  updateParsedSection(sIdx, (sec) => ({
-                                    ...sec,
-                                    items: sec.items.map((cand, idx) =>
-                                      idx === iIdx
-                                        ? { ...cand, heading: e.target.value }
-                                        : cand
-                                    ),
-                                  }))
-                                }
-                                placeholder="公司 / 学校 / 项目 / 奖项名称"
-                                className="h-7 text-xs"
-                              />
-                              <Input
-                                value={it.subheading ?? ""}
-                                onChange={(e) =>
-                                  updateParsedSection(sIdx, (sec) => ({
-                                    ...sec,
-                                    items: sec.items.map((cand, idx) =>
-                                      idx === iIdx
-                                        ? { ...cand, subheading: e.target.value }
-                                        : cand
-                                    ),
-                                  }))
-                                }
-                                placeholder="职位 / 角色（选填）"
-                                className="h-7 text-xs"
-                              />
-                            </div>
+
+                            {isEdu ? (
+                              <div className="space-y-1.5">
+                                <Input
+                                  value={it.heading ?? ""}
+                                  onChange={(e) =>
+                                    updateParsedItem(sIdx, iIdx, { heading: e.target.value })
+                                  }
+                                  placeholder="学校名称"
+                                  aria-label="学校名称"
+                                  className="h-7 text-xs"
+                                />
+                                <div className="grid gap-1.5 sm:grid-cols-3">
+                                  <Input
+                                    value={it.major ?? ""}
+                                    onChange={(e) =>
+                                      updateParsedItem(sIdx, iIdx, { major: e.target.value })
+                                    }
+                                    placeholder="专业"
+                                    aria-label="专业"
+                                    className="h-7 text-xs"
+                                  />
+                                  <Input
+                                    value={it.degree ?? ""}
+                                    onChange={(e) =>
+                                      updateParsedItem(sIdx, iIdx, { degree: e.target.value })
+                                    }
+                                    placeholder="学历，例：本科"
+                                    aria-label="学历"
+                                    className="h-7 text-xs"
+                                  />
+                                  <Input
+                                    value={it.gpa ?? ""}
+                                    onChange={(e) =>
+                                      updateParsedItem(sIdx, iIdx, { gpa: e.target.value })
+                                    }
+                                    placeholder="GPA（选填）"
+                                    aria-label="GPA"
+                                    className="h-7 text-xs"
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="grid gap-1.5 sm:grid-cols-2">
+                                <Input
+                                  value={it.heading ?? ""}
+                                  onChange={(e) =>
+                                    updateParsedItem(sIdx, iIdx, { heading: e.target.value })
+                                  }
+                                  placeholder="公司 / 学校 / 项目 / 奖项名称"
+                                  className="h-7 text-xs"
+                                />
+                                <Input
+                                  value={it.subheading ?? ""}
+                                  onChange={(e) =>
+                                    updateParsedItem(sIdx, iIdx, {
+                                      subheading: e.target.value,
+                                    })
+                                  }
+                                  placeholder="职位 / 角色（选填）"
+                                  className="h-7 text-xs"
+                                />
+                              </div>
+                            )}
+
+                            {hasDates && (
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] text-muted-foreground">开始</span>
+                                  <ChineseDatePicker
+                                    value={it.dates?.start ?? ""}
+                                    onChange={(start) =>
+                                      updateParsedItem(sIdx, iIdx, {
+                                        dates: {
+                                          ...it.dates,
+                                          start: start || undefined,
+                                        },
+                                      })
+                                    }
+                                    onClear={() =>
+                                      updateParsedItem(sIdx, iIdx, {
+                                        dates: { ...it.dates, start: undefined },
+                                      })
+                                    }
+                                    ariaLabel="开始时间"
+                                    minYear={1970}
+                                    maxYear={MAX_IMPORT_YEAR}
+                                  />
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="text-[11px] text-muted-foreground">结束</span>
+                                  <ChineseDatePicker
+                                    value={it.dates?.end ?? ""}
+                                    onChange={(end) =>
+                                      updateParsedItem(sIdx, iIdx, {
+                                        dates: {
+                                          ...it.dates,
+                                          end: end || undefined,
+                                        },
+                                      })
+                                    }
+                                    onClear={() =>
+                                      updateParsedItem(sIdx, iIdx, {
+                                        dates: { ...it.dates, end: undefined },
+                                      })
+                                    }
+                                    onPresentChange={(present) =>
+                                      updateParsedItem(sIdx, iIdx, {
+                                        dates: {
+                                          ...it.dates,
+                                          end: present ? "" : undefined,
+                                        },
+                                      })
+                                    }
+                                    ariaLabel="结束时间"
+                                    allowPresent
+                                    isPresent={it.dates?.end === ""}
+                                    minYear={1970}
+                                    maxYear={MAX_IMPORT_YEAR}
+                                  />
+                                </div>
+                              </div>
+                            )}
+
                             <Textarea
                               rows={2}
                               value={htmlToText(it.text)}
                               onChange={(e) =>
-                                updateParsedSection(sIdx, (sec) => ({
-                                  ...sec,
-                                  items: sec.items.map((cand, idx) =>
-                                    idx === iIdx
-                                      ? { ...cand, text: textToParagraphHtml(e.target.value) }
-                                      : cand
-                                  ),
-                                }))
+                                updateParsedItem(sIdx, iIdx, {
+                                  text: textToParagraphHtml(e.target.value),
+                                })
                               }
                               placeholder="条目正文（每行一段）"
                               className="min-h-12 text-xs leading-relaxed"
                             />
                           </div>
-                        ))}
-                      </div>
+                        );
+                      })}
                     </div>
-                  ))
-                )}
-              </div>
-
-              {/* 编辑器内打开时支持选择导入方式 */}
-              {showModeSelector && (
-                <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
-                  <p className="font-medium">导入方式</p>
-                  <div className="flex flex-wrap gap-2">
-                    {(
-                      [
-                        ["create", "新建一份简历（不影响当前）"],
-                        ["merge", "合并到当前简历（追加模块）"],
-                        ["overwrite", "覆盖当前简历"],
-                      ] as const
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        onClick={() => {
-                          setImportMode(mode);
-                          setOverwriteConfirmed(false);
-                        }}
-                        className={cn(
-                          "rounded-md border px-2.5 py-1 transition-colors",
-                          importMode === mode
-                            ? "border-primary bg-primary/10 font-medium text-primary"
-                            : "border-border hover:bg-muted"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    ))}
                   </div>
-                  {importMode === "overwrite" && (
-                    <label className="mt-1 flex cursor-pointer items-center gap-2 text-destructive">
-                      <input
-                        type="checkbox"
-                        checked={overwriteConfirmed}
-                        onChange={(e) => setOverwriteConfirmed(e.target.checked)}
-                      />
-                      <span>我确认用导入内容覆盖当前简历（保留当前模板，且可通过撤销恢复）</span>
-                    </label>
-                  )}
-                </div>
+                ))
               )}
             </div>
+
+            {showModeSelector && (
+              <ImportModeRadioGroup
+                name="preview-import-mode"
+                value={importMode}
+                onChange={(mode) => {
+                  setImportMode(mode);
+                  setOverwriteConfirmed(false);
+                }}
+                overwriteConfirmed={overwriteConfirmed}
+                onOverwriteConfirmedChange={setOverwriteConfirmed}
+              />
+            )}
+          </div>
+        )}
+
+        <DialogFooter>
+          {stage === "parsing" && (
+            <Button variant="outline" onClick={cancelParsing}>
+              取消解析
+            </Button>
           )}
-
-          <DialogFooter>
-            {stage === "parsing" && (
-              <Button variant="outline" onClick={cancelParsing}>
-                取消解析
+          {stage === "input" && tab === "paste" && (
+            <Button onClick={handleParsePaste} disabled={!text.trim()}>
+              开始解析
+            </Button>
+          )}
+          {stage === "preview" && (
+            <>
+              <Button variant="outline" onClick={handleBack} disabled={importing}>
+                返回重改
               </Button>
-            )}
-            {stage === "input" && tab === "paste" && (
-              <Button onClick={handleParsePaste} disabled={!text.trim()}>
-                开始解析
+              {enhancing && (
+                <Button variant="outline" onClick={cancelEnhancement}>
+                  取消 AI 增强
+                </Button>
+              )}
+              <Button
+                onClick={handleImport}
+                disabled={
+                  importing ||
+                  (showModeSelector &&
+                    importMode === "overwrite" &&
+                    !overwriteConfirmed)
+                }
+              >
+                {importing ? <Loader2 className="size-4 animate-spin" /> : null}
+                {reuseDraft
+                  ? "填入当前草稿"
+                  : importMode === "merge"
+                    ? "合并到当前简历"
+                    : importMode === "overwrite"
+                      ? "覆盖当前简历"
+                      : enhancing
+                        ? "立即导入当前结果"
+                        : "导入为新简历"}
               </Button>
-            )}
-            {stage === "preview" && (
-              <>
-                <Button variant="outline" onClick={handleBack} disabled={importing}>
-                  返回重改
-                </Button>
-                {enhancing && (
-                  <Button variant="outline" onClick={cancelEnhancement}>
-                    取消 AI 增强
-                  </Button>
-                )}
-                <Button
-                  onClick={handleImport}
-                  disabled={
-                    importing ||
-                    (showModeSelector &&
-                      importMode === "overwrite" &&
-                      !overwriteConfirmed)
-                  }
-                >
-                  {importing ? <Loader2 className="size-4 animate-spin" /> : null}
-                  {reuseDraft
-                    ? "填入当前草稿"
-                    : importMode === "merge"
-                      ? "合并到当前简历"
-                      : importMode === "overwrite"
-                        ? "覆盖当前简历"
-                        : enhancing
-                          ? "立即导入当前结果"
-                          : "导入为新简历"}
-                </Button>
-              </>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <QuickAiConfigDialog
-        open={quickConfigOpen}
-        onOpenChange={setQuickConfigOpen}
-      />
-    </>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

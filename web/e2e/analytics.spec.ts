@@ -3,7 +3,13 @@ import { expect, test } from "@playwright/test";
 test("local and automated checks do not send production analytics", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => {
-    if (request.url().includes("hm.baidu.com") || request.url().includes("/api/page-view/")) requests.push(request.url());
+    if (
+      request.url().includes("hm.baidu.com") ||
+      request.url().includes("/api/page-view/") ||
+      request.url().includes("/api/events")
+    ) {
+      requests.push(request.url());
+    }
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

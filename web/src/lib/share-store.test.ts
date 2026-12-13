@@ -105,6 +105,94 @@ test("a snapshot is unavailable at the exact expiry instant", () => {
   }
 });
 
+test("password protection uses scrypt + salt, hides payload when locked, and increments viewCount only on verified reads", () => {
+  const expiry = new Date(Date.now() + 60_000).toISOString();
+  const hash1 = store.hashSharePassword("Secret2026");
+  const hash2 = store.hashSharePassword("Secret2026");
+  assert.notEqual(hash1, hash2); // random salt each time
+  assert.equal(store.verifySharePassword("Secret2026", hash1), true);
+  assert.equal(store.verifySharePassword("wrong-pass", hash1), false);
+
+  const created = store.createShare(
+    {
+      ...snapshot(expiry),
+      shareKind: "checkup",
+      isPreview: true,
+      ttlDays: 7,
+      checkupSummary: {
+        total: 88,
+        atsScore: 95,
+        issueCount: 2,
+        dimensions: [{ dimension: "ats", score: 95 }],
+      },
+    },
+    "7".repeat(64),
+    {
+      codeFactory: () => "PPPPPPPPPPPP",
+      passwordHash: hash1,
+    }
+  );
+  assert.equal(created.passwordProtected, true);
+  assert.equal(created.viewCount, 0);
+
+  // Locked read does NOT leak payload and does NOT increment viewCount
+  const locked = store.lookupShareForClient(created.code, { countView: true });
+  assert.equal(locked.status, "locked");
+  if (locked.status === "locked") {
+    assert.equal(locked.meta.passwordProtected, true);
+    assert.equal("results" in locked.meta, false);
+    assert.equal("checkupSummary" in locked.meta, false);
+  }
+
+  // Wrong password stays locked
+  const wrong = store.lookupShareForClient(created.code, {
+    password: "nope",
+    countView: true,
+  });
+  assert.equal(wrong.status, "locked");
+
+  // Correct password unlocks, returns unlockToken, increments viewCount -> 1
+  const unlocked = store.lookupShareForClient(created.code, {
+    password: "Secret2026",
+    countView: true,
+  });
+  assert.equal(unlocked.status, "ok");
+  if (unlocked.status === "ok") {
+    assert.equal(unlocked.snapshot.viewCount, 1);
+    assert.equal(unlocked.snapshot.checkupSummary?.total, 88);
+    assert.ok(unlocked.unlockToken);
+
+    // Subsequent read with unlockToken increments viewCount -> 2
+    const again = store.lookupShareForClient(created.code, {
+      unlockToken: unlocked.unlockToken,
+      countView: true,
+    });
+    assert.equal(again.status, "ok");
+    if (again.status === "ok") {
+      assert.equal(again.snapshot.viewCount, 2);
+    }
+  }
+});
+
+test("workspace event counters accumulate atomically per day and return aggregates", () => {
+  const day = new Date().toISOString().slice(0, 10);
+  const r1 = store.incrementWorkspaceEventCount("export_pdf", day);
+  const r2 = store.incrementWorkspaceEventCount("export_pdf", day);
+  const r3 = store.incrementWorkspaceEventCount("export_docx", day);
+
+  assert.equal(r1.count, 1);
+  assert.equal(r2.count, 2);
+  assert.equal(r3.count, 1);
+
+  const summary = store.getWorkspaceEventCounts(30);
+  assert.equal(summary.totals.export_pdf, 2);
+  assert.equal(summary.totals.export_docx, 1);
+  assert.ok(summary.totalCount >= 3);
+  const todayBucket = summary.byDay.find((b) => b.day === day);
+  assert.equal(todayBucket?.counts.export_pdf, 2);
+  assert.equal(todayBucket?.counts.export_docx, 1);
+});
+
 test("health-triggered periodic prune is throttled and removes an unvisited expired payload", () => {
   const baseNow = Date.now();
   const expiry = new Date(baseNow + 1_000).toISOString();

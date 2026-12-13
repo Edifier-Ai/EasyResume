@@ -58,7 +58,7 @@ const SECTION_OPTIONS: { type: SectionType; label: string; icon: React.ReactNode
   { type: "education", label: "教育经历", icon: <GraduationCap className="size-4" /> },
   { type: "skill", label: "专业技能", icon: <Wrench className="size-4" /> },
   { type: "selfEvaluation", label: "自我评价", icon: <MessageSquare className="size-4" /> },
-  { type: "certificates", label: "证书荣誉", icon: <Trophy className="size-4" /> },
+  { type: "certificates", label: "证书与荣誉", icon: <Trophy className="size-4" /> },
   { type: "custom", label: "自定义模块", icon: <Type className="size-4" /> },
 ];
 
@@ -169,9 +169,6 @@ function BasicsModuleBlock({
           <span className="truncate text-sm font-semibold">基本信息</span>
         </div>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">{summary}</p>
-        <p className="mt-0.5 text-[10px] text-muted-foreground/70">
-          头像 · 基础字段 · 自定义字段 · GitHub
-        </p>
       </div>
       <div className="flex shrink-0 items-center pr-0.5">
         <Button
@@ -247,7 +244,7 @@ function SortableSectionModuleBlock({
         <div className="flex min-w-0 items-center gap-1.5">
           <TitleField section={section} className="truncate text-sm" placeholder="模块标题" />
           {!visible && (
-            <span className="shrink-0 rounded-sm bg-muted px-1 text-[10px] text-muted-foreground">
+            <span className="shrink-0 rounded-sm bg-muted px-1 text-[11px] text-muted-foreground">
               已隐藏
             </span>
           )}
@@ -257,7 +254,7 @@ function SortableSectionModuleBlock({
           {hidden > 0 ? ` · ${hidden} 隐藏` : ""}
         </p>
         {section.type === "custom" && (
-          <span className="mt-0.5 inline-block rounded-sm border border-dashed border-border px-1 text-[10px] text-muted-foreground">
+          <span className="mt-0.5 inline-block rounded-sm border border-dashed border-border px-1 text-[11px] text-muted-foreground">
             自定义模块
           </span>
         )}
@@ -318,7 +315,7 @@ function SortableSectionModuleBlock({
         </Button>
         <ConfirmDialog
           title={`删除「${section.title}」？`}
-          description="确定要删除此模块吗？删除后可点顶部「撤销」找回（撤销栈最多 60 步，刷新页面会清空）。"
+          description="确定要删除此模块吗？删除后可点顶部「撤销」恢复。"
           trigger={
             <Button
               variant="ghost"

@@ -71,7 +71,7 @@ export function TitleField({
       onChange={(e) => renameSection(section.id, e.target.value)}
       className={`min-w-0 flex-1 bg-transparent font-semibold outline-none focus:text-primary ${className ?? ""}`}
       placeholder={placeholder}
-      aria-label="分区标题"
+      aria-label="模块标题"
     />
   );
 }
@@ -155,7 +155,7 @@ function SortableItemRow({
         </Button>
         <ConfirmDialog
           title="删除这条内容？"
-          description="删除后可点顶部「撤销」找回（撤销栈最多 60 步，刷新页面会清空）。"
+          description="删除后可点顶部「撤销」恢复。"
           trigger={
             <Button
               variant="ghost"
@@ -217,7 +217,7 @@ export function SectionCard({ section }: { section: Section }) {
         </Button>
         <ConfirmDialog
           title={`删除「${section.title}」？`}
-          description="确定要删除此模块吗？删除后可点顶部「撤销」找回（撤销栈最多 60 步，刷新页面会清空）。"
+          description="确定要删除此模块吗？删除后可点顶部「撤销」恢复。"
           trigger={
             <Button variant="ghost" size="icon-xs" aria-label="删除模块">
               <Trash2 className="size-3.5 text-destructive" />
@@ -231,17 +231,6 @@ export function SectionCard({ section }: { section: Section }) {
       </div>
 
       <ReviewSuggestionRail resumeId={resumeId} sectionId={section.id} />
-
-      {section.type === "custom" && (
-        <p className="mb-2 text-[11px] text-muted-foreground">
-          自由模块：标题与条目均可自定义，条目正文支持富文本编辑。
-        </p>
-      )}
-      {section.type === "certificates" && (
-        <p className="mb-2 text-[11px] text-muted-foreground">
-          支持文字证书/荣誉与图片作品混排；图片部分不参与文本检测。
-        </p>
-      )}
 
       {section.type === "certificates" ? (
         <CertificatesEditor section={section} />

@@ -1,8 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { AlertTriangle, Loader2, Sparkles, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -10,28 +9,32 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { TextDiffView } from "@/components/shared/TextDiffView";
+import { useGlobalAiConfig } from "@/components/settings/GlobalAiConfigProvider";
 import { useEditor } from "@/lib/store";
 import { useSettings } from "@/lib/settings";
+import { locateResumeTarget } from "@/lib/locate";
 import { htmlToText } from "@/lib/richtext";
+import { redactPiiText } from "@/lib/llm/pii";
 import {
+  buildRewritePrompt,
   rewriteItemText,
   rewriteStructuredHtmlForItem,
   type RewriteResult,
 } from "@/lib/rewrite";
 import type { CheckupIssue } from "@/lib/types";
+import { ReviewRewriteCard } from "./ReviewRewriteCard";
 
 interface RewriteButtonProps {
   issue: CheckupIssue;
   /** 应用成功后回调（用于刷新体检） */
   onApplied?: () => void;
-  /** 可选：打开编辑器内快速 API 配置抽屉 */
+  /** 可选兼容回调；未传时直接打开全局个人 API 密钥配置弹窗 */
   onOpenQuickConfig?: () => void;
 }
 
 /**
- * 「AI 改写」按钮 + 改写前后字词级 Diff 对比 Popover。
- * 不再使用 modal/busy 锁死整页，支持随时关闭或点击取消并通过 AbortSignal 中止请求。
+ * 「AI 改写」按钮 + 统一审阅改写 Popover。
+ * 复用 ReviewRewriteCard 收敛差异对比、真实性确认勾选与无密钥一键复制提示词闭环。
  */
 export function RewriteButton({
   issue,
@@ -45,12 +48,12 @@ export function RewriteButton({
   const apiKey = useSettings((s) => s.apiKey);
   const baseUrl = useSettings((s) => s.baseUrl);
   const model = useSettings((s) => s.model);
+  const { openAiConfig } = useGlobalAiConfig();
 
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<RewriteResult | null>(null);
   const [failed, setFailed] = useState(false);
-  const [riskConfirmed, setRiskConfirmed] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const runIdRef = useRef(0);
 
@@ -66,6 +69,14 @@ export function RewriteButton({
   const itemId = issue.targetItemId;
   const section = resume?.sections.find((s) => s.id === sectionId);
   const item = section?.items.find((i) => i.id === itemId);
+
+  const originalText = item ? htmlToText(item.text) : "";
+  const hasList = Boolean(item && /<(ul|ol|li)\b/i.test(item.text));
+  const promptToCopy = useMemo(() => {
+    if (!originalText.trim()) return "";
+    const { redactedText } = redactPiiText(originalText);
+    return buildRewritePrompt(issue, redactedText, hasList);
+  }, [hasList, issue, originalText]);
 
   if (!resume || !sectionId || !itemId || !issue.rewriteKind) return null;
 
@@ -91,7 +102,6 @@ export function RewriteButton({
     setLoading(true);
     setFailed(false);
     setResult(null);
-    setRiskConfirmed(false);
     try {
       const r = await rewriteItemText({
         issue,
@@ -123,14 +133,7 @@ export function RewriteButton({
   };
 
   const handleApply = () => {
-    if (
-      !result ||
-      result.isDemo ||
-      !item ||
-      (result.warnings.length > 0 && !riskConfirmed)
-    )
-      return;
-    // 走 updateItem 离散 commit，保证一次改写对应一步独立撤销，并保留列表结构
+    if (!result || result.isDemo || !item) return;
     updateItem(sectionId, itemId, {
       text: rewriteStructuredHtmlForItem(result.text),
     });
@@ -145,7 +148,22 @@ export function RewriteButton({
     onApplied?.();
   };
 
-  const originalText = item ? htmlToText(item.text) : "";
+  const handleOpenConfig = () => {
+    setOpen(false);
+    if (onOpenQuickConfig) {
+      onOpenQuickConfig();
+    } else {
+      openAiConfig({
+        reason: "配置个人 API 密钥后可对单条简历正文生成真实改写",
+        returnLabel: "返回继续编辑",
+      });
+    }
+  };
+
+  const handleManualEdit = () => {
+    setOpen(false);
+    locateResumeTarget(sectionId, itemId);
+  };
 
   return (
     <Popover open={open} onOpenChange={handleOpen}>
@@ -155,10 +173,10 @@ export function RewriteButton({
           onClick={(e) => e.stopPropagation()}
           title={
             targetHidden
-              ? "该条目当前隐藏，仍可改写；定位前请在编辑器中显示它"
-              : "AI 改写这条正文"
+              ? "该条目当前隐藏，仍可改写；查看前请在编辑器中开启显示"
+              : "审阅或生成改写建议"
           }
-          className="inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-medium text-primary transition-colors hover:bg-primary/10"
+          className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
         >
           {loading ? (
             <Loader2 className="size-3 animate-spin" />
@@ -169,33 +187,30 @@ export function RewriteButton({
         </button>
       </PopoverTrigger>
       <PopoverContent
-        align="end"
-        className="w-80 p-3"
+        side="left"
+        align="center"
+        collisionPadding={16}
+        className="w-[340px] max-w-[calc(100vw-2rem)] max-h-[min(78dvh,500px)] gap-2 overflow-y-auto p-3"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <p className="flex items-center gap-1 text-xs font-semibold">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5 text-xs font-semibold">
             <Sparkles className="size-3.5 text-primary" />
-            AI 改写
-            {result?.isDemo && (
-              <span className="ml-1 rounded bg-muted px-1 py-0.5 text-[9px] text-muted-foreground">
-                能力预览
-              </span>
-            )}
+            审阅改写
           </p>
           <button
             type="button"
             onClick={() => handleOpen(false)}
             aria-label="关闭改写窗口"
-            className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <X className="size-3.5" />
           </button>
         </div>
 
         {targetHidden && (
-          <p className="mb-2 rounded bg-warning/10 px-2 py-1 text-[11px] text-warning">
-            该条目当前处于隐藏状态，改写会先写回数据，请在编辑器中显示它查看。
+          <p className="mb-2 rounded-md bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning">
+            该条目当前隐藏，应用后会先写入数据，请在编辑器中开启显示后查看。
           </p>
         )}
 
@@ -218,99 +233,44 @@ export function RewriteButton({
 
         {failed && !loading && (
           <div className="space-y-2">
-            <p className="rounded bg-destructive/10 px-2 py-1.5 text-[11px] text-destructive">
-              真实改写失败，请检查网络、接口地址、模型名或 API Key；原文未改变。
+            <p className="rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
+              真实改写失败，请检查网络连接、模型名称或个人 API 密钥；原文未作改动。
             </p>
-            <Button size="sm" variant="outline" className="w-full" onClick={() => void runRewrite()}>
-              重试
-            </Button>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                className="flex-1 text-xs"
+                onClick={() => void runRewrite()}
+              >
+                重试
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                className="flex-1 text-xs"
+                onClick={handleOpenConfig}
+              >
+                检查密钥
+              </Button>
+            </div>
           </div>
         )}
 
         {result && !loading && (
-          <div className="space-y-2">
-            <div>
-              <p className="mb-1 text-[10px] font-medium text-muted-foreground">
-                改写前后对比
-              </p>
-              <div className="max-h-36 overflow-y-auto rounded bg-muted/40 px-2 py-1.5 ring-1 ring-border/70">
-                <TextDiffView
-                  before={originalText || "（空）"}
-                  after={result.text}
-                  className="text-[11px]"
-                />
-              </div>
-            </div>
-            {result.warnings.length > 0 && (
-              <div className="space-y-2 rounded-md border border-warning/40 bg-warning/10 p-2">
-                <p className="flex items-center gap-1 text-[10px] font-semibold text-warning">
-                  <AlertTriangle className="size-3" /> 事实边界需确认
-                </p>
-                <ul className="space-y-1 text-[10px] leading-relaxed text-warning">
-                  {result.warnings.map((warning) => (
-                    <li key={warning}>• {warning}</li>
-                  ))}
-                </ul>
-                <label className="flex cursor-pointer items-start gap-2 text-[10px] leading-relaxed">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 size-3.5 accent-primary"
-                    checked={riskConfirmed}
-                    onChange={(event) => setRiskConfirmed(event.target.checked)}
-                  />
-                  <span>我已核对这些内容确实属实，允许写回简历</span>
-                </label>
-              </div>
-            )}
-            {result.isDemo && (
-              <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-2">
-                <p className="text-[10px] leading-relaxed text-warning">
-                  当前未配置个人 API Key，仅展示改写结构预览，不支持直接写回。
-                </p>
-                {onOpenQuickConfig ? (
-                  <Button
-                    size="sm"
-                    className="w-full"
-                    onClick={() => {
-                      setOpen(false);
-                      onOpenQuickConfig();
-                    }}
-                  >
-                    快捷配置 API Key
-                  </Button>
-                ) : (
-                  <Button size="sm" className="w-full" asChild>
-                    <Link href={`/settings?returnTo=/editor/${resume.id}#ai-config`}>
-                      配置 API Key，生成真实改写
-                    </Link>
-                  </Button>
-                )}
-              </div>
-            )}
-            <div className="flex gap-2 pt-1">
-              {!result.isDemo && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => void runRewrite()}
-                  disabled={loading}
-                >
-                  换一版
-                </Button>
-              )}
-              {!result.isDemo && (
-                <Button
-                  size="sm"
-                  className="flex-1"
-                  onClick={handleApply}
-                  disabled={result.warnings.length > 0 && !riskConfirmed}
-                >
-                  应用
-                </Button>
-              )}
-            </div>
-          </div>
+          <ReviewRewriteCard
+            compact
+            before={originalText || "（空）"}
+            after={result.text}
+            isPreview={result.isDemo}
+            warnings={result.warnings}
+            promptToCopy={promptToCopy}
+            onManualEdit={handleManualEdit}
+            onOpenAiConfig={handleOpenConfig}
+            onRegenerate={result.isDemo ? undefined : () => void runRewrite()}
+            regenerating={loading}
+            onApply={result.isDemo ? undefined : handleApply}
+          />
         )}
       </PopoverContent>
     </Popover>

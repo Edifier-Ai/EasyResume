@@ -50,9 +50,9 @@ export default function ScreeningMethodologyPage() {
         />
 
         <Tldr>
-          「5 种招聘视角」是 5 个 AI 模拟角色（宇宙厂/企鹅厂/福报厂/外企/体制内），
-          各自按不同的关注权重扫读你的简历，给出关键词、第一印象分、过/不过与可落地建议，并支持二/三轮追问。
-          它们不是真人，结论请当信号、不当判决；真实运行需配置个人 API 密钥（无密钥时提供效果预览）。
+          5 种招聘视角首筛包含 5 个大模型模拟角色（宇宙厂、企鹅厂、福报厂、外企、体制内），
+          各自按不同的关注权重扫读简历，输出记住的关键词、第一印象分、通过结果与改进建议，并支持二/三轮追问。
+          它们为虚构模拟角色，结论仅供自查参考；真实运行需配置个人 API 密钥（API Key），无密钥时展示效果预览（未调用模型）。
         </Tldr>
 
         {/* 非真人声明（最重要，置顶） */}
@@ -84,7 +84,7 @@ export default function ScreeningMethodologyPage() {
               "触发真实首筛前，浏览器会先剥离隐藏字段与联系方式，再将脱敏后的经历正文发给你配置的模型",
               "5 种招聘视角按各自的关注权重与扫读时长独立评估，产出关键词、印象分、过/不过与改进建议",
               "5 份结果并排展示，一眼看出「简历在哪种招聘偏好下最容易被卡住」",
-              "首筛后可继续发起二/三轮面试式追问，并把追问挖出的真实事实转入 AI 陪练写回简历",
+              "首筛后可继续发起二/三轮面试式追问，并把追问补充的真实事实转入 AI 简历陪练写回简历",
             ].map((s, i) => (
               <li key={s} className="flex gap-3">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
@@ -124,16 +124,16 @@ export default function ScreeningMethodologyPage() {
         <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-5">
           <SubTitle>怎么正确看待结论</SubTitle>
           <ul className="space-y-1.5 text-sm text-muted-foreground">
-            <li>· 把「过/不过」当信号而非判决：被某个视角卡住，往往说明那类信息没写清。</li>
-            <li>· 重点看「首筛记住的关键词」——那是不是你最想被记住的三个词？</li>
-            <li>· 每条点评都配一条可落地建议，指到具体段落，改完再测看变化。</li>
-            <li>· AI 首筛无法替代真人面试，它只是帮你提前发现简历的「读感」问题。</li>
+            <li>· 把通过结果用作信号参考：被某个视角卡住，往往说明对应维度的信息写得不够明确。</li>
+            <li>· 重点看「首筛记住的关键词」，确认它们与你最希望突出的优势一致。</li>
+            <li>· 每条点评均附具体修改建议并定位到段落，改完后可再次运行核对变化。</li>
+            <li>· 模拟首筛无法替代真人面试，适合作为投递前的读感自查工具。</li>
           </ul>
         </section>
 
         <ContentCta
-          title="体验 5 种招聘视角的模拟首筛"
-          desc="无需注册；未配置个人 API 密钥时可查看明确标注的效果预览，配置密钥后即运行真实 5 视角首筛与追问。"
+          title="体验 5 种招聘视角首筛"
+          desc="无需注册。未配置个人 API 密钥时展示效果预览（未调用模型）；配置密钥后并行运行 5 种招聘视角首筛与追问。"
         />
 
         <RelatedLinks

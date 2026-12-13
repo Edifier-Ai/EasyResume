@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Gauge, MapPin, Scale, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { seoPage } from "@/lib/seo";
 import {
@@ -49,13 +50,20 @@ export default function AiResumeReviewPage() {
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
           updated={updated}
-          method="权重与阈值来自产品外置配置 config.json，规则见 /methodology/resume-checkup"
+          method={
+            <>
+              权重与阈值来自公开规则配置，详情见{" "}
+              <Link href="/methodology/resume-checkup" className="text-primary hover:underline">
+                简历体检方法论
+              </Link>
+            </>
+          }
           article={{ title: "简历体检：停笔即出分，问题指到段落", path: "/ai-resume-review" }}
         />
 
         <Tldr>
-          基础七维体检是跑在你浏览器里的本地规则引擎（开箱免费、不传数据），覆盖表达、证据、完整度、阅读效率、ATS、时间线与篇幅；
-          配置个人 API 密钥后可再开启语义级深度体检与对话改写。请把分数当校准器，不当裁判。
+          基础七维体检是运行在你浏览器本地的规则引擎（永久免费、不上传简历），覆盖表达、证据、完整度、阅读效率、ATS 兼容、时间线与篇幅。
+          配置个人 API 密钥（API Key）后，可开启语义级深度体检与对话改写。请把分数用作自查校准参考。
         </Tldr>
 
         <section className="space-y-4">
@@ -107,25 +115,25 @@ export default function AiResumeReviewPage() {
           <ul className="space-y-2 text-sm text-foreground/90">
             <li className="flex gap-2">
               <Scale className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              分数是「写法与结构」的体检，不是「你这个人能力」的评判。低分 ≠ 你不优秀。
+              分数反映写法与结构清晰度，与你的真实工作能力无直接等同关系。
             </li>
             <li className="flex gap-2">
               <Gauge className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              规则基于常见招聘场景的归纳，无法覆盖所有行业与岗位的特殊性（如学术 CV、创意作品集）。
+              规则基于常见招聘场景归纳，无法覆盖学术 CV、创意作品集等全部特殊行业格式。
             </li>
             <li className="flex gap-2">
               <MapPin className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              「表达可信度」是启发式判断，可能有误判——真正由你亲笔、但句式工整的内容也可能被标。最终以你的判断为准。
+              「表达可信度」基于规则启发判断，可能出现误报；亲笔撰写但句式工整的内容也可能被提醒，最终以你本人判断为准。
             </li>
           </ul>
           <p className="text-sm text-muted-foreground">
-            把体检当「校准器」而不是「裁判」：它帮你发现盲区，但改不改、怎么改，决定权在你。
+            体检结果用于协助发现盲区，具体是否采纳与如何修改均由你决定。
           </p>
         </section>
 
         <ContentCta
           title="给你的简历做一次免费体检"
-          desc="本地七维体检开箱免费、无需注册；配置个人 API 密钥后还能开启 5 种招聘视角的真实 AI 首筛与深度改写。"
+          desc="本地七维体检永久免费、无需注册；配置个人 API 密钥后还能开启 5 种招聘视角首筛、深度体检与对话改写。"
         />
 
         <RelatedLinks

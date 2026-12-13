@@ -7,8 +7,10 @@ import type {
   Section,
 } from "../types";
 import { htmlToText } from "../richtext";
+import { formatTotalPenaltyLabel } from "../copy";
 import config from "./config.json";
 import {
+  evaluateAts,
   evaluateCompleteness,
   evaluateReadability,
   type ObjectiveDimensionResult,
@@ -127,7 +129,7 @@ function buildObjectiveFacts(resume: Resume): ObjectiveResumeFacts {
 }
 
 function materializeObjectiveResult(
-  dimension: "completeness" | "readability",
+  dimension: "completeness" | "readability" | "ats",
   result: ObjectiveDimensionResult
 ) {
   return {
@@ -139,6 +141,39 @@ function materializeObjectiveResult(
       id: nextIssueId(),
       dimension,
     })),
+  };
+}
+
+/** 将维度原始扣分折算为对体检总分的加权影响（最小 1 分） */
+export function toTotalScorePenalty(
+  dimensionPenalty: number,
+  dimensionWeight: number
+): number {
+  if (!Number.isFinite(dimensionPenalty) || dimensionPenalty <= 0 || dimensionWeight <= 0) {
+    return 0;
+  }
+  return Math.max(1, Math.round(dimensionPenalty * dimensionWeight));
+}
+
+/** 统一输出面向用户的扣分标签：总分 -N */
+export function formatIssuePenaltyLabel(
+  issue: Pick<CheckupIssue, "penalty" | "penaltyLabel">
+): string | null {
+  if (issue.penaltyLabel) return issue.penaltyLabel;
+  if (typeof issue.penalty === "number" && issue.penalty > 0) {
+    return formatTotalPenaltyLabel(issue.penalty);
+  }
+  return null;
+}
+
+function attachTotalPenalty(issue: CheckupIssue, weight: number): CheckupIssue {
+  if (typeof issue.penalty !== "number" || issue.penalty <= 0) return issue;
+  const totalImpact = toTotalScorePenalty(issue.penalty, weight);
+  return {
+    ...issue,
+    dimensionPenalty: issue.dimensionPenalty ?? issue.penalty,
+    penalty: totalImpact,
+    penaltyLabel: formatTotalPenaltyLabel(totalImpact),
   };
 }
 
@@ -161,8 +196,6 @@ const PENALTY = {
   noAnchor: 4,
   symmetry: 12,
   weakVerbNoNumber: 8,
-  atsTwoColumn: 30,
-  atsSidebarContact: 8,
   timelineError: 30,
   timelineWarn: 18,
   timelineInfo: 5,
@@ -224,12 +257,12 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
   }
   penalty += Math.min(PENALTY.buzzCap, buzzTotal * PENALTY.buzzPerHit);
 
-  // 过度形容词
+  // 过度形容词（单条命中 >= 2 处才计入扣分并提示，避免隐性扣分却无问题条目）
   let adjTotal = 0;
   for (const it of scanItems) {
     const hits = Array.from(new Set(OVER_ADJECTIVES.filter((w) => it.text.includes(w))));
-    adjTotal += hits.length;
     if (hits.length >= 2) {
+      adjTotal += hits.length;
       issues.push({
         id: nextIssueId(),
         dimension: "aiTaste",
@@ -311,7 +344,12 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
     }
   }
 
-  return { score: clampScore(100 - penalty), issues };
+  const score = clampScore(100 - penalty);
+  const summary =
+    score === 100
+      ? "表达具体克制，未发现空泛黑话、堆砌形容词或模板化句式"
+      : `发现 ${issues.length} 处空泛表达或缺少基线的问题，替换为具体事实可明显提分`;
+  return { score, summary, issues };
 }
 
 // ---------------------------------------------------------------------------
@@ -347,15 +385,21 @@ function detectQuantification(items: FlatItem[]) {
       message: "工作/项目/实习经历缺少可评估正文；先写清动作、对象和产出，再判断成果证据",
       penalty: 50,
     });
-    return { score: 50, issues };
+    return {
+      score: 50,
+      summary: "工作/项目/实习经历缺少可评估正文，补充具体经历后可准确评分",
+      issues,
+    };
   }
 
   let weakWithoutEvidence = 0;
   let itemsWithEvidence = 0;
+  const itemsWithoutEvidence: FlatItem[] = [];
 
   for (const it of contentItems) {
     const hasEvidence = hasOutcomeEvidence(it.text);
     if (hasEvidence) itemsWithEvidence += 1;
+    else itemsWithoutEvidence.push(it);
     const weakHit = findWeakVerb(it.text, configuredWeakVerbs);
     if (weakHit && !hasEvidence) {
       weakWithoutEvidence += 1;
@@ -377,43 +421,66 @@ function detectQuantification(items: FlatItem[]) {
   const target = config.quantification.minNumericRatio;
   let score = clampScore((ratio / target) * 100);
   score = clampScore(score - weakWithoutEvidence * 8);
-  return { score: clampScore(score), issues };
+
+  if (score < 100 && issues.length === 0) {
+    const firstGap = itemsWithoutEvidence[0];
+    issues.push({
+      id: nextIssueId(),
+      dimension: "quantification",
+      severity: "warn",
+      message: `${itemsWithoutEvidence.length}/${contentItems.length} 段经历缺少可核对的成果、规模或交付证据，补充具体产出可提升说服力`,
+      targetSectionId: firstGap?.sectionId,
+      targetItemId: firstGap?.itemId,
+      penalty: 100 - score,
+    });
+  }
+
+  const summary =
+    score === 100
+      ? "核心经历普遍包含可核对的产出、范围或前后对比证据"
+      : `${itemsWithEvidence}/${contentItems.length} 段经历具备可核对成果证据，建议为其余经历补充产出或规模`;
+  return { score: clampScore(score), summary, issues };
 }
 
 // ---------------------------------------------------------------------------
-// 3. ATS 解析风险检测（模板结构静态分析）
+// 3. ATS 解析风险检测（模板结构 + 非纯文本元素静态分析）
 // ---------------------------------------------------------------------------
 
-function detectAts(resume: Resume) {
-  const issues: CheckupIssue[] = [];
-  // 多栏（侧栏）模板：左右栏顺序对 ATS 不友好。modern/sidebar-left/sidebar-right 同口径
-  const isTwoColumn = ["modern", "sidebar-left", "sidebar-right"].includes(resume.meta.templateId);
+const ATS_DECORATIVE_SYMBOL_RE =
+  /[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}★☆◆◇■□▲△▼▽▶▷➤➢✔✘]/gu;
 
-  if (isTwoColumn) {
-    issues.push({
-      id: nextIssueId(),
-      dimension: "ats",
-      severity: "warn",
-      message: "双栏排版：部分 ATS 会错乱解析左右栏顺序，投递传统大厂建议用经典单栏",
-      penalty: PENALTY.atsTwoColumn,
-    });
-    issues.push({
-      id: nextIssueId(),
-      dimension: "ats",
-      severity: "info",
-      message: "联系方式位于侧栏，个别 ATS 可能漏读，建议经典模板投递",
-      penalty: PENALTY.atsSidebarContact,
-    });
-    return { score: 62, issues };
-  }
+function detectAts(resume: Resume, items: FlatItem[]) {
+  const hasVisiblePhoto = Boolean(
+    resume.basics.photo?.trim() && (resume.basics.photoConfig?.visible ?? true)
+  );
+  const imageOnlyCertificateCount = resume.sections
+    .filter((section) => section.type === "certificates" && (section.visible ?? true))
+    .flatMap((section) => section.items)
+    .filter(
+      (item) =>
+        (item.visible ?? true) &&
+        Boolean(item.photoUrl?.trim()) &&
+        !item.heading?.trim() &&
+        !htmlToText(item.text || "").trim()
+    ).length;
 
-  issues.push({
-    id: nextIssueId(),
-    dimension: "ats",
-    severity: "info",
-    message: "单栏结构对 ATS 更友好，左右栏串行风险低",
-  });
-  return { score: 95, issues };
+  const textPool = [
+    isFieldVisible(resume, "summary") ? htmlToText(resume.basics.summary || "") : "",
+    ...items.map((item) => `${item.heading ?? ""} ${item.text}`),
+  ].join("\n");
+  const decorativeSymbolSamples = Array.from(
+    new Set(textPool.match(ATS_DECORATIVE_SYMBOL_RE) ?? [])
+  );
+
+  return materializeObjectiveResult(
+    "ats",
+    evaluateAts({
+      templateId: resume.meta.templateId,
+      hasVisiblePhoto,
+      imageOnlyCertificateCount,
+      decorativeSymbolSamples,
+    })
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -609,7 +676,12 @@ function detectTimeline(_resume: Resume, items: FlatItem[]) {
   }
 
   const penalty = issues.reduce((acc, i) => acc + (i.penalty ?? timelinePenalty(i.severity)), 0);
-  return { score: clampScore(100 - penalty), issues };
+  const score = clampScore(100 - penalty);
+  const summary =
+    score === 100
+      ? "各段经历起止时间连贯，未发现倒挂、异常未来日期或未说明空窗"
+      : `发现 ${issues.length} 处时间线异常或空窗，建议核对起止日期`;
+  return { score, summary, issues };
 }
 
 // ---------------------------------------------------------------------------
@@ -626,13 +698,22 @@ function detectLength(resume: Resume, items: FlatItem[]) {
     summaryLen + items.reduce((acc, it) => acc + effectiveTextLength(it.text), 0);
 
   const pages = totalChars / charsPerPage;
-  const tooLong = pages > idealPages + 0.2;
+  const maxOnePageThreshold = idealPages + 0.2;
+  const tooLong = pages > maxOnePageThreshold;
+
+  let score: number;
+  if (pages <= maxOnePageThreshold) score = 100;
+  else if (pages <= 1.4) score = 80;
+  else if (pages <= 1.7) score = 60;
+  else score = 40;
+
   if (tooLong) {
     issues.push({
       id: nextIssueId(),
       dimension: "length",
       severity: pages > config.length.warnPages ? "error" : "warn",
       message: `当前内容约 ${pages.toFixed(1)} 页，应届/初级岗位建议压缩至 ${idealPages} 页`,
+      penalty: 100 - score,
     });
   } else if (totalChars < 120) {
     issues.push({
@@ -643,16 +724,13 @@ function detectLength(resume: Resume, items: FlatItem[]) {
     });
   }
 
-  let score: number;
-  if (pages <= idealPages) score = 100;
-  else if (pages <= 1.3) score = 80;
-  else if (pages <= 1.6) score = 60;
-  else score = 40;
-
-  if (tooLong && issues.length > 0) {
-    issues[0].penalty = 100 - score;
-  }
-  return { score: clampScore(score), issues };
+  const summary =
+    score === 100
+      ? totalChars < 120
+        ? "当前正文篇幅偏少，建议补充完整经历细节"
+        : `当前内容约 ${Math.max(0.1, pages).toFixed(1)} 页，篇幅控制在一页纸舒适范围内`
+      : `当前内容约 ${pages.toFixed(1)} 页，超出推荐的一页纸篇幅`;
+  return { score: clampScore(score), summary, issues };
 }
 
 // ---------------------------------------------------------------------------
@@ -703,14 +781,19 @@ export function runCheckup(
       "readability",
     ];
     const weightSum = snippetOrder.reduce((sum, d) => sum + weights[d], 0);
-    const dimensions: DimensionScore[] = snippetOrder.map((d) => ({
-      dimension: d,
-      score: snippetDims[d].score,
-      weight: weights[d] / weightSum,
-      issues: snippetDims[d].issues,
-      summary: snippetDims[d].summary,
-      facets: snippetDims[d].facets,
-    }));
+    const dimensions: DimensionScore[] = snippetOrder.map((d) => {
+      const normalizedWeight = weights[d] / weightSum;
+      return {
+        dimension: d,
+        score: snippetDims[d].score,
+        weight: normalizedWeight,
+        issues: snippetDims[d].issues.map((issue) =>
+          attachTotalPenalty(issue, normalizedWeight)
+        ),
+        summary: snippetDims[d].summary,
+        facets: snippetDims[d].facets,
+      };
+    });
     const total = clampScore(
       dimensions.reduce((acc, d) => acc + d.score * d.weight, 0)
     );
@@ -735,7 +818,7 @@ export function runCheckup(
     quantification: detectQuantification(items),
     completeness: detectCompleteness(objectiveFacts),
     readability: detectReadability(objectiveFacts),
-    ats: detectAts(resume),
+    ats: detectAts(resume, items),
     timeline: detectTimeline(resume, items),
     length: detectLength(resume, items),
   };
@@ -754,7 +837,7 @@ export function runCheckup(
     dimension: d,
     score: dims[d].score,
     weight: weights[d],
-    issues: dims[d].issues,
+    issues: dims[d].issues.map((issue) => attachTotalPenalty(issue, weights[d])),
     summary: dims[d].summary,
     facets: dims[d].facets,
   }));

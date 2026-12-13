@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Hero } from "@/components/home/landing/Hero";
 import { TryCheckup } from "@/components/home/landing/TryCheckup";
 import { Features } from "@/components/home/landing/Features";
+import { FreePromise } from "@/components/home/landing/FreePromise";
 import { Faq } from "@/components/home/landing/Faq";
 import { ClosingCta } from "@/components/home/landing/Closing";
 import { JsonLd, softwareApplicationJsonLd } from "@/lib/jsonld";
@@ -17,13 +18,13 @@ export const metadata: Metadata = {
     absolute: "免费在线简历制作 · 简历体检 · ATS 优化｜Easy Resume AI 简历陪练",
   },
   description:
-    "免费在线简历制作与隐私优先的 AI 简历陪练：编辑器、12 套模板、本地七维体检、JD 关键词匹配、PDF/OCR 导入与导出开箱免费；配置个人 API 密钥后可用 5 种招聘视角真实首筛、深度体检与对话改写。简历只存浏览器本地，无需注册。",
+    "免费在线简历制作与隐私优先的 AI 简历陪练：编辑、12 套模板、本地七维体检、JD 关键词匹配与 PDF/DOCX/JSON/Markdown 无水印导出永久免费；配置个人 API 密钥后可用深度体检、对话改写、JD 语义分析、5 种招聘视角首筛与追问、求职配套文案与双语翻译。",
   alternates: { canonical: "/" },
   authors: [{ name: SITE_AUTHOR }],
   openGraph: {
     title: `免费在线简历制作 · 简历体检｜${SITE_NAME} ${SITE_NAME_ZH}`,
     description:
-      "编辑器、12 套模板、本地七维体检、JD 匹配与 PDF/OCR 导入导出开箱免费；配置个人 API 密钥后解锁 5 种招聘视角首筛与深度改写。数据只存本地，无需注册。",
+      "编辑器、12 套模板、本地七维体检、JD 匹配与 PDF/DOCX/JSON/Markdown 无水印导出永久免费；配置个人 API 密钥后可用 5 种招聘视角首筛、深度体检与对话改写。",
     url: "/",
     siteName: `${SITE_NAME} · ${SITE_NAME_ZH}`,
     type: "website",
@@ -34,7 +35,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `免费在线简历制作 · 简历体检｜${SITE_NAME} ${SITE_NAME_ZH}`,
     description:
-      "编辑器、12 套模板、本地七维体检、JD 匹配与 PDF/OCR 导入导出开箱免费；配置个人 API 密钥后解锁 5 种招聘视角首筛与深度改写。无需注册。",
+      "编辑器、12 套模板、本地七维体检、JD 匹配与 PDF/DOCX/JSON/Markdown 无水印导出永久免费；配置个人 API 密钥后可用 5 种招聘视角首筛、深度体检与对话改写。",
     images: [SITE_OG_IMAGE],
   },
 };
@@ -47,6 +48,7 @@ export default function Home() {
       <Hero />
       <TryCheckup />
       <Features />
+      <FreePromise />
       <Faq />
       <ClosingCta />
     </div>

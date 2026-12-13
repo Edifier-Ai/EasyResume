@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, UserRound, FlaskConical, Zap } from "lucide-react";
+import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, Lock, UserRound, FlaskConical, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { JsonLd, articleJsonLd } from "@/lib/jsonld";
@@ -86,8 +86,8 @@ export function Byline({
 }: {
   /** 最近更新时间（YYYY-MM-DD） */
   updated: string;
-  /** 测试/产出方法一句话 */
-  method?: string;
+  /** 测试/产出方法一句话（支持内嵌 Next Link） */
+  method?: React.ReactNode;
   author?: string;
   /**
    * 传入即在署名条旁注入 Article JSON-LD（结构化数据统一出口）。
@@ -124,8 +124,9 @@ export function Byline({
           <CalendarDays className="size-3.5" /> 更新于 {updated}
         </span>
         {method ? (
-          <span className="inline-flex items-center gap-1.5">
-            <FlaskConical className="size-3.5" /> {method}
+          <span className="inline-flex flex-wrap items-center gap-1.5">
+            <FlaskConical className="size-3.5 shrink-0" />
+            <span>{method}</span>
           </span>
         ) : null}
       </div>
@@ -133,10 +134,10 @@ export function Byline({
   );
 }
 
-/** 页底 CTA：导流到编辑器（支持携带 ?template= / ?example= 上下文） */
+/** 页底 CTA：导流到我的简历（支持携带 ?template= / ?example= 上下文） */
 export function ContentCta({
   title = "现在，免费做一份能过筛的简历",
-  desc = "编辑器、12 套模板与本地七维体检开箱免费，数据只存你的浏览器；配置个人 API 密钥后可开启 5 种招聘视角的真实 AI 首筛。",
+  desc = "编辑器、12 套模板、本地七维体检与 PDF / DOCX / JSON / Markdown 导出永久免费；配置个人 API 密钥后可开启 5 种招聘视角首筛。",
   href = "/dashboard",
   buttonLabel = "免费制作简历",
 }: {
@@ -154,6 +155,14 @@ export function ContentCta({
           {buttonLabel} <ArrowRight className="size-4" />
         </Link>
       </Button>
+      <p className="mt-3 text-xs text-muted-foreground">
+        <Link
+          href="/privacy"
+          className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
+        >
+          <Lock className="size-3" aria-hidden /> 隐私与本地保存说明
+        </Link>
+      </p>
     </div>
   );
 }

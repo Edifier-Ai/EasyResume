@@ -34,7 +34,14 @@ export default function ResumeExamplesPage() {
       <div className="mx-auto max-w-4xl space-y-10 px-4 py-12">
         <Byline
           updated={updated}
-          method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements"
+          method={
+            <>
+              示例为虚构范文，量化写法见{" "}
+              <Link href="/guides/quantify-achievements" className="text-primary hover:underline">
+                成果量化指南
+              </Link>
+            </>
+          }
           article={{ title: "完整简历示例：看懂一份好简历长什么样", path: "/resume-examples" }}
         />
 
@@ -89,7 +96,7 @@ export default function ResumeExamplesPage() {
 
         <ContentCta
           title="参考范文，免费做你自己的简历"
-          desc="编辑、12 套模板与本地七维体检开箱免费，数据只存本地；配置个人 API 密钥后可接 5 种招聘视角首筛。"
+          desc="编辑、12 套模板与本地七维体检永久免费；配置个人 API 密钥（API Key）后可开启 5 种招聘视角首筛。"
         />
 
         <RelatedLinks

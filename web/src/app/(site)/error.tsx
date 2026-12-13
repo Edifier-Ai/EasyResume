@@ -24,10 +24,9 @@ export default function Error({
   return (
     <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
       <CircleAlert className="size-10 text-destructive" aria-hidden />
-      <h1 className="mt-5 text-xl font-bold">页面出了点小状况</h1>
-      <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-        别慌——你的简历数据都保存在浏览器本地，不会因为这个错误丢一个字。
-        先重试一次，多半就能缓过来。
+      <h1 className="mt-5 text-xl font-bold">页面加载出现异常</h1>
+      <p className="mt-2 max-w-md text-sm leading-relaxed text-foreground/80">
+        你的简历数据保存在浏览器本地，不会因页面异常丢失。请点击重试，或返回我的简历列表。
       </p>
       {error.digest ? (
         <p className="mt-2 text-xs text-muted-foreground/70">

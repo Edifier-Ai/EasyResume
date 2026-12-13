@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Lock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FadeIn } from "@/components/shared/Animated";
 import { AGENT_DISCLAIMER } from "@/lib/agents";
@@ -17,18 +17,24 @@ export function ClosingCta() {
             投递之前，先过自己这一关
           </h2>
           <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
-            先用免费编辑器与本地七维体检把简历写扎实，再配置个人 API 密钥启用 5 种招聘视角首筛替你把关。
+            先用永久免费的编辑器与本地七维体检打磨内容，再按需配置个人 API 密钥运行 5 种招聘视角首筛。
           </p>
           <div className="mt-8">
             <Button size="lg" asChild className="h-11 px-7 text-base">
               <Link href="/dashboard">
-                进入工作台 <ArrowRight className="size-4" />
+                进入我的简历 <ArrowRight className="size-4" />
               </Link>
             </Button>
           </div>
-          <p className="mt-4 text-xs text-muted-foreground">
-            无需注册 · 数据只存浏览器本地 · 无密钥可看效果预览，配置后运行真实 AI
-          </p>
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <span>永久免费无水印 · 无需注册 · 无密钥可看效果预览（未调用模型）</span>
+            <Link
+              href="/privacy"
+              className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
+            >
+              <Lock className="size-3" aria-hidden /> 隐私与本地保存说明
+            </Link>
+          </div>
         </FadeIn>
       </div>
     </section>

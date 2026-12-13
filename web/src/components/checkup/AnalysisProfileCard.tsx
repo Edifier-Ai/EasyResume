@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   ChartSpline,
   CheckCircle2,
+  Info,
   MapPin,
   SlidersHorizontal,
 } from "lucide-react";
@@ -32,12 +33,16 @@ const SHORT_LABELS: Record<CheckupDimensionId, string> = {
   length: "篇幅",
 };
 
+const RADAR_CX = 98;
+const RADAR_CY = 92;
+const RADAR_RADIUS = 50;
+
 function radarPoint(index: number, count: number, ratio: number) {
   const angle = -Math.PI / 2 + (index * Math.PI * 2) / count;
-  const radius = 72 * ratio;
+  const radius = RADAR_RADIUS * ratio;
   return {
-    x: 110 + Math.cos(angle) * radius,
-    y: 106 + Math.sin(angle) * radius,
+    x: RADAR_CX + Math.cos(angle) * radius,
+    y: RADAR_CY + Math.sin(angle) * radius,
   };
 }
 
@@ -61,8 +66,8 @@ function DimensionRadar({ dimensions }: { dimensions: DimensionScore[] }) {
   return (
     <svg
       aria-hidden="true"
-      viewBox="0 0 220 214"
-      className="mx-auto aspect-square w-full max-w-[190px] overflow-visible"
+      viewBox="0 0 196 184"
+      className="mx-auto w-full max-w-[196px] overflow-visible"
     >
       {[0.25, 0.5, 0.75, 1].map((ratio) => (
         <polygon
@@ -76,13 +81,14 @@ function DimensionRadar({ dimensions }: { dimensions: DimensionScore[] }) {
       ))}
       {dimensions.map((dimension, index) => {
         const end = radarPoint(index, dimensions.length, 1);
-        const label = radarPoint(index, dimensions.length, 1.24);
-        const anchor = label.x < 96 ? "end" : label.x > 124 ? "start" : "middle";
+        const label = radarPoint(index, dimensions.length, 1.28);
+        const anchor =
+          label.x < RADAR_CX - 12 ? "end" : label.x > RADAR_CX + 12 ? "start" : "middle";
         return (
           <g key={dimension.dimension}>
             <line
-              x1="110"
-              y1="106"
+              x1={RADAR_CX}
+              y1={RADAR_CY}
               x2={end.x}
               y2={end.y}
               stroke="currentColor"
@@ -91,9 +97,10 @@ function DimensionRadar({ dimensions }: { dimensions: DimensionScore[] }) {
             />
             <text
               x={label.x}
-              y={label.y + 3}
+              y={label.y + 4}
               textAnchor={anchor}
-              className="fill-muted-foreground text-[9px]"
+              fontSize={12}
+              className="fill-muted-foreground text-xs font-medium"
             >
               {SHORT_LABELS[dimension.dimension]}
             </text>
@@ -131,10 +138,29 @@ function issueRank(issue: CheckupIssue) {
   return severity + (issue.penalty ?? 0);
 }
 
+function explainBelowFullScore(dimension: DimensionScore): string {
+  if (dimension.summary?.trim()) return dimension.summary.trim();
+  const notes = dimension.issues.map((issue) => issue.message.trim()).filter(Boolean);
+  const deficit = Math.max(1, 100 - dimension.score);
+  if (dimension.dimension === "ats") {
+    const prefix = notes[0] ? `${notes[0]}；` : "";
+    return `${prefix}未达满分（-${deficit} 分）：静态规则仅检查版式结构，导出后仍需核对 PDF 文字层与解析顺序`;
+  }
+  if (notes.length > 0) {
+    return `${notes.join("；")}（当前 ${dimension.score} 分，距满分差 ${deficit} 分）`;
+  }
+  return `当前得分 ${dimension.score} 分（距满分差 ${deficit} 分），仍存在细项扣分或可优化空间`;
+}
+
 function fallbackSummary(dimension: DimensionScore) {
   const actionable = dimension.issues.filter((issue) => !isPositiveNote(issue));
-  if (actionable.length === 0) return "当前规则未发现需要处理的问题";
-  return `发现 ${actionable.length} 处可核对问题，点击维度查看证据与建议`;
+  if (actionable.length > 0) {
+    return `发现 ${actionable.length} 处可核对问题，点击维度查看证据与建议`;
+  }
+  if (dimension.score < 100) {
+    return explainBelowFullScore(dimension);
+  }
+  return "各项检查均已通过（100 分）";
 }
 
 interface AnalysisProfileCardProps {
@@ -163,6 +189,10 @@ export function AnalysisProfileCard({
     .slice()
     .sort((a, b) => issueRank(b) - issueRank(a))
     .slice(0, 3);
+  const belowFullDimensions = report.dimensions.filter((dimension) => dimension.score < 100);
+  const focusedBelowFull = Boolean(
+    focusedDimension && selectedDimension && selectedDimension.score < 100
+  );
 
   const chooseDimension = (dimension: CheckupDimensionId) => {
     onFocusDimension(focusedDimension === dimension ? null : dimension);
@@ -182,25 +212,25 @@ export function AnalysisProfileCard({
             <h3 id="checkup-profile-title" className="text-xs font-semibold">
               七维分析画像
             </h3>
-            <Badge variant="secondary" className="h-4 px-1.5 text-[9px]">
+            <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
               本地规则 · 实时
             </Badge>
             {report.methodologyVersion && (
-              <span className="text-[9px] text-muted-foreground">
+              <span className="text-[11px] text-muted-foreground">
                 v{report.methodologyVersion}
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">
-            图表只反映简历写法与结构，不推断人格或候选人能力。
+          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            仅反映简历写法与结构，不评价个人能力。
           </p>
         </div>
-        <span className="shrink-0 rounded-full bg-muted px-2 py-1 text-[10px] tabular-nums text-muted-foreground">
+        <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-1 text-xs tabular-nums text-muted-foreground">
           {actionableIssues.length} 处待处理
         </span>
       </div>
 
-      <div className="mt-2.5 grid gap-2.5 @min-[390px]:grid-cols-[150px_minmax(0,1fr)] @min-[390px]:items-center">
+      <div className="mt-2.5 grid gap-2.5 @min-[450px]:grid-cols-[172px_minmax(0,1fr)] @min-[450px]:items-center">
         <DimensionRadar dimensions={report.dimensions} />
         <div className="space-y-1" aria-label="七个体检维度分数">
           {report.dimensions.map((dimension) => {
@@ -215,13 +245,13 @@ export function AnalysisProfileCard({
                 aria-label={`${label} ${dimension.score} 分，权重 ${Math.round(dimension.weight * 100)}%，${issueCount} 处问题`}
                 onClick={() => chooseDimension(dimension.dimension)}
                 className={cn(
-                  "grid w-full grid-cols-[70px_minmax(0,1fr)_34px] items-center gap-x-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  "grid w-full grid-cols-[112px_minmax(40px,1fr)_30px] items-center gap-x-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active && "bg-primary/[0.08] ring-1 ring-primary/25"
                 )}
               >
-                <span className="truncate text-[10px] font-medium">
-                  {label}
-                  <span className="ml-1 text-[9px] font-normal text-muted-foreground">
+                <span className="inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap text-xs font-medium">
+                  <span className="whitespace-nowrap">{label}</span>
+                  <span className="shrink-0 whitespace-nowrap text-[11px] font-normal tabular-nums text-muted-foreground">
                     {Math.round(dimension.weight * 100)}%
                   </span>
                 </span>
@@ -235,7 +265,7 @@ export function AnalysisProfileCard({
                   <AnimatedBar value={dimension.score} className="h-1.5" />
                 </span>
                 <span
-                  className="text-right text-[10px] font-semibold tabular-nums"
+                  className="shrink-0 whitespace-nowrap text-right text-xs font-semibold tabular-nums"
                   style={{ color: `var(${scoreTextColor(dimension.score)})` }}
                 >
                   {dimension.score}
@@ -247,33 +277,33 @@ export function AnalysisProfileCard({
       </div>
 
       {selectedDimension && (
-        <div className="mt-2.5 rounded-lg border border-border/70 bg-muted/25 p-2">
+        <div className="mt-2.5 rounded-lg border border-border/70 bg-muted/25 p-2.5">
           <div className="flex items-center gap-2">
             <SlidersHorizontal className="size-3.5 shrink-0 text-primary" />
-            <p className="text-[11px] font-semibold">
+            <p className="text-xs font-semibold">
               {DIMENSION_LABELS[selectedDimension.dimension]} · {selectedDimension.score} 分
             </p>
             <button
               type="button"
               onClick={() => onFocusDimension(null)}
               className={cn(
-                "ml-auto text-[10px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline",
+                "ml-auto shrink-0 whitespace-nowrap text-xs text-muted-foreground underline-offset-2 hover:text-foreground hover:underline",
                 !focusedDimension && "invisible"
               )}
             >
               查看全部
             </button>
           </div>
-          <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
-            {selectedDimension.summary ?? fallbackSummary(selectedDimension)}
+          <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+            {selectedDimension.summary?.trim() || fallbackSummary(selectedDimension)}
           </p>
           {selectedDimension.facets && selectedDimension.facets.length > 0 && (
-            <div className="mt-2 grid gap-1.5 @min-[390px]:grid-cols-3">
+            <div className="mt-2 grid gap-1.5 @min-[450px]:grid-cols-3">
               {selectedDimension.facets.map((facet) => (
                 <div key={facet.id} className="rounded-md bg-background/75 px-2 py-1.5">
-                  <div className="flex items-center justify-between gap-2 text-[9px]">
-                    <span className="truncate text-muted-foreground">{facet.label}</span>
-                    <span className="font-semibold tabular-nums">{facet.score}</span>
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="min-w-0 truncate text-muted-foreground">{facet.label}</span>
+                    <span className="shrink-0 font-semibold tabular-nums">{facet.score}</span>
                   </div>
                   <span
                     role="progressbar"
@@ -292,11 +322,11 @@ export function AnalysisProfileCard({
       )}
 
       <div className="mt-2.5 border-t border-border/60 pt-2">
-        <div className="mb-1.5 flex items-center gap-1.5">
-          <p className="text-[11px] font-semibold">
+        <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
+          <p className="text-xs font-semibold">
             {focusedDimension ? "该维度建议" : "优先建议"}
           </p>
-          <span className="text-[9px] text-muted-foreground">先处理影响最大的 3 项</span>
+          <span className="text-[11px] text-muted-foreground">先处理影响最大的 3 项</span>
         </div>
         {priorityIssues.length > 0 ? (
           <div className="space-y-1.5">
@@ -305,12 +335,12 @@ export function AnalysisProfileCard({
               return (
                 <div
                   key={issue.id}
-                  className="rounded-lg border border-border/70 bg-card/70 px-2 py-1.5"
+                  className="rounded-lg border border-border/70 bg-card/70 px-2.5 py-2"
                 >
-                  <div className="flex items-start gap-1.5">
+                  <div className="flex items-start gap-2">
                     <span
                       className={cn(
-                        "mt-1 size-1.5 shrink-0 rounded-full",
+                        "mt-1.5 size-1.5 shrink-0 rounded-full",
                         issue.severity === "error"
                           ? "bg-destructive"
                           : issue.severity === "warn"
@@ -319,21 +349,21 @@ export function AnalysisProfileCard({
                       )}
                     />
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                        <Badge variant="outline" className="h-4 px-1 text-[8px]">
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                        <Badge variant="outline" className="h-5 px-1.5 text-[11px]">
                           {DIMENSION_LABELS[issue.dimension]}
                         </Badge>
                         {typeof issue.penalty === "number" && issue.penalty > 0 && (
-                          <span className="text-[9px] tabular-nums text-muted-foreground">
-                            维度影响 -{issue.penalty}
+                          <span className="shrink-0 whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                            总分 -{issue.penalty}
                           </span>
                         )}
                       </div>
-                      <p className="mt-1 text-[10px] leading-relaxed text-foreground/90">
+                      <p className="mt-1 text-xs leading-relaxed text-foreground/90">
                         {issue.message}
                       </p>
                       {issue.highlight && (
-                        <p className="mt-1 line-clamp-2 border-l-2 border-primary/35 pl-1.5 text-[9px] leading-relaxed text-muted-foreground">
+                        <p className="mt-1 line-clamp-2 border-l-2 border-primary/35 pl-1.5 text-[11px] leading-relaxed text-muted-foreground">
                           原文：{issue.highlight}
                         </p>
                       )}
@@ -343,7 +373,7 @@ export function AnalysisProfileCard({
                         <button
                           type="button"
                           onClick={() => onApplyQuickFix(issue)}
-                          className="inline-flex min-h-7 items-center gap-1 rounded-md bg-primary px-2 text-[9px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
+                          className="inline-flex min-h-7 items-center gap-1 rounded-md bg-primary px-2 text-[11px] font-medium text-primary-foreground transition-opacity hover:opacity-90"
                         >
                           <CheckCircle2 className="size-3" />
                           {quickFix.label}
@@ -354,13 +384,13 @@ export function AnalysisProfileCard({
                         <button
                           type="button"
                           onClick={() => onLocateIssue(issue)}
-                          className="inline-flex min-h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[9px] font-medium transition-colors hover:bg-muted"
+                          className="inline-flex min-h-7 items-center gap-1 rounded-md border border-border bg-background px-2 text-[11px] font-medium transition-colors hover:bg-muted"
                         >
                           <MapPin className="size-3 text-primary" />
                           定位补充
                         </button>
                       ) : (
-                        <span className="inline-flex min-h-7 items-center gap-1 px-1 text-[9px] text-muted-foreground">
+                        <span className="inline-flex min-h-7 items-center gap-1 px-1 text-[11px] text-muted-foreground">
                           手动调整
                         </span>
                       )}
@@ -370,20 +400,38 @@ export function AnalysisProfileCard({
               );
             })}
           </div>
+        ) : focusedBelowFull && selectedDimension ? (
+          <div className="flex items-start gap-2 rounded-lg border border-warning/35 bg-warning/10 px-2.5 py-2 text-xs leading-relaxed text-foreground">
+            <Info className="mt-0.5 size-3.5 shrink-0 text-warning" />
+            <span>
+              {DIMENSION_LABELS[selectedDimension.dimension]}当前 {selectedDimension.score} 分（总分扣分说明：{explainBelowFullScore(selectedDimension)}）
+            </span>
+          </div>
+        ) : !focusedDimension && belowFullDimensions.length > 0 ? (
+          <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-muted/40 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
+            <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
+            <span>
+              暂无高优先级修改项；
+              {belowFullDimensions
+                .map((d) => `${DIMENSION_LABELS[d.dimension]} ${d.score} 分`)
+                .join("、")}
+              未达满分，点击对应维度可查看扣分说明。
+            </span>
+          </div>
         ) : (
-          <div className="flex items-center gap-1.5 rounded-lg bg-success/10 px-2 py-1.5 text-[10px] text-success">
-            <CheckCircle2 className="size-3.5" />
-            当前范围未发现待处理问题
+          <div className="flex items-center gap-1.5 rounded-lg bg-success/10 px-2.5 py-2 text-xs text-success">
+            <CheckCircle2 className="size-3.5 shrink-0" />
+            当前范围各项检查均已通过（100 分）
           </div>
         )}
         {actionableIssues.length > 3 && !focusedDimension && (
           <button
             type="button"
             onClick={() => onFocusDimension(selectedDimension?.dimension ?? null)}
-            className="mt-1.5 inline-flex min-h-7 items-center gap-1 text-[9px] font-medium text-primary hover:underline"
+            className="mt-1.5 inline-flex min-h-7 items-center gap-1 text-xs font-medium text-primary hover:underline"
           >
             从最低分维度继续处理
-            <ArrowUpRight className="size-3" />
+            <ArrowUpRight className="size-3.5" />
           </button>
         )}
       </div>

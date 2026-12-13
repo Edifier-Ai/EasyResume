@@ -58,17 +58,24 @@ export interface ProviderPreset {
   models: readonly string[];
   keyPlaceholder: string;
   hint: string;
+  /** 免费额度 / 费用参考一句话说明 */
+  freeQuotaSummary: string;
+  /** 免费额度或计费说明官方链接 */
+  freeQuotaUrl: string;
+  /** 获取个人 API 密钥的控制台链接（云端服务商必填） */
   docsUrl?: string;
 }
 
 export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
   deepseek: {
-    label: "DeepSeek",
+    label: "DeepSeek（深度求索）",
     baseUrl: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
     models: ["deepseek-chat", "deepseek-reasoner"],
     keyPlaceholder: "sk-…",
     hint: "性价比高、中文理解稳定，单次 5 视角首筛约 ¥0.01–0.03",
+    freeQuotaSummary: "按量计费极低价，充值 ¥1 可体验数十次 5 视角首筛",
+    freeQuotaUrl: "https://api-docs.deepseek.com/zh-cn/quick_start/pricing",
     docsUrl: "https://platform.deepseek.com/api_keys",
   },
   siliconflow: {
@@ -83,6 +90,8 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     ],
     keyPlaceholder: "sk-…",
     hint: "国内直连速度快，新用户常有免费体验额度",
+    freeQuotaSummary: "新用户注册赠送体验额度，多款开源模型提供免费调用档",
+    freeQuotaUrl: "https://cloud.siliconflow.cn/models",
     docsUrl: "https://cloud.siliconflow.cn/account/ak",
   },
   zhipu: {
@@ -90,8 +99,10 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     baseUrl: "https://open.bigmodel.cn/api/paas/v4",
     model: "glm-4-flash",
     models: ["glm-4-flash", "glm-4-air", "glm-4-plus"],
-    keyPlaceholder: "输入智谱 API Key",
+    keyPlaceholder: "输入智谱个人 API 密钥",
     hint: "glm-4-flash 提供免费/低价额度，适合先试用",
+    freeQuotaSummary: "glm-4-flash 提供免费调用额度，适合零成本先试用",
+    freeQuotaUrl: "https://open.bigmodel.cn/pricing",
     docsUrl: "https://open.bigmodel.cn/usercenter/apikeys",
   },
   dashscope: {
@@ -100,7 +111,9 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     model: "qwen-plus",
     models: ["qwen-plus", "qwen-turbo", "qwen-max", "deepseek-v3"],
     keyPlaceholder: "sk-…",
-    hint: "兼容 OpenAI 协议，中文表达自然",
+    hint: "兼容标准对话接口，中文表达自然",
+    freeQuotaSummary: "新开通百炼可领取主力模型百万级免费 Token 体验额度",
+    freeQuotaUrl: "https://help.aliyun.com/zh/model-studio/new-free-quota",
     docsUrl: "https://bailian.console.aliyun.com/",
   },
   moonshot: {
@@ -110,6 +123,8 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     models: ["moonshot-v1-8k", "moonshot-v1-32k", "kimi-k2-0711-preview"],
     keyPlaceholder: "sk-…",
     hint: "擅长长文本阅读与结构化总结",
+    freeQuotaSummary: "新注册账号赠送体验代金券，适合长简历与完整 JD 分析",
+    freeQuotaUrl: "https://platform.moonshot.cn/docs/pricing/chat",
     docsUrl: "https://platform.moonshot.cn/console/api-keys",
   },
   openai: {
@@ -119,6 +134,8 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     models: ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o"],
     keyPlaceholder: "sk-…",
     hint: "英文与双语简历表现优秀",
+    freeQuotaSummary: "按量计费，gpt-4.1-mini 单次首筛约 $0.005–0.02",
+    freeQuotaUrl: "https://openai.com/api/pricing/",
     docsUrl: "https://platform.openai.com/api-keys",
   },
   gemini: {
@@ -128,6 +145,8 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     models: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"],
     keyPlaceholder: "AIza…",
     hint: "Google AI Studio 提供免费试用额度，响应快",
+    freeQuotaSummary: "Google AI Studio 提供免费调用层（带速率限制），零成本试用",
+    freeQuotaUrl: "https://ai.google.dev/pricing",
     docsUrl: "https://aistudio.google.com/apikey",
   },
   anthropic: {
@@ -142,23 +161,30 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     ],
     keyPlaceholder: "sk-ant-…",
     hint: "细节推理与改写质量出色",
+    freeQuotaSummary: "按量计费，适合深度体检与精细改写",
+    freeQuotaUrl: "https://www.anthropic.com/pricing",
     docsUrl: "https://console.anthropic.com/settings/keys",
   },
   "coding-plan": {
-    label: "火山方舟 Coding Plan",
+    label: "火山方舟（Coding Plan）",
     baseUrl: "https://ark.cn-beijing.volces.com/api/coding/v3",
     model: "deepseek-v4-flash",
     models: ["deepseek-v4-flash", "deepseek-v3", "doubao-1-5-pro-32k"],
-    keyPlaceholder: "输入 Coding Plan API Key",
-    hint: "火山方舟包月/套餐用户可直接复用",
+    keyPlaceholder: "输入火山方舟个人 API 密钥",
+    hint: "火山方舟新用户含体验额度，Coding Plan 套餐用户可直接复用",
+    freeQuotaSummary: "火山方舟新用户提供免费体验额度，套餐用户可直接复用",
+    freeQuotaUrl: "https://www.volcengine.com/docs/82379",
+    docsUrl: "https://console.volcengine.com/ark",
   },
   "openai-compatible": {
-    label: "自定义兼容接口（如本机 Ollama / 中转站）",
+    label: "自定义兼容接口（本机 Ollama / 中转服务）",
     baseUrl: "",
     model: "",
     models: [],
-    keyPlaceholder: "输入兼容接口的 API Key（本地模型可填任意占位符）",
+    keyPlaceholder: "输入兼容接口密钥（本机模型可填任意占位字符）",
     hint: "浏览器直接请求你填写的接口地址，支持本机 Ollama / LM Studio 或自建服务",
+    freeQuotaSummary: "接入本机 Ollama / LM Studio 完全免费，数据全程留在本机",
+    freeQuotaUrl: "https://ollama.com",
   },
 };
 
@@ -370,7 +396,7 @@ export async function callModelText(params: {
   const { config, prompt, system, signal } = params;
   const apiKey = config.apiKey.trim();
   const model = config.model.trim();
-  if (!apiKey) throw new ModelError("config", "请先配置 API Key");
+  if (!apiKey) throw new ModelError("config", "请先配置个人 API 密钥");
   if (!model) throw new ModelError("config", "请填写模型名称");
 
   const isBrowser = typeof window !== "undefined";

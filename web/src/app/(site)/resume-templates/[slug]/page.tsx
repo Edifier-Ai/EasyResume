@@ -14,7 +14,7 @@ import {
 } from "@/components/content/ContentPage";
 import { PublicTemplatePreview } from "@/components/content/PublicTemplatePreview";
 import { Button } from "@/components/ui/button";
-import { TEMPLATE_DETAILS, getTemplateDetail, type AtsRisk } from "@/lib/content/templates";
+import { ATS_RISK_BADGE, TEMPLATE_DETAILS, getTemplateDetail, type AtsRisk } from "@/lib/content/templates";
 import { TEMPLATE_CONTENT_LAST_MODIFIED } from "@/lib/site";
 import type { TemplateId } from "@/lib/types";
 
@@ -43,15 +43,27 @@ export async function generateMetadata({
 
 function RiskPanel({ risk, note }: { risk: AtsRisk; note: string }) {
   const map = {
-    低: { icon: CheckCircle2, cls: "border-success/30 bg-success/5", iconCls: "text-success", label: "ATS 低风险" },
-    中: { icon: MinusCircle, cls: "border-amber-500/30 bg-amber-500/5", iconCls: "text-amber-500", label: "ATS 中风险" },
-    高: { icon: AlertTriangle, cls: "border-red-500/30 bg-red-500/5", iconCls: "text-red-400", label: "ATS 高风险" },
+    低: {
+      icon: CheckCircle2,
+      cls: "border-emerald-300/60 bg-emerald-50/60 dark:border-emerald-800/60 dark:bg-emerald-950/30",
+      iconCls: "text-emerald-800 dark:text-emerald-300",
+    },
+    中: {
+      icon: MinusCircle,
+      cls: "border-amber-300/60 bg-amber-50/60 dark:border-amber-800/60 dark:bg-amber-950/30",
+      iconCls: "text-amber-800 dark:text-amber-300",
+    },
+    高: {
+      icon: AlertTriangle,
+      cls: "border-red-300/60 bg-red-50/60 dark:border-red-800/60 dark:bg-red-950/30",
+      iconCls: "text-red-700 dark:text-red-300",
+    },
   } as const;
   const m = map[risk];
   return (
     <div className={`rounded-xl border p-5 ${m.cls}`}>
       <p className={`flex items-center gap-2 font-semibold ${m.iconCls}`}>
-        <m.icon className="size-5" /> {m.label}
+        <m.icon className="size-5" /> {ATS_RISK_BADGE[risk].label}
       </p>
       <p className="mt-2 text-sm leading-relaxed text-foreground/90">{note}</p>
     </div>
@@ -81,8 +93,13 @@ export default async function TemplateDetailPage({
               ← 返回 12 套模板总览
             </Link>
             <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              {t.recommendedBadge && (
+                <span className="rounded-full bg-primary px-2.5 py-1 font-medium text-primary-foreground">
+                  {t.recommendedBadge}
+                </span>
+              )}
               <span className="rounded-full bg-primary/10 px-2.5 py-1 font-medium text-primary">{t.columns}</span>
-              <span className="rounded-full bg-muted px-2.5 py-1">ATS {t.atsRisk}风险</span>
+              <span className="rounded-full bg-muted px-2.5 py-1">{ATS_RISK_BADGE[t.atsRisk].label}</span>
               <span className="rounded-full bg-muted px-2.5 py-1">{accentBadge}</span>
             </div>
             <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
@@ -104,7 +121,14 @@ export default async function TemplateDetailPage({
       <div className="mx-auto max-w-3xl space-y-10 px-4 py-12">
         <Byline
           updated={TEMPLATE_CONTENT_LAST_MODIFIED}
-          method="ATS 风险来自 PDF 文本提取实测，方法见 /methodology/resume-checkup#ats-testing"
+          method={
+            <>
+              ATS 风险来自 PDF 文本提取实测，见{" "}
+              <Link href="/methodology/resume-checkup#ats-testing" className="text-primary hover:underline">
+                文本提取实测方法
+              </Link>
+            </>
+          }
           article={{ title: `${t.label}简历模板`, path: `/resume-templates/${t.id}` }}
         />
 
@@ -156,8 +180,8 @@ export default async function TemplateDetailPage({
           <div className="rounded-xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
             <SubTitle>一键套用</SubTitle>
             <p className="mt-1.5">
-              点击上方按钮会直接带着「{t.label}」进入工作台新建简历；后续在编辑器内随时切换其他模板也不会丢失内容。
-              导出 PDF 保留真实可选中文字层。
+              点击上方按钮会直接带着「{t.label}」进入我的简历新建草稿；后续在编辑器内随时切换其他模板也不会丢失内容。
+              支持免费无水印导出 PDF（真实可选中文字层）与 Word（DOCX）。
             </p>
           </div>
         </section>
@@ -173,7 +197,9 @@ export default async function TemplateDetailPage({
                   className="block rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/50"
                 >
                   <p className="text-sm font-medium">{o.label}</p>
-                  <p className="text-xs text-muted-foreground">{o.columns} · ATS {o.atsRisk}风险</p>
+                  <p className="text-xs text-muted-foreground">
+                    {o.columns} · {ATS_RISK_BADGE[o.atsRisk].shortLabel}
+                  </p>
                 </Link>
               </li>
             ))}
@@ -182,9 +208,9 @@ export default async function TemplateDetailPage({
 
         <ContentCta
           title={`免费使用「${t.label}」模板`}
-          desc="无需注册，数据只存本地。点击后自动选中这套模板，导出前可先跑本地七维与 ATS 检查。"
+          desc="无需注册，点击后自动选中这套模板，导出前可先运行本地七维体检与 ATS 文字层预览。"
           href={dashboardHref}
-          buttonLabel={`带「${t.label}」进入工作台`}
+          buttonLabel={`带「${t.label}」进入我的简历`}
         />
 
         <RelatedLinks

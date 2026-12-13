@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "motion/react";
 import {
@@ -32,7 +32,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useGlobalAiConfig } from "@/components/settings/GlobalAiConfigProvider";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
+import { PREVIEW_MODE_LABEL, SCREENING_FEATURE_NAME } from "@/lib/copy";
 import { HrAvatar } from "./HrAvatar";
 import {
   useScreening,
@@ -43,12 +45,18 @@ import {
   type ScreeningTrend,
 } from "@/lib/screening";
 import { useEditor } from "@/lib/store";
+import { useSettings } from "@/lib/settings";
 import { listReportsForResume, deleteReport } from "@/lib/db";
 import { locateResumeTarget } from "@/lib/locate";
 import { htmlToText } from "@/lib/richtext";
-import { useReviewSuggestions } from "@/lib/reviewSuggestions";
-import { QuickAiConfigDialog } from "@/components/settings/QuickAiConfigDialog";
-import type { AgentPersona, Resume, ScreeningReport } from "@/lib/types";
+import { normalizeReviewText, useReviewSuggestions } from "@/lib/reviewSuggestions";
+import { trackWorkspaceEvent } from "@/lib/workspaceEvents";
+import type {
+  AgentPersona,
+  Resume,
+  ScreeningReport,
+  ScreeningSuggestion,
+} from "@/lib/types";
 import { HrFollowupPanel } from "./HrFollowupPanel";
 
 const ShareDialog = dynamic(
@@ -56,46 +64,38 @@ const ShareDialog = dynamic(
   { ssr: false }
 );
 
-/**
- * S4-1 / S4-2：等待文案由各人格 toneGuide 提炼——把加载等待变成人格表演。
- * 每位 2-3 句轮换（等待久了换一句，避免一句话看到腻）；取材自各自 toneGuide：
- * 老王数数字/追体量、阿May 数'我'/'我们'、彭哥找方法论/ownership、
- * Vivian 串职业主线、赵科逐月核时间线。
- */
 const WAITING_LINES: Record<string, string[]> = {
   "universe-factory": [
-    "老王正在数你简历里有几个数字…",
-    "老王皱起了眉：体量呢？涨了多少？",
-    "老王在掂量你的成长曲线陡不陡…",
+    "老王正在核对简历里的关键数字与体量…",
+    "老王在看核心产出有没有写清增长幅度…",
+    "老王正在评估你的成长速度与业务结果…",
   ],
   "penguin-factory": [
-    "阿May 正在数你简历里'我'和'我们'的比例…",
-    "阿May 小声嘀咕：你的队友呢？",
-    "阿May 在找协作信号和产品 sense…",
+    "阿May 正在查看团队协作与个人边界…",
+    "阿May 在寻找产品思考与跨部门协同证据…",
+    "阿May 正在核对经历稳定性与协作细节…",
   ],
   "orange-factory": [
-    "彭哥正在找你的方法论和 ownership…",
-    "彭哥摇摇头：'完成任务'可不是卖点…",
-    "彭哥在掂量你有没有把事当自己生意做…",
+    "彭哥正在看问题拆解思路与业务结果…",
+    "彭哥在找主动推进与方法论证据…",
+    "彭哥正在评估业务影响与投入产出…",
   ],
   "foreign-capital": [
-    "Vivian 正在看你的职业主线是否连贯…",
-    "Vivian murmurs: a list of duties, or an engineer?",
-    "Vivian 在串你的职业叙事线…",
+    "Vivian 正在查看你的职业主线是否连贯…",
+    "Vivian 正在核对技术深度与代表项目产出…",
+    "Vivian 正在梳理你的核心专业叙事…",
   ],
   "system-factory": [
-    "赵科正在逐月核对你的时间线…",
-    "赵科推了推眼镜：这段空窗怎么解释？",
-    "赵科在检查学历和经历的完整度…",
+    "赵科正在逐月核对经历时间线…",
+    "赵科正在检查学历、专业与证书完整性…",
+    "赵科正在查看稳定性与时间衔接情况…",
   ],
 };
 
-/** 等待文案轮换间隔（ms） */
 const LINE_ROTATE_MS = 2400;
 
-/** S4-2：pending 期间轮换人格文案（每 LINE_ROTATE_MS 换一句） */
 function useRotatingLine(agentId: string): string {
-  const lines = WAITING_LINES[agentId] ?? ["正在认真看你的简历…"];
+  const lines = WAITING_LINES[agentId] ?? ["正在快速浏览简历…"];
   const [i, setI] = useState(0);
   useEffect(() => {
     if (lines.length <= 1) return;
@@ -104,7 +104,6 @@ function useRotatingLine(agentId: string): string {
       LINE_ROTATE_MS
     );
     return () => window.clearInterval(t);
-    // lines 由 agentId 决定，组件生命周期内不变
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agentId]);
   return lines[i % lines.length];
@@ -138,9 +137,97 @@ function screeningRewriteWarnings(original: string, suggested: string): string[]
   return warnings;
 }
 
+interface ResolvedTarget {
+  sectionId: string;
+  sectionTitle: string;
+  itemId?: string;
+}
+
+/**
+ * 精确解析首筛建议对应的简历模块与条目，杜绝「点击前往审阅」跳错模块：
+ * 1) 优先按 targetItemId 在全部模块中反查实际所属模块（不受错误 targetSectionId 干扰）；
+ * 2) 其次按逐字 evidence 在可见条目中精确定位；
+ * 3) 再次核验 targetSectionId 是否真实存在；
+ * 4) 预览态按招聘视角语义兜底到可见的对应模块（如体制内视角优先教育经历）。
+ */
+function resolveSuggestionTarget(
+  resume: Resume,
+  suggestion: ScreeningSuggestion,
+  agentId: string,
+  isPreview: boolean
+): ResolvedTarget | null {
+  const visibleSections = resume.sections.filter((s) => s.visible !== false);
+
+  if (suggestion.targetItemId) {
+    for (const sec of resume.sections) {
+      const hit = sec.items.find((it) => it.id === suggestion.targetItemId);
+      if (hit) {
+        return { sectionId: sec.id, sectionTitle: sec.title, itemId: hit.id };
+      }
+    }
+  }
+
+  const evidenceNorm = normalizeReviewText(suggestion.evidence ?? "");
+  if (evidenceNorm.length >= 4) {
+    for (const sec of visibleSections) {
+      for (const it of sec.items) {
+        if (it.visible === false) continue;
+        const textNorm = normalizeReviewText(
+          `${it.heading ?? ""} ${it.subheading ?? ""} ${htmlToText(it.text)}`
+        );
+        if (textNorm.includes(evidenceNorm)) {
+          return { sectionId: sec.id, sectionTitle: sec.title, itemId: it.id };
+        }
+      }
+    }
+  }
+
+  if (isPreview) {
+    const preferredTypes =
+      agentId === "system-factory"
+        ? (["education", "work", "project"] as const)
+        : (["work", "project", "education"] as const);
+    for (const type of preferredTypes) {
+      const sec = visibleSections.find(
+        (s) => s.type === type && s.items.some((it) => it.visible !== false)
+      );
+      if (sec) {
+        const firstVisibleItem = sec.items.find((it) => it.visible !== false);
+        return {
+          sectionId: sec.id,
+          sectionTitle: sec.title,
+          itemId: firstVisibleItem?.id,
+        };
+      }
+    }
+  }
+
+  if (suggestion.targetSectionId) {
+    const sec = resume.sections.find((s) => s.id === suggestion.targetSectionId);
+    if (sec) {
+      const firstVisibleItem = sec.items.find((it) => it.visible !== false);
+      return {
+        sectionId: sec.id,
+        sectionTitle: sec.title,
+        itemId: firstVisibleItem?.id,
+      };
+    }
+  }
+
+  const fallbackSec = visibleSections.find((s) => s.items.length > 0);
+  if (!fallbackSec) return null;
+  return {
+    sectionId: fallbackSec.id,
+    sectionTitle: fallbackSec.title,
+    itemId: fallbackSec.items.find((it) => it.visible !== false)?.id,
+  };
+}
+
 function AgentCard({
   agent,
   slot,
+  resume,
+  isPreview,
   retryDisabled,
   onRetry,
   onOpenConfig,
@@ -148,13 +235,12 @@ function AgentCard({
 }: {
   agent: AgentPersona;
   slot: AgentSlot;
+  resume: Resume;
+  isPreview: boolean;
   retryDisabled: boolean;
   onRetry: (agentId: string) => void;
   onOpenConfig: () => void;
-  onLocateSuggestion: (
-    targetSectionId: string | undefined,
-    targetItemId: string | undefined
-  ) => void;
+  onLocateSuggestion: (target: ResolvedTarget, agentId: string) => void;
 }) {
   const rotatingLine = useRotatingLine(agent.id);
   if (slot.state === "pending") {
@@ -170,7 +256,7 @@ function AgentCard({
         </div>
         {agent.petPeeves.length > 0 && (
           <p className="mt-2 text-[11px] text-muted-foreground">
-            最反感：{agent.petPeeves.slice(0, 2).map((p) => `「${p}」`).join(" ")}
+            重点留意：{agent.petPeeves.slice(0, 2).map((p) => `「${p}」`).join(" ")}
           </p>
         )}
         <Skeleton className="mt-3 h-3 w-full" />
@@ -200,7 +286,7 @@ function AgentCard({
           </Button>
           {slot.needsSettings && (
             <Button size="sm" variant="ghost" onClick={onOpenConfig}>
-              <KeyRound className="size-3.5" /> 检查 API 密钥
+              <KeyRound className="size-3.5" /> 检查个人 API 密钥
             </Button>
           )}
           <span className="text-[11px] text-muted-foreground">
@@ -212,8 +298,9 @@ function AgentCard({
   }
 
   const r = slot.result;
+  const resolvedTarget = resolveSuggestionTarget(resume, r.suggestion, agent.id, isPreview);
+
   return (
-    // S4-2：结果 ready 时弹簧登场（scale+opacity），强化「逐个出场」仪式感
     <motion.div
       initial={{ opacity: 0, scale: 0.96, y: 10 }}
       animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -239,13 +326,12 @@ function AgentCard({
             {r.firstImpressionScore}
           </motion.p>
           {r.passed ? (
-            // I6-④：手写 emerald → success 语义 token（对比度达标）
             <Badge className="bg-success text-success-foreground hover:bg-success/90">
-              <CheckCircle2 className="size-3" /> 过初筛
+              <CheckCircle2 className="size-3" /> 通过首筛
             </Badge>
           ) : (
             <Badge className="bg-destructive/10 text-destructive hover:bg-destructive/10">
-              <XCircle className="size-3" /> 未过
+              <XCircle className="size-3" /> 未通过
             </Badge>
           )}
         </div>
@@ -271,21 +357,19 @@ function AgentCard({
 
       <button
         type="button"
-        onClick={() =>
-          onLocateSuggestion(
-            r.suggestion.targetSectionId,
-            r.suggestion.targetItemId
-          )
-        }
-        className="mt-2 flex w-full items-start gap-1.5 rounded-md bg-muted/60 px-2 py-1.5 text-left text-xs hover:bg-muted"
-        title="点击定位到对应段落"
+        disabled={!resolvedTarget}
+        onClick={() => resolvedTarget && onLocateSuggestion(resolvedTarget, agent.id)}
+        className="mt-2 flex w-full items-start gap-1.5 rounded-md bg-muted/60 px-2.5 py-2 text-left text-xs transition-colors hover:bg-muted disabled:cursor-default disabled:hover:bg-muted/60"
+        title={resolvedTarget ? `定位到「${resolvedTarget.sectionTitle}」` : undefined}
       >
         <MapPin className="mt-0.5 size-3.5 shrink-0 text-primary" />
         <span className="leading-relaxed text-foreground/90">
           {r.suggestion.text}
-          {r.suggestion.targetSectionId && (
+          {resolvedTarget && (
             <span className="mt-1 block font-medium text-primary">
-              已标到原文 → 点击前往审阅{r.suggestion.suggested ? "并采纳" : ""}
+              {isPreview
+                ? `前往「${resolvedTarget.sectionTitle}」对照修改 →`
+                : `已标到原文（${resolvedTarget.sectionTitle}）→ 点击前往审阅${r.suggestion.suggested ? "并采纳" : ""}`}
             </span>
           )}
         </span>
@@ -294,7 +378,6 @@ function AgentCard({
   );
 }
 
-/** F2-2：历史报告视图——只读本地 IndexedDB，倒序 + 过期徽标 + 删除 */
 function HistoryPanel({
   resume,
   currentReportId,
@@ -330,14 +413,14 @@ function HistoryPanel({
       if (id === currentReportId) reset();
       toast.success("已删除这条评估记录");
     } catch {
-      toast.error("删除失败：本地存储暂不可用");
+      toast.error("删除失败，当前浏览器本地存储暂不可用");
     }
   };
 
   if (failed) {
     return (
       <p className="rounded-lg bg-muted/60 px-3 py-6 text-center text-sm text-muted-foreground">
-        本地存储暂不可用，读不到历史记录
+        当前浏览器本地存储暂不可用，读取不到历史记录。
       </p>
     );
   }
@@ -355,7 +438,7 @@ function HistoryPanel({
   if (reports.length === 0) {
     return (
       <p className="rounded-lg bg-muted/60 px-3 py-6 text-center text-sm text-muted-foreground">
-        还没有首筛记录——先让 5 位 HR 看看你的简历吧
+        还没有首筛历史记录，完成真实首筛后会自动保存在本机。
       </p>
     );
   }
@@ -363,7 +446,7 @@ function HistoryPanel({
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        共 {reports.length} 份本地报告 · 按时间倒序 · 只存在这台设备
+        共 {reports.length} 份本机记录 · 按时间倒序
       </p>
       {reports.map((r, i) => {
         const passCount = r.results.filter((x) => x.passed).length;
@@ -373,7 +456,7 @@ function HistoryPanel({
                 r.results.reduce((a, x) => a + x.firstImpressionScore, 0) / r.results.length
               )
             : 0;
-        const older = reports[i + 1]; // 列表倒序，下一条更早
+        const older = reports[i + 1];
         const delta = older ? passCount - older.results.filter((x) => x.passed).length : 0;
         const stale = isReportStale(r, resume);
         return (
@@ -401,18 +484,16 @@ function HistoryPanel({
                 </span>
                 <span className="text-xs text-muted-foreground">均分 {avg}</span>
                 {r.isDemo && (
-                  <Badge variant="outline" className="text-warning">
-                    演示
+                  <Badge variant="outline" className="text-[11px] text-warning">
+                    示例
                   </Badge>
                 )}
-                {stale && (
-                  <Badge variant="secondary">已过期——改完再战</Badge>
-                )}
+                {stale && <Badge variant="secondary">已过期 · 建议重测</Badge>}
               </div>
             </button>
             <button
               type="button"
-              onClick={() => handleDelete(r.id)}
+              onClick={() => void handleDelete(r.id)}
               className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-destructive"
               title="删除这条记录"
               aria-label="删除这条记录"
@@ -426,10 +507,6 @@ function HistoryPanel({
   );
 }
 
-/**
- * S4-2：结果页趋势条——本次 vs 上一次（同简历上一份报告）。
- * 通过数 / 均分两个维度各一句，陪练心智「改完分数有没有涨」。
- */
 function TrendLine({ trend }: { trend: ScreeningTrend }) {
   const passIcon =
     trend.passDelta > 0 ? (
@@ -498,17 +575,29 @@ export function ScreeningDialog({
   const startScreening = useScreening((s) => s.startScreening);
   const retryAgent = useScreening((s) => s.retryAgent);
   const previousReport = useScreening((s) => s.previousReport);
+  const byokActive = useSettings((s) => s.byokEnabled && s.apiKey.trim().length > 0);
+  const settingsRoast = useSettings((s) => s.roastLevel);
   const replaceReviewSource = useReviewSuggestions((s) => s.replaceSource);
+  const focusSuggestion = useReviewSuggestions((s) => s.focusSuggestion);
+  const { openAiConfig } = useGlobalAiConfig();
 
   const [shareOpen, setShareOpen] = useState(false);
-  const [quickConfigOpen, setQuickConfigOpen] = useState(false);
   const [view, setView] = useState<"screen" | "history">("screen");
   const [exporting, setExporting] = useState(false);
   const [generatingCard, setGeneratingCard] = useState(false);
   const [followupBusy, setFollowupBusy] = useState(false);
+  const prevStatusRef = useRef(status);
+
   const handleFollowupBusyChange = useCallback((next: boolean) => {
     setFollowupBusy(next);
   }, []);
+
+  // 加载态与完成态保持一致的预览判定，杜绝加载期间隐藏「效果预览（未调用模型）」横幅
+  const isPreviewMode =
+    isDemo ||
+    Boolean(report?.isDemo) ||
+    (!byokActive && (status === "running" || status === "done"));
+
   const hasPendingAgent = AGENTS.some((agent) => slots[agent.id]?.state === "pending");
   const settledAgents = AGENTS.filter((agent) => {
     const slot = slots[agent.id];
@@ -521,15 +610,24 @@ export function ScreeningDialog({
     generatingCard ||
     followupBusy;
 
+  // 每次发起新首筛时按模式上报纯计数匿名事件
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = status;
+    if (open && status === "running" && prev !== "running") {
+      void trackWorkspaceEvent(byokActive ? "screening_run" : "screening_preview");
+    }
+  }, [byokActive, open, status]);
+
   useEffect(() => {
     if (!open) cancelScreening();
   }, [open]);
 
   useEffect(() => () => cancelScreening(), [resume.id]);
 
-  // 演示模式严禁向编辑区建议栏写入不可应用的预览条目；仅真实首筛结果写入建议栏
+  // 仅真实首筛结果写入原文建议栏，并使用与点击定位一致的目标解析逻辑
   useEffect(() => {
-    if (!report || isDemo) {
+    if (!report || isDemo || report.isDemo) {
       replaceReviewSource(resume.id, "screening", []);
       return;
     }
@@ -539,13 +637,12 @@ export function ScreeningDialog({
 
     const suggestions = report.results.flatMap((result) => {
       const suggestion = result.suggestion;
-      const section = sourceResume.sections.find(
-        (candidate) => candidate.id === suggestion.targetSectionId
-      );
-      if (!section) return [];
+      const target = resolveSuggestionTarget(sourceResume, suggestion, result.agentId, false);
+      if (!target) return [];
 
-      const item = suggestion.targetItemId
-        ? section.items.find((candidate) => candidate.id === suggestion.targetItemId)
+      const section = sourceResume.sections.find((s) => s.id === target.sectionId);
+      const item = target.itemId
+        ? section?.items.find((candidate) => candidate.id === target.itemId)
         : undefined;
       const baseItemText = item ? htmlToText(item.text) : "";
       const suggested = item ? suggestion.suggested?.trim() || undefined : undefined;
@@ -555,7 +652,7 @@ export function ScreeningDialog({
       return [
         {
           id: result.agentId,
-          sectionId: section.id,
+          sectionId: target.sectionId,
           itemId: item?.id,
           evidence: item ? suggestion.evidence?.trim() || "" : "",
           message: `${agentName}：${suggestion.text}`,
@@ -583,6 +680,13 @@ export function ScreeningDialog({
   const stale = report ? isReportStale(report, resume) : false;
   const trend = report ? computeTrend(report, previousReport) : null;
 
+  const openGlobalConfig = () => {
+    openAiConfig({
+      reason: "配置个人 API 密钥后可开启 5 种招聘视角真实首筛",
+      returnLabel: "返回首筛窗口",
+    });
+  };
+
   const handleBackToEdit = () => {
     onOpenChange(false);
     useEditor.getState().setMobileView("edit");
@@ -595,7 +699,7 @@ export function ScreeningDialog({
       const result = await exportResumePDF(resume);
       if (!result.fittedToOnePage) {
         toast.warning(`PDF 已导出为 ${result.pageCount} 页`, {
-          description: "内容在 60% 可读性下限仍无法压进一页，未截断任何内容。",
+          description: "内容在保证可读性的下限下未能压进一页，未截断任何正文。",
         });
       } else {
         toast.success("PDF 已导出");
@@ -614,17 +718,24 @@ export function ScreeningDialog({
       setGeneratingCard(true);
       const { generateScreeningCard } = await import("@/lib/screening-card");
       const { buildShareSnapshot } = await import("@/lib/share");
-      const snapshot = buildShareSnapshot(report, resume, { isDemo });
-      const blob = await generateScreeningCard(snapshot);
+      const roastLevel = report.roastLevel ?? settingsRoast;
+      const snapshot = buildShareSnapshot(report, resume, {
+        isDemo: isPreviewMode,
+        isPreview: isPreviewMode,
+        roastLevel,
+      });
+      const blob = await generateScreeningCard(snapshot, { roastLevel });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "easy-resume-首筛战报卡.png";
+      a.download = isPreviewMode
+        ? "easy-resume-首筛示例报告卡.png"
+        : "easy-resume-首筛报告卡.png";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-      toast.success("战报卡已生成并下载");
+      toast.success("竖版报告卡已生成并下载");
     } catch (err) {
       console.error(err);
-      toast.error("生成战报卡失败，请稍后再试");
+      toast.error("生成报告卡失败，请稍后再试");
     } finally {
       setGeneratingCard(false);
     }
@@ -633,20 +744,24 @@ export function ScreeningDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent busy={busy} className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
-          <DialogHeader>
-            <div className="flex items-start justify-between gap-2 pr-6">
+        <DialogContent
+          busy={busy}
+          className="flex max-h-[86vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
+        >
+          {/* 固定顶栏 */}
+          <DialogHeader className="shrink-0 border-b border-border px-5 pt-5 pb-3">
+            <div className="flex items-start justify-between gap-2 pr-7">
               <DialogTitle className="flex flex-wrap items-center gap-2">
-                5 种招聘视角首筛
-                {isDemo && (
+                {SCREENING_FEATURE_NAME}
+                {isPreviewMode && (
                   <button
                     type="button"
-                    onClick={() => setQuickConfigOpen(true)}
+                    onClick={openGlobalConfig}
                     className="inline-flex"
-                    title="快捷配置个人 API 密钥，获取真实评估"
+                    title="配置个人 API 密钥，获取真实评估"
                   >
-                    <Badge variant="outline" className="cursor-pointer text-warning">
-                      效果预览 · 非真实评估
+                    <Badge variant="outline" className="cursor-pointer border-warning/45 text-[11px] text-warning">
+                      {PREVIEW_MODE_LABEL}
                     </Badge>
                   </button>
                 )}
@@ -654,249 +769,266 @@ export function ScreeningDialog({
               <Button
                 variant="ghost"
                 size="sm"
-                className="shrink-0"
+                className="shrink-0 text-xs"
                 onClick={() => setView(view === "history" ? "screen" : "history")}
               >
                 <History className="size-4" />
-                {view === "history" ? "回到本轮" : "历史"}
+                {view === "history" ? "回到本轮" : "历史记录"}
               </Button>
             </div>
           </DialogHeader>
 
-          {view === "history" ? (
-            <HistoryPanel
-              resume={resume}
-              currentReportId={report?.id ?? null}
-              onBack={() => setView("screen")}
-            />
-          ) : (
-            <>
-              {isDemo && (
-                <div className="mb-3 rounded-xl border border-warning/35 bg-warning/10 p-3">
-                  <p className="text-sm font-semibold text-warning">
-                    当前为界面效果预览，未调用真实模型
-                  </p>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    下方示例不代表对你当前简历的真实判断，也不会写入历史记录或编辑区建议栏。配置个人 API 密钥后即可就地运行真实评估。
-                  </p>
-                  <Button
-                    size="sm"
-                    className="mt-2"
-                    onClick={() => setQuickConfigOpen(true)}
-                  >
-                    <KeyRound className="size-3.5" /> 快捷配置 API，运行真实首筛
-                  </Button>
-                </div>
-              )}
-
-              {status === "error" && !hasSlots ? (
-                <div className="rounded-xl border border-border bg-muted/40 px-4 py-8 text-center">
-                  <XCircle className="mx-auto size-6 text-muted-foreground" />
-                  <p className="mt-2 text-sm leading-relaxed text-foreground/90">{error}</p>
-                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-                    <Button onClick={() => startScreening(resume)}>重新首筛</Button>
-                    {errorAction === "settings" && (
-                      <Button variant="outline" onClick={() => setQuickConfigOpen(true)}>
-                        <KeyRound className="size-4" /> 检查 API 配置
-                      </Button>
-                    )}
+          {/* 独立滚动内容区（与底栏物理隔离，绝不遮挡追问区最后一行） */}
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4">
+            {view === "history" ? (
+              <HistoryPanel
+                resume={resume}
+                currentReportId={report?.id ?? null}
+                onBack={() => setView("screen")}
+              />
+            ) : (
+              <>
+                {isPreviewMode && (
+                  <div className="rounded-xl border border-warning/35 bg-warning/10 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-semibold text-warning">
+                        {PREVIEW_MODE_LABEL}
+                      </p>
+                      <Badge variant="outline" className="border-warning/40 text-[11px] text-warning">
+                        示例模式
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      下方为界面示例，不代表对你当前简历的真实判断。
+                    </p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                      示例结果不会写入历史记录或原文建议栏；配置个人 API 密钥后即可运行真实首筛。
+                    </p>
+                    <Button
+                      size="sm"
+                      className="mt-2.5 text-xs"
+                      onClick={openGlobalConfig}
+                    >
+                      <KeyRound className="size-3.5" /> 配置个人 API 密钥，开启真实首筛
+                    </Button>
                   </div>
-                </div>
-              ) : (
-                <>
-                  {status === "error" && hasSlots && (
-                    <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-                      <p>{error}</p>
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <Button size="sm" variant="outline" onClick={() => startScreening(resume)}>
-                          <RefreshCw className="size-3.5" /> 再试一次
+                )}
+
+                {status === "error" && !hasSlots ? (
+                  <div className="rounded-xl border border-border bg-muted/40 px-4 py-8 text-center">
+                    <XCircle className="mx-auto size-6 text-muted-foreground" />
+                    <p className="mt-2 text-sm leading-relaxed text-foreground/90">{error}</p>
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <Button onClick={() => void startScreening(resume)}>重新首筛</Button>
+                      {errorAction === "settings" && (
+                        <Button variant="outline" onClick={openGlobalConfig}>
+                          <KeyRound className="size-4" /> 检查个人 API 密钥
                         </Button>
-                        {errorAction === "settings" && (
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {status === "error" && hasSlots && (
+                      <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+                        <p>{error}</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
                           <Button
                             size="sm"
-                            variant="ghost"
-                            onClick={() => setQuickConfigOpen(true)}
+                            variant="outline"
+                            onClick={() => void startScreening(resume)}
                           >
-                            <KeyRound className="size-3.5" /> 检查 API 密钥
+                            <RefreshCw className="size-3.5" /> 再试一次
                           </Button>
-                        )}
+                          {errorAction === "settings" && (
+                            <Button size="sm" variant="ghost" onClick={openGlobalConfig}>
+                              <KeyRound className="size-3.5" /> 检查个人 API 密钥
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {(status === "running" || hasPendingAgent) && (
-                    <div className="rounded-lg border border-primary/20 bg-primary/[0.04] p-3">
-                      <div className="mb-2 flex items-center justify-between gap-3 text-xs">
-                        <span className="font-medium" role="status" aria-live="polite">
-                          5 种招聘视角正在依次初筛
-                        </span>
-                        <span className="tabular-nums text-muted-foreground">
-                          已完成 {settledAgents}/{AGENTS.length} 位
-                        </span>
+                    {(status === "running" || hasPendingAgent) && (
+                      <div className="rounded-lg border border-primary/20 bg-primary/[0.04] p-3">
+                        <div className="mb-2 flex items-center justify-between gap-3 text-xs">
+                          <span className="font-medium" role="status" aria-live="polite">
+                            {isPreviewMode
+                              ? "正在展示 5 种招聘视角效果预览（未调用模型）"
+                              : "5 种招聘视角正在并发首筛"}
+                          </span>
+                          <span className="tabular-nums text-muted-foreground">
+                            已完成 {settledAgents}/{AGENTS.length} 位
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <Progress
+                            value={(settledAgents / AGENTS.length) * 100}
+                            aria-label={`首筛已完成 ${settledAgents}/${AGENTS.length} 位`}
+                            className="flex-1"
+                          />
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => {
+                              cancelScreening();
+                              toast.info("已取消本轮首筛");
+                            }}
+                          >
+                            取消本轮
+                          </Button>
+                        </div>
                       </div>
-                      <div className="flex items-center gap-3">
-                        <Progress
-                          value={(settledAgents / AGENTS.length) * 100}
-                          aria-label={`初筛已完成 ${settledAgents}/${AGENTS.length} 位`}
-                          className="flex-1"
-                        />
+                    )}
+
+                    {status === "done" && fromCache && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
+                        <span>
+                          简历与参数未变化 · 复用 {cachedAt ? fmtDateTime(cachedAt) : "上次"} 的结果
+                        </span>
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => {
-                            cancelScreening();
-                            toast.info("已取消本轮首筛");
-                          }}
+                          onClick={() => void startScreening(resume, { force: true })}
                         >
-                          取消本轮
+                          <RefreshCw className="size-3.5" />
+                          重新评估
                         </Button>
                       </div>
-                    </div>
-                  )}
-
-                  {status === "done" && fromCache && (
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
-                      <span>
-                        简历与参数未变化 · 复用 {cachedAt ? fmtDateTime(cachedAt) : "上次"} 的结果
-                      </span>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => startScreening(resume, { force: true })}
-                      >
-                        <RefreshCw className="size-3.5" />
-                        强制重跑
-                      </Button>
-                    </div>
-                  )}
-
-                  <div className="grid gap-3">
-                    {AGENTS.map((agent, i) => (
-                      <motion.div
-                        key={agent.id}
-                        initial={{ opacity: 0, y: 12 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.3, delay: i * 0.06, ease: "easeOut" }}
-                      >
-                        <AgentCard
-                          agent={agent}
-                          slot={slots[agent.id] ?? { state: "pending" }}
-                          retryDisabled={Boolean(retryingAgentId) || status === "running"}
-                          onRetry={retryAgent}
-                          onOpenConfig={() => setQuickConfigOpen(true)}
-                          onLocateSuggestion={(sectionId, itemId) => {
-                            if (!sectionId) return;
-                            onOpenChange(false);
-                            locateResumeTarget(sectionId, itemId);
-                          }}
-                        />
-                      </motion.div>
-                    ))}
-                  </div>
-                </>
-              )}
-
-              {status === "done" && report && (
-                <>
-                  <HrFollowupPanel
-                    resume={resume}
-                    report={report}
-                    onBusyChange={handleFollowupBusyChange}
-                    onSendToCoach={
-                      onSendToCoach
-                        ? (prompt) => {
-                            onOpenChange(false);
-                            onSendToCoach(prompt);
-                          }
-                        : undefined
-                    }
-                  />
-                  <div className="sticky bottom-0 -mx-1 mt-2 rounded-xl border border-border bg-background/95 p-3 backdrop-blur">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-sm">
-                        <span className="text-lg font-bold text-primary">{passCount}</span>
-                        <span className="text-muted-foreground"> / {total} 通过初筛</span>
-                        {missing > 0 && (
-                          <span className="ml-1.5 text-xs text-warning">
-                            {missing} 位未出结果
-                          </span>
-                        )}
-                      </p>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {isDemo ? (
-                          <Button onClick={() => setQuickConfigOpen(true)}>
-                            <KeyRound className="size-4" /> 配置 API 获取真实报告
-                          </Button>
-                        ) : (
-                          <>
-                            <Button variant="outline" size="sm" onClick={handleBackToEdit}>
-                              <PencilLine className="size-4" /> 返回修改并复检
-                            </Button>
-                            {passCount >= 4 && (
-                              <Button
-                                variant="outline"
-                                size="sm"
-                                onClick={handleExportPDF}
-                                disabled={exporting}
-                              >
-                                {exporting ? (
-                                  <Loader2 className="size-4 animate-spin" />
-                                ) : (
-                                  <FileDown className="size-4" />
-                                )}
-                                导出 PDF
-                              </Button>
-                            )}
-                            <Button onClick={() => setShareOpen(true)}>
-                              <Share2 className="size-4" /> 分享报告
-                            </Button>
-                            <Button
-                              variant="outline"
-                              size="sm"
-                              onClick={handleDownloadCard}
-                              disabled={generatingCard}
-                              title="竖版战报卡：只画结果与徽章，不含简历正文"
-                            >
-                              {generatingCard ? (
-                                <Loader2 className="size-4 animate-spin" />
-                              ) : (
-                                <ImageIcon className="size-4" />
-                              )}
-                              战报卡
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    {trend && <TrendLine trend={trend} />}
-                    {stale && (
-                      <p className="mt-1.5 text-center text-xs text-warning">
-                        简历内容已变化，这份结果已过期——返回编辑或重新首筛
-                      </p>
                     )}
-                    <p className="mt-2 text-center text-[11px] text-muted-foreground">
-                      {AGENT_DISCLAIMER}
-                    </p>
-                  </div>
-                </>
-              )}
-            </>
-          )}
 
-          <ShareDialog
-            resume={resume}
-            open={shareOpen}
-            onOpenChange={setShareOpen}
-          />
+                    <div className="grid gap-3">
+                      {AGENTS.map((agent, i) => (
+                        <motion.div
+                          key={agent.id}
+                          initial={{ opacity: 0, y: 12 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.3, delay: i * 0.06, ease: "easeOut" }}
+                        >
+                          <AgentCard
+                            agent={agent}
+                            slot={slots[agent.id] ?? { state: "pending" }}
+                            resume={resume}
+                            isPreview={isPreviewMode}
+                            retryDisabled={Boolean(retryingAgentId) || status === "running"}
+                            onRetry={retryAgent}
+                            onOpenConfig={openGlobalConfig}
+                            onLocateSuggestion={(target, agentId) => {
+                              onOpenChange(false);
+                              if (!isPreviewMode) {
+                                focusSuggestion(`${resume.id}:screening:${agentId}`);
+                              }
+                              locateResumeTarget(target.sectionId, target.itemId);
+                            }}
+                          />
+                        </motion.div>
+                      ))}
+                    </div>
+
+                    {status === "done" && report && (
+                      <HrFollowupPanel
+                        resume={resume}
+                        report={report}
+                        onBusyChange={handleFollowupBusyChange}
+                        onSendToCoach={
+                          onSendToCoach
+                            ? (prompt) => {
+                                onOpenChange(false);
+                                onSendToCoach(prompt);
+                              }
+                            : undefined
+                        }
+                      />
+                    )}
+                  </>
+                )}
+              </>
+            )}
+          </div>
+
+          {/* 独立底部操作栏（不叠加在滚动内容上方） */}
+          {view === "screen" && status === "done" && report && (
+            <div className="shrink-0 border-t border-border bg-background px-5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 text-sm">
+                  {isPreviewMode && (
+                    <Badge variant="outline" className="border-warning/45 text-[11px] text-warning">
+                      示例
+                    </Badge>
+                  )}
+                  <span>
+                    <span className="text-lg font-bold text-primary">{passCount}</span>
+                    <span className="text-muted-foreground"> / {total} 通过首筛</span>
+                  </span>
+                  {missing > 0 && (
+                    <span className="text-xs text-warning">{missing} 位未出结果</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button variant="outline" size="sm" onClick={handleBackToEdit}>
+                    <PencilLine className="size-4" /> 返回修改
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleExportPDF()}
+                    disabled={exporting}
+                  >
+                    {exporting ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <FileDown className="size-4" />
+                    )}
+                    导出 PDF
+                  </Button>
+                  <Button
+                    variant={isPreviewMode ? "outline" : "default"}
+                    size="sm"
+                    onClick={() => setShareOpen(true)}
+                  >
+                    <Share2 className="size-4" />
+                    {isPreviewMode ? "分享示例报告" : "分享报告"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void handleDownloadCard()}
+                    disabled={generatingCard}
+                    title="生成竖版报告卡，不含简历正文"
+                  >
+                    {generatingCard ? (
+                      <Loader2 className="size-4 animate-spin" />
+                    ) : (
+                      <ImageIcon className="size-4" />
+                    )}
+                    报告卡
+                  </Button>
+                  {isPreviewMode && (
+                    <Button size="sm" onClick={openGlobalConfig}>
+                      <KeyRound className="size-4" /> 配置个人 API 密钥
+                    </Button>
+                  )}
+                </div>
+              </div>
+              {trend && !isPreviewMode && <TrendLine trend={trend} />}
+              {stale && (
+                <p className="mt-1.5 text-center text-xs text-warning">
+                  简历内容已变化，当前结果已过期，建议重新评估。
+                </p>
+              )}
+              <p className="mt-2 text-center text-[11px] text-muted-foreground">
+                {AGENT_DISCLAIMER}
+              </p>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
 
-      <QuickAiConfigDialog
-        open={quickConfigOpen}
-        onOpenChange={setQuickConfigOpen}
-        onConfigured={() => {
-          void startScreening(resume, { force: true });
-        }}
+      <ShareDialog
+        resume={resume}
+        open={shareOpen}
+        onOpenChange={setShareOpen}
+        initialKind="screening"
       />
     </>
   );

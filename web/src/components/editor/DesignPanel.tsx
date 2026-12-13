@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronDown, Palette, RotateCcw, X } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -67,8 +68,8 @@ const DENSITY_PRESETS: Array<{
 ];
 
 const MODES = [
-  ["useIconMode", "图标模式", "基础信息用图标而非“标签:”前缀"],
-  ["centerSubtitle", "副标题居中", "角色 / 专业内联在标题行"],
+  ["useIconMode", "图标模式", "基础信息以图标展示"],
+  ["centerSubtitle", "副标题居中", "角色与专业并排在标题行"],
   ["flexibleHeaderLayout", "长标题模式", "标题取自然宽度，日期右对齐"],
   ["autoOnePage", "自动一页纸", "整体缩放至单页（预览 / PDF）"],
 ] as const;
@@ -431,7 +432,7 @@ function DesignControls() {
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <p className="text-xs">{label}</p>
-                  <p className="text-[10px] text-muted-foreground">{hint}</p>
+                  <p className="text-[11px] text-muted-foreground">{hint}</p>
                 </div>
                 <Switch
                   checked={l[key]}
@@ -440,7 +441,7 @@ function DesignControls() {
                 />
               </div>
               {key === "autoOnePage" && autoOnePageHint && (
-                <p className="text-[10px] font-medium text-primary">{autoOnePageHint}</p>
+                <p className="text-[11px] font-medium text-primary">{autoOnePageHint}</p>
               )}
             </div>
           ))}
@@ -489,32 +490,38 @@ export function DesignPanel({
         variant="outline"
         size="sm"
         onClick={() => setOpen((o) => !o)}
+        aria-label="排版与模板设计"
+        title="模板与排版设计"
         aria-expanded={open}
         aria-controls="design-panel"
+        className="size-7 shrink-0 px-0 sm:h-8 sm:w-auto sm:px-2.5"
       >
         <Palette className="size-4" />
         <span className="hidden sm:inline">设计</span>
       </Button>
 
-      {open && (
-        <aside
-          id="design-panel"
-          role="dialog"
-          aria-label="模板与排版"
-          className="animate-enter-slide-x fixed right-0 top-14 z-30 h-[calc(100dvh-3.5rem)] w-full max-w-[400px] overflow-y-auto border-l border-border bg-background shadow-xl"
-        >
-          <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
-            <h2 className="text-sm font-semibold">模板与排版</h2>
-            <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="关闭设计面板">
-              <X className="size-4" />
-            </Button>
-          </div>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <aside
+            id="design-panel"
+            role="dialog"
+            aria-label="模板与排版"
+            className="animate-enter-slide-x fixed inset-x-0 top-14 z-40 h-[calc(100dvh-3.5rem)] w-full overflow-y-auto border-l border-border bg-background shadow-xl sm:left-auto sm:right-0 sm:max-w-[400px]"
+          >
+            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
+              <h2 className="text-sm font-semibold">模板与排版</h2>
+              <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="关闭设计面板">
+                <X className="size-4" />
+              </Button>
+            </div>
 
-          <div className="p-4">
-            <DesignControls />
-          </div>
-        </aside>
-      )}
+            <div className="p-4">
+              <DesignControls />
+            </div>
+          </aside>,
+          document.body
+        )}
     </>
   );
 }

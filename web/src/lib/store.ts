@@ -4,9 +4,11 @@ import type {
   BasicFieldMeta,
   ContentItem,
   CustomField,
+  ForkResumeForJdOptions,
   LayoutSettings,
   PhotoConfig,
   Resume,
+  ResumeLanguage,
   Section,
   SectionType,
   TemplateId,
@@ -19,14 +21,21 @@ import {
   createSection,
   defaultFieldOrder,
   defaultSections,
+  diffResumes,
   emptyBasics,
   migrateResume,
 } from "./schema";
 import {
+  forkResumeForJd,
   getResume,
+  getResumeJdText,
+  getUndoHistory,
   isDbConflict,
   isDbQuotaExceeded,
+  PERSISTED_UNDO_LIMIT,
   saveResume,
+  saveResumeJdText,
+  saveUndoHistory,
 } from "./db";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
@@ -40,6 +49,7 @@ export type SelectedModule = string | null;
 
 const HISTORY_LIMIT = 60;
 const SAVE_DEBOUNCE_MS = 700;
+const JD_SAVE_DEBOUNCE_MS = 400;
 const TEXT_BURST_MS = 800;
 
 /** 三栏分隔条拖动（E①）：左栏/中栏宽度，localStorage 持久化 */
@@ -155,17 +165,31 @@ interface EditorState {
   /** 三栏左/中栏宽度（px，分隔条拖动，E①） */
   sidePanelW: number;
   centerPanelW: number;
+  /** 当前简历共享的目标 JD 文本（供 CheckupPanel 与 AiCoachDialog 实时同步并持久化） */
+  activeJdText: string;
 
   // internal concurrency & coalescing state
   _lastEditKey: string | null;
   _lastEditAt: number;
   _saveTimer: ReturnType<typeof setTimeout> | null;
+  _jdSaveTimer: ReturnType<typeof setTimeout> | null;
   _savedVersion: number;
   _previewBaseResume: Resume | null;
 
   loadResume: (id: string) => Promise<Resume | null>;
   newResume: (templateId?: TemplateId) => Resume;
   setActive: (resume: Resume) => void;
+  setActiveJdText: (jdText: string) => void;
+  syncJdTextFromStorage: (resumeId: string) => Promise<string>;
+  updateTargetMeta: (patch: {
+    targetRole?: string;
+    targetCompany?: string;
+    targetJdText?: string;
+    language?: ResumeLanguage;
+  }) => void;
+  forkCurrentForJd: (
+    options?: ForkResumeForJdOptions & { switchToFork?: boolean }
+  ) => Promise<Resume | null>;
   setMobileView: (view: MobileView) => void;
   setSelectedModule: (id: SelectedModule) => void;
   /** 始终选中并展开目标模块（不切换折叠），供问题定位与预览点击使用 */
@@ -236,6 +260,24 @@ export const useEditor = create<EditorState>()((set, get) => {
     }
   };
 
+  const clearPendingJdTimer = () => {
+    const { _jdSaveTimer } = get();
+    if (_jdSaveTimer) {
+      clearTimeout(_jdSaveTimer);
+      set({ _jdSaveTimer: null });
+    }
+  };
+
+  const flushPendingJd = (resumeId?: string, text?: string) => {
+    const state = get();
+    const targetId = resumeId ?? state.resume?.id;
+    const targetText = text ?? state.activeJdText;
+    clearPendingJdTimer();
+    if (targetId) {
+      void saveResumeJdText(targetId, targetText).catch(() => undefined);
+    }
+  };
+
   const enqueuePersist = (
     snapshot: Resume,
     opts?: { force?: boolean; expectedStoredVersion?: number }
@@ -252,6 +294,14 @@ export const useEditor = create<EditorState>()((set, get) => {
           force: opts?.force,
         });
         broadcastSaved(snapshot.id, snapshot.meta.version);
+        const cur = get();
+        if (cur.resume?.id === snapshot.id) {
+          void saveUndoHistory(
+            snapshot.id,
+            cur.past.slice(-PERSISTED_UNDO_LIMIT),
+            cur.future.slice(0, PERSISTED_UNDO_LIMIT)
+          );
+        }
         set((state) => {
           const sameDoc = state.resume?.id === snapshot.id;
           const nextSavedVersion = sameDoc
@@ -394,15 +444,22 @@ export const useEditor = create<EditorState>()((set, get) => {
     editLocked: false,
     sidePanelW: readPanelW().side,
     centerPanelW: readPanelW().center,
+    activeJdText: "",
     _lastEditKey: null,
     _lastEditAt: 0,
     _saveTimer: null,
+    _jdSaveTimer: null,
     _savedVersion: 0,
     _previewBaseResume: null,
 
     loadResume: async (id) => {
       // 切简历前先清掉挂起定时器并把旧简历未落盘内容刷入持久化
       const prev = get();
+      if (prev._jdSaveTimer && prev.resume && prev.resume.id !== id) {
+        flushPendingJd(prev.resume.id, prev.activeJdText);
+      } else {
+        clearPendingJdTimer();
+      }
       if (prev._saveTimer && prev.resume && prev.resume.id !== id) {
         clearPendingTimer();
         if (prev.remoteConflictVersion === null) {
@@ -417,15 +474,20 @@ export const useEditor = create<EditorState>()((set, get) => {
       await writeTail;
       if (seq !== loadSeq) return null;
 
-      const raw = await getResume(id);
+      const [raw, history, persistedJd] = await Promise.all([
+        getResume(id),
+        getUndoHistory(id).catch(() => undefined),
+        getResumeJdText(id).catch(() => ""),
+      ]);
       if (seq !== loadSeq) return null;
 
       const resume = raw ? migrateResume(raw) : null;
       if (resume) {
         set({
           resume,
-          past: [],
-          future: [],
+          past: history?.past.slice(-PERSISTED_UNDO_LIMIT) ?? [],
+          future: history?.future.slice(0, PERSISTED_UNDO_LIMIT) ?? [],
+          activeJdText: persistedJd || resume.targetJdText || "",
           loaded: true,
           saveStatus: "saved",
           saveErrorReason: null,
@@ -439,6 +501,9 @@ export const useEditor = create<EditorState>()((set, get) => {
       } else {
         set({
           resume: null,
+          past: [],
+          future: [],
+          activeJdText: "",
           loaded: true,
           saveStatus: "idle",
           saveErrorReason: null,
@@ -451,12 +516,14 @@ export const useEditor = create<EditorState>()((set, get) => {
 
     newResume: (templateId = "classic") => {
       clearPendingTimer();
+      clearPendingJdTimer();
       loadSeq += 1;
       const resume = createResume(templateId);
       set({
         resume,
         past: [],
         future: [],
+        activeJdText: "",
         loaded: true,
         saveStatus: "saving",
         saveErrorReason: null,
@@ -472,6 +539,7 @@ export const useEditor = create<EditorState>()((set, get) => {
 
     setActive: (resume) => {
       clearPendingTimer();
+      clearPendingJdTimer();
       loadSeq += 1;
       const migrated = migrateResume(resume);
       const prev = get();
@@ -491,6 +559,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         resume: stamped,
         past: [],
         future: [],
+        activeJdText: stamped.targetJdText ?? "",
         loaded: true,
         saveStatus: "saving",
         saveErrorReason: null,
@@ -500,6 +569,95 @@ export const useEditor = create<EditorState>()((set, get) => {
         _lastEditKey: null,
       });
       void enqueuePersist(stamped, { force: true });
+      if (!stamped.targetJdText) {
+        void get().syncJdTextFromStorage(stamped.id);
+      }
+    },
+
+    setActiveJdText: (jdText) => {
+      const resumeId = get().resume?.id;
+      set({ activeJdText: jdText });
+      clearPendingJdTimer();
+      if (!resumeId) return;
+      const timer = setTimeout(() => {
+        set({ _jdSaveTimer: null });
+        void saveResumeJdText(resumeId, jdText).catch(() => undefined);
+      }, JD_SAVE_DEBOUNCE_MS);
+      set({ _jdSaveTimer: timer });
+    },
+
+    syncJdTextFromStorage: async (resumeId) => {
+      const persisted = await getResumeJdText(resumeId).catch(() => "");
+      const current = get().resume;
+      const resolved = persisted || (current?.id === resumeId ? current.targetJdText ?? "" : "");
+      if (get().resume?.id === resumeId) {
+        set({ activeJdText: resolved });
+      }
+      return resolved;
+    },
+
+    updateTargetMeta: (patch) => {
+      commit((r) => {
+        const next: Resume = { ...r };
+        if (patch.targetRole !== undefined) {
+          const v = patch.targetRole.trim();
+          if (v) next.targetRole = v;
+          else delete next.targetRole;
+        }
+        if (patch.targetCompany !== undefined) {
+          const v = patch.targetCompany.trim();
+          if (v) next.targetCompany = v;
+          else delete next.targetCompany;
+        }
+        if (patch.targetJdText !== undefined) {
+          const v = patch.targetJdText.trim();
+          if (v) next.targetJdText = v;
+          else delete next.targetJdText;
+        }
+        if (patch.language !== undefined) {
+          next.language = patch.language;
+        }
+        return next;
+      });
+      if (patch.targetJdText !== undefined) {
+        get().setActiveJdText(patch.targetJdText);
+      }
+    },
+
+    forkCurrentForJd: async (options = {}) => {
+      const current = get().resume;
+      if (!current) return null;
+      await get().flushSave();
+      const { switchToFork, ...forkOptions } = options;
+      const effectiveJd =
+        forkOptions.targetJdText !== undefined
+          ? forkOptions.targetJdText
+          : get().activeJdText || current.targetJdText;
+      const forked = await forkResumeForJd(current, {
+        ...forkOptions,
+        targetJdText: effectiveJd,
+      });
+      if (switchToFork) {
+        clearPendingTimer();
+        clearPendingJdTimer();
+        loadSeq += 1;
+        set({
+          resume: forked,
+          past: [],
+          future: [],
+          activeJdText: forked.targetJdText ?? "",
+          loaded: true,
+          saveStatus: "saved",
+          saveErrorReason: null,
+          remoteConflictVersion: null,
+          lastSaved: Date.now(),
+          selectedModule: "basics",
+          moduleCollapsed: false,
+          _lastEditKey: null,
+          _savedVersion: forked.meta.version,
+        });
+      }
+      return forked;
     },
 
     setMobileView: (view) => set({ mobileView: view }),
@@ -914,7 +1072,10 @@ export const useEditor = create<EditorState>()((set, get) => {
       ),
 
     flushSave: async () => {
-      const { _saveTimer, resume, remoteConflictVersion } = get();
+      const { _saveTimer, _jdSaveTimer, resume, activeJdText, remoteConflictVersion } = get();
+      if (_jdSaveTimer && resume) {
+        flushPendingJd(resume.id, activeJdText);
+      }
       if (_saveTimer) {
         clearTimeout(_saveTimer);
         set({ _saveTimer: null });
@@ -982,4 +1143,4 @@ export function buildBlankResume(templateId: TemplateId = "classic"): Resume {
   return createResume(templateId);
 }
 
-export { createId };
+export { createId, diffResumes, forkResumeForJd };

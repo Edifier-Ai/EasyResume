@@ -1,17 +1,21 @@
 import { NextResponse } from "next/server";
-import { createShare, ShareStoreFullError, type NewShareSnapshot } from "@/lib/share-store";
+import {
+  createShare,
+  hashSharePassword,
+  ShareStoreFullError,
+  type NewShareSnapshot,
+} from "@/lib/share-store";
 import {
   InvalidShareSnapshotError,
   parseShareCreationInput,
 } from "@/lib/share-safety";
 import {
-  SHARE_TTL_MS,
-  SHARE_TTL_SECONDS,
   ShareBodyTooLargeError,
   checkShareCreationRateLimit,
   hashShareSecret,
   randomOpaqueId,
   readJsonBodyWithLimit,
+  resolveShareTtl,
   revokeCookieName,
 } from "@/lib/share-request-security";
 
@@ -20,7 +24,7 @@ export const dynamic = "force-dynamic";
 
 const NO_STORE_HEADERS = { "cache-control": "no-store" };
 
-/** 创建 30 天公开快照：服务端控制 code、TTL、汇总与撤回能力。 */
+/** 创建公开分享快照：服务端控制 code、TTL（7/30/90 天）、脱敏校验、可选密码哈希与撤回能力。 */
 export async function POST(request: Request) {
   const rateLimit = checkShareCreationRateLimit(request.headers);
   if (!rateLimit.allowed) {
@@ -68,22 +72,31 @@ export async function POST(request: Request) {
   }
 
   const now = Date.now();
+  const ttl = resolveShareTtl(parsed.ttlDays);
   const createdAt = new Date(now).toISOString();
-  const expiresAt = new Date(now + SHARE_TTL_MS).toISOString();
+  const expiresAt = new Date(now + ttl.ttlMs).toISOString();
   const snapshot: NewShareSnapshot = {
+    shareKind: parsed.shareKind,
     results: parsed.results,
     passCount: parsed.results.filter((result) => result.passed).length,
     total: parsed.results.length,
     createdAt,
     expiresAt,
+    ttlDays: ttl.ttlDays,
+    hideContact: parsed.hideContact,
     ...(parsed.isDemo ? { isDemo: true } : {}),
+    ...(parsed.isPreview ? { isPreview: true } : {}),
+    ...(parsed.roastLevel ? { roastLevel: parsed.roastLevel } : {}),
+    ...(parsed.checkupSummary ? { checkupSummary: parsed.checkupSummary } : {}),
   };
+
   const revokeToken = randomOpaqueId(43);
   const revokeHash = await hashShareSecret(revokeToken);
+  const passwordHash = parsed.password ? hashSharePassword(parsed.password) : null;
 
   let stored;
   try {
-    stored = createShare(snapshot, revokeHash);
+    stored = createShare(snapshot, revokeHash, { passwordHash });
   } catch (error) {
     if (error instanceof ShareStoreFullError) {
       return NextResponse.json(
@@ -99,6 +112,9 @@ export async function POST(request: Request) {
       code: stored.code,
       createdAt,
       expiresAt,
+      ttlDays: ttl.ttlDays,
+      shareKind: parsed.shareKind,
+      passwordProtected: Boolean(passwordHash),
       sanitized: parsed.sanitized,
     },
     { status: 201, headers: NO_STORE_HEADERS }
@@ -110,8 +126,8 @@ export async function POST(request: Request) {
     secure: process.env.NODE_ENV === "production",
     sameSite: "strict",
     path: `/api/share/${stored.code}`,
-    maxAge: SHARE_TTL_SECONDS,
-    expires: new Date(now + SHARE_TTL_MS),
+    maxAge: ttl.ttlSeconds,
+    expires: new Date(now + ttl.ttlMs),
     priority: "high",
   });
   return response;

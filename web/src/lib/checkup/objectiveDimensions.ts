@@ -2,6 +2,7 @@ import type {
   CheckupIssue,
   DimensionFacet,
   SectionType,
+  TemplateId,
 } from "../types";
 import { effectiveTextLength } from "./lexicon";
 
@@ -652,6 +653,122 @@ export function evaluateReadability(
       { id: "typography", label: "字号与留白", score: typographyScore },
       { id: "paragraphs", label: "段落密度", score: paragraphScore },
       { id: "hierarchy", label: "层级区分", score: hierarchyScore },
+    ],
+    issues,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// ATS 兼容度评估（确保得分 < 100 时必然返回明确扣分原因与条目）
+// ---------------------------------------------------------------------------
+
+export interface ObjectiveAtsFacts {
+  templateId: TemplateId;
+  hasVisiblePhoto: boolean;
+  imageOnlyCertificateCount: number;
+  decorativeSymbolSamples: string[];
+}
+
+const TWO_COLUMN_TEMPLATES = new Set<TemplateId>([
+  "modern",
+  "sidebar-left",
+  "sidebar-right",
+]);
+
+const DECORATIVE_SINGLE_COLUMN_TEMPLATES = new Set<TemplateId>([
+  "banner-curve",
+  "banner-flat",
+  "header-dark",
+  "card",
+]);
+
+/**
+ * 客观评估模板版式与非纯文本元素对简历自动筛选系统（ATS）解析的影响。
+ * 不变量：score < 100 时至少产生 1 条带 penalty > 0 的问题说明，杜绝“扣分却显示未发现问题”。
+ */
+export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult {
+  const issues: ObjectiveIssueDraft[] = [];
+  let layoutPenalty = 0;
+
+  if (TWO_COLUMN_TEMPLATES.has(facts.templateId)) {
+    layoutPenalty += 38;
+    issues.push({
+      severity: "warn",
+      message: "双栏排版：部分简历自动筛选系统（ATS）会错乱解析左右栏顺序，网申建议切换经典单栏",
+      penalty: 30,
+    });
+    issues.push({
+      severity: "info",
+      message: "联系方式位于侧栏：个别 ATS 可能漏读侧栏信息，建议网申使用经典单栏模板",
+      penalty: 8,
+    });
+  } else if (facts.templateId === "timeline") {
+    layoutPenalty += 12;
+    issues.push({
+      severity: "warn",
+      message: "时间线模板：日期列与正文在部分 ATS 中可能出现对应错位，网申建议切换经典单栏",
+      penalty: 12,
+    });
+  } else if (DECORATIVE_SINGLE_COLUMN_TEMPLATES.has(facts.templateId)) {
+    layoutPenalty += 5;
+    issues.push({
+      severity: "info",
+      message: "页眉色块或卡片容器属于轻度装饰：正文仍为单栏线性结构，少数老旧 ATS 导出时可能产生多余换行，追求最高兼容可切换经典单栏",
+      penalty: 5,
+    });
+  }
+
+  let contentPenalty = 0;
+  if (facts.hasVisiblePhoto) {
+    contentPenalty += 5;
+    issues.push({
+      severity: "info",
+      message: "包含可见证件照：部分严格网申系统（尤其是外企 ATS）不解析图片区域，投递此类岗位可先隐藏头像",
+      penalty: 5,
+    });
+  }
+  if (facts.imageOnlyCertificateCount > 0) {
+    contentPenalty += 6;
+    issues.push({
+      severity: "warn",
+      message: `证书与荣誉模块存在 ${facts.imageOnlyCertificateCount} 项纯图片条目：ATS 无法读取图片内文字，请补充证书名称与文字说明`,
+      penalty: 6,
+    });
+  }
+  if (facts.decorativeSymbolSamples.length > 0) {
+    contentPenalty += 5;
+    issues.push({
+      severity: "warn",
+      message: `正文包含特殊装饰符号（如「${facts.decorativeSymbolSamples.slice(0, 3).join("、")}」）：部分 ATS 可能解析为乱码，建议改用标准中文标点或列表`,
+      penalty: 5,
+    });
+  }
+
+  const layoutScore = clampScore(100 - layoutPenalty);
+  const contentScore = clampScore(100 - contentPenalty);
+  const score = clampScore(100 - layoutPenalty - contentPenalty);
+
+  if (issues.length === 0) {
+    issues.push({
+      severity: "info",
+      message: "单栏线性结构且未发现图片或特殊符号干扰，ATS 解析兼容性良好",
+    });
+  }
+
+  const penalizedCount = issues.filter((item) => typeof item.penalty === "number" && item.penalty > 0).length;
+  const summary =
+    score === 100
+      ? "单栏线性结构，未发现影响 ATS 解析的版式或非文本元素"
+      : score >= 85
+        ? `主体结构对 ATS 友好，仍有 ${penalizedCount} 项轻度扣分因素可继续优化`
+        : `存在 ${penalizedCount} 项 ATS 解析风险，网申投递前建议切换经典单栏模板`;
+
+  return {
+    score,
+    summary,
+    facets: [
+      { id: "ats-layout", label: "版式结构", score: layoutScore },
+      { id: "ats-content", label: "文本可解析度", score: contentScore },
     ],
     issues,
   };

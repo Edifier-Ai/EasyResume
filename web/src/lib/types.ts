@@ -229,11 +229,23 @@ export interface ResumeMeta {
   version: number;
 }
 
+export type ResumeLanguage = "zh" | "en" | "bilingual";
+
 export interface Resume {
   id: string;
   basics: Basics;
   sections: Section[];
   meta: ResumeMeta;
+  /** 按 JD 派生时记录来源简历 ID */
+  parentId?: string;
+  /** 派生目标岗位 */
+  targetRole?: string;
+  /** 派生目标公司 */
+  targetCompany?: string;
+  /** 关联的目标岗位 JD 原文 */
+  targetJdText?: string;
+  /** 简历语言版本 */
+  language?: ResumeLanguage;
 }
 
 /** 简历列表页用的轻量元数据 */
@@ -247,9 +259,74 @@ export interface ResumeSummary {
   tags?: string[];
   /** 是否示例简历 */
   isSample?: boolean;
+  /** 按 JD 派生时的来源简历 ID */
+  parentId?: string;
+  /** 目标岗位 */
+  targetRole?: string;
+  /** 目标公司 */
+  targetCompany?: string;
+  /** 简历语言 */
+  language?: ResumeLanguage;
   label: string;
   updatedAt: string;
   templateId: TemplateId;
+}
+
+export interface ForkResumeForJdOptions {
+  title?: string;
+  targetRole?: string;
+  targetCompany?: string;
+  targetJdText?: string;
+  language?: ResumeLanguage;
+  tags?: string[];
+}
+
+export type DiffChangeKind = "added" | "removed" | "modified";
+
+export interface ResumeFieldDiff {
+  field: string;
+  label: string;
+  kind: DiffChangeKind;
+  before: string;
+  after: string;
+}
+
+export interface ResumeItemDiff {
+  itemId: string;
+  heading: string;
+  kind: DiffChangeKind;
+  fields: ResumeFieldDiff[];
+}
+
+export interface ResumeSectionDiff {
+  sectionId: string;
+  sectionType: SectionType;
+  title: string;
+  kind: DiffChangeKind;
+  titleChanged?: { before: string; after: string };
+  visibilityChanged?: { before: boolean; after: boolean };
+  items: ResumeItemDiff[];
+}
+
+export interface ResumeDiffResult {
+  baseId: string;
+  targetId: string;
+  baseName: string;
+  targetName: string;
+  hasChanges: boolean;
+  summary: {
+    metaChanged: number;
+    basicsChanged: number;
+    sectionsAdded: number;
+    sectionsRemoved: number;
+    sectionsModified: number;
+    itemsAdded: number;
+    itemsRemoved: number;
+    itemsModified: number;
+  };
+  metaChanges: ResumeFieldDiff[];
+  basicsChanges: ResumeFieldDiff[];
+  sectionChanges: ResumeSectionDiff[];
 }
 
 // ---------------------------------------------------------------------------
@@ -429,10 +506,14 @@ export interface CheckupIssue {
   /** 仅用于无需补充事实的确定性排版修复；旧报告没有该字段时保持原行为。 */
   quickFix?: CheckupQuickFix;
   /**
-   * 该问题对总分的扣分归因（I7-2 扣分透明化，UI 显示「-N 分」）。
-   * 维度级封顶场景（如 Math.min(30, …)）填单 hit 的贡献值即可。
+   * 该问题对体检总分的扣分归因（统一口径为「总分 -N」）。
+   * 未加权的维度原始扣分保存在 dimensionPenalty 中。
    */
   penalty?: number;
+  /** 该问题对所属维度分（0-100）的原始扣分值 */
+  dimensionPenalty?: number;
+  /** 面向界面的统一扣分标签（格式为「总分 -N」） */
+  penaltyLabel?: string;
 }
 
 export interface DimensionScore {
@@ -504,4 +585,51 @@ export interface PersistedFollowupSession {
   round2: Array<{ agentId: string; question: string; intent: string; feedback?: string }>;
   round3: Array<{ agentId: string; question: string; intent: string; feedback?: string }>;
   answers: Record<string, string>;
+}
+
+/** 体检分数趋势记录点（每份简历保留最近 30 次） */
+export interface CheckupTrendPoint {
+  /** 记录时刻（epoch ms） */
+  timestamp: number;
+  /** 体检加权总分 0-100 */
+  score: number;
+  /** ATS 兼容分 0-100 */
+  atsScore: number;
+  /** 评分规则版本 */
+  methodologyVersion?: string;
+  /** 对应简历内容哈希 */
+  contentHash?: string;
+}
+
+/** 每份简历的有界撤销历史持久化记录 */
+export interface PersistedUndoHistory {
+  resumeId: string;
+  past: Resume[];
+  future: Resume[];
+  updatedAt: string;
+}
+
+/** 本地投递看板状态 */
+export type ApplicationStatus =
+  | "saved"
+  | "applied"
+  | "screening"
+  | "interview"
+  | "offer"
+  | "rejected";
+
+/** 本地投递记录（仅存当前浏览器本地） */
+export interface ApplicationRecord {
+  id: string;
+  company: string;
+  role: string;
+  resumeId: string;
+  resumeTitle: string;
+  jdText?: string;
+  status: ApplicationStatus;
+  appliedAt: string;
+  updatedAt: string;
+  notes: string;
+  salaryRange?: string;
+  link?: string;
 }

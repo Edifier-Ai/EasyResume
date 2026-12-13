@@ -4,7 +4,16 @@ import {
   claudeModelTraits,
   extractModelText,
   ModelError,
+  PROVIDER_ORDER,
+  PROVIDER_PRESETS,
 } from "./provider";
+import {
+  AUTHENTICITY_CONFIRM_LABEL,
+  BYOK_FREE_QUOTA_GUIDES,
+  KEY_REQUIRED_FEATURES,
+  PREVIEW_MODE_LABEL,
+  SPONSOR_INFO,
+} from "../copy";
 
 function expectModelError(fn: () => unknown, kind: ModelError["kind"]) {
   try {
@@ -111,5 +120,30 @@ describe("extractModelText", () => {
       })
     ).toBe("ok");
     expectModelError(() => extractModelText("deepseek", { choices: [] }), "parse");
+  });
+});
+
+describe("provider catalog and copy SSOT", () => {
+  it("exposes all 10 providers including Volcengine Ark with Chinese names and free quota links", () => {
+    expect(PROVIDER_ORDER).toHaveLength(10);
+    expect(PROVIDER_ORDER).toContain("coding-plan");
+    expect(PROVIDER_ORDER).toContain("openai-compatible");
+
+    for (const id of PROVIDER_ORDER) {
+      const preset = PROVIDER_PRESETS[id];
+      expect(preset.label.length).toBeGreaterThan(0);
+      expect(preset.freeQuotaSummary.length).toBeGreaterThan(0);
+      expect(preset.freeQuotaUrl).toMatch(/^https:\/\//);
+    }
+    expect(PROVIDER_PRESETS["coding-plan"].label).toContain("火山方舟");
+    expect(PROVIDER_PRESETS["coding-plan"].docsUrl).toMatch(/^https:\/\//);
+
+    // copy.ts 中的免费额度指南与 10 家服务商严格对齐
+    expect(BYOK_FREE_QUOTA_GUIDES).toHaveLength(10);
+    expect(BYOK_FREE_QUOTA_GUIDES.map((g) => g.provider)).toEqual([...PROVIDER_ORDER]);
+    expect(PREVIEW_MODE_LABEL).toBe("效果预览（未调用模型）");
+    expect(AUTHENTICITY_CONFIRM_LABEL.length).toBeGreaterThan(0);
+    expect(KEY_REQUIRED_FEATURES).toHaveLength(5);
+    expect(SPONSOR_INFO.freeCapabilities.length).toBeGreaterThan(0);
   });
 });

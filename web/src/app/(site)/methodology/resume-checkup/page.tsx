@@ -39,13 +39,13 @@ export default function CheckupMethodologyPage() {
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
           updated={updated}
-          method="权重与阈值直接取自产品外置配置 config.json"
+          method="权重与阈值直接取自公开规则配置"
           article={{ title: "简历体检方法论：每一分都查得到来源", path: "/methodology/resume-checkup" }}
         />
 
         <Tldr>
-          体检总分 = 七个维度各自 0–100 分后的加权和（当前规则版本 {config.methodologyVersion}）。
-          它只在你浏览器本地运行，评的是「写法、结构与可解析性」而非你的个人能力——请当作校准器使用。
+          体检总分由七个维度各自 0–100 分加权汇总得出（当前规则版本 {config.methodologyVersion}）。
+          引擎在浏览器本地运行，评估写法、结构与机器可解析性，用作投递前的自查校准参考。
         </Tldr>
 
         {/* 总分与权重 */}
@@ -90,7 +90,7 @@ export default function CheckupMethodologyPage() {
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            首筛软门槛：总分低于 {config.screeningGate.minTotal} 分或存在 error 级问题时，
+            首筛软门槛：总分低于 {config.screeningGate.minTotal} 分或存在明显错误项时，
             会建议先修复再做首筛（软提示，不硬拦截）。已隐藏的模块和条目不参与任何维度扣分与页数估算。
           </p>
         </section>
@@ -167,13 +167,13 @@ export default function CheckupMethodologyPage() {
             </li>
             <li className="rounded-xl border border-border bg-card p-4">
               <strong>2. 文本层顺序提取核对：</strong>
-              使用 PDF 文本层解析器（pdfjs 文本坐标提取）以及系统 PDF 阅读器全选复制为纯文本，逐行比对提取出的顺序是否保持「姓名/联系方式 → 分区标题 → 公司/职位/日期 → 正文要点」。
+              使用 PDF 文本提取工具以及系统 PDF 阅读器全选复制为纯文本，逐行比对提取出的顺序是否保持「姓名/联系方式 → 模块标题 → 公司/职位/日期 → 正文要点」。
             </li>
             <li className="rounded-xl border border-border bg-card p-4">
               <strong>3. 三级风险分级与引擎规则对应：</strong>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-                <li><strong>低风险（8 套单栏模板）</strong>：经典单栏、极简、典雅、弧形/平直/深色页眉、紧凑商务、卡片分区——纯文本提取与人类阅读顺序一致。</li>
-                <li><strong>中风险（2 套）</strong>：现代双栏（左右两栏在按行扫描解析器中存在交错风险，已纳入引擎自动提醒）；时间线（单栏线性结构但日期列装饰在部分解析器中可能与正文错行）。</li>
+                <li><strong>低风险·推荐（8 套单栏模板）</strong>：经典单栏（应届生与通用网申首选）、极简、典雅、弧形/平直/深色页眉、紧凑商务、卡片模块——纯文本提取与人类阅读顺序一致。</li>
+                <li><strong>中风险（2 套）</strong>：现代双栏（左右两栏在按行扫描解析器中存在交错风险，已纳入引擎自动提醒）；时间线（单栏线性结构，日期列装饰在部分解析器中可能与正文错行）。</li>
                 <li><strong>高风险（2 套）</strong>：左侧边栏、右侧边栏——重色侧栏与主栏并行，按水平行提取时最易将技能词拼入经历行，已纳入引擎自动预警。</li>
               </ul>
             </li>
@@ -197,7 +197,7 @@ export default function CheckupMethodologyPage() {
             <li>· 「阅读效率」根据当前版式与文本密度估算；PDF 渲染、字体回退或特殊模板可能造成轻微偏差。</li>
             <li>· 规则基于常见互联网/企业招聘场景，对学术 CV、创意作品集等特殊性覆盖有限。</li>
             <li>· 时间线只核对到「月」，按月内的精确日期差异不在判定范围内。</li>
-            <li>· 体检评的是「写法与结构」，不是「你这个人的能力」。分数是校准器，不是裁判。</li>
+            <li>· 体检分数衡量写法与结构的清晰度，用作投递前的自查校准参考。</li>
           </ul>
         </section>
 
@@ -209,15 +209,13 @@ export default function CheckupMethodologyPage() {
             </span>
           </SubTitle>
           <p className="text-sm text-muted-foreground">
-            体检规则会随反馈迭代，权重与阈值以外置配置版本化管理，每次调整都会更新本页
-            「更新于」日期。同一份简历在不同规则版本下得分可能不同——这是预期行为，
-            目的是让评分持续贴近真实筛选标准，而非追求一个永恒不变的数字。
+            体检规则会随反馈迭代，权重与阈值按版本公开记录，每次调整都会更新本页「更新于」日期。同一份简历在不同规则版本下得分可能不同，属于预期行为。
           </p>
         </section>
 
         <ContentCta
           title="用透明的规则，免费测你的简历"
-          desc="无需注册，本地规则引擎实时运行，数据不出浏览器。每条问题都标明维度、扣分与具体段落。"
+          desc="无需注册，本地规则引擎实时运行，每条问题均标明所属维度、总分扣分与具体段落。"
         />
 
         <RelatedLinks

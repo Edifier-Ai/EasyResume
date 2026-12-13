@@ -14,6 +14,15 @@ import type { TemplateId } from "@/lib/types";
 
 export type AtsRisk = "低" | "中" | "高";
 
+export const ATS_RISK_BADGE: Record<
+  AtsRisk,
+  { label: string; shortLabel: string; tone: "low" | "mid" | "high" }
+> = {
+  低: { label: "ATS 低风险·推荐", shortLabel: "低风险·推荐", tone: "low" },
+  中: { label: "ATS 中风险", shortLabel: "中风险", tone: "mid" },
+  高: { label: "ATS 高风险", shortLabel: "高风险", tone: "high" },
+};
+
 export interface TemplateDetail {
   id: TemplateId;
   label: string;
@@ -23,6 +32,8 @@ export interface TemplateDetail {
   columns: "单栏" | "双栏";
   /** ATS 文本提取风险 */
   atsRisk: AtsRisk;
+  /** 面向特定人群的优先推荐标记 */
+  recommendedBadge?: string;
   /** 适用岗位/场景 */
   bestFor: string[];
   /** 版式特征一句话 */
@@ -41,14 +52,15 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
   {
     id: "classic",
     label: "经典单栏",
-    shortDesc: "最 ATS 友好",
+    shortDesc: "应届生与通用网申首选",
     columns: "单栏",
     atsRisk: "低",
-    bestFor: ["所有岗位", "外企/大厂网申", "ATS 投递"],
+    recommendedBadge: "应届生/网申首选",
+    bestFor: ["应届生/校招", "大厂/外企通用网申", "ATS 机器筛选"],
     layout: "自上而下单栏，标题居左，线性阅读",
-    atsNote: "文本提取顺序与视觉阅读顺序完全一致，日期、公司、职位可被主流 ATS 稳定解析。是最稳妥的默认选择。",
+    atsNote: "文本提取顺序与视觉阅读顺序完全一致，日期、公司、职位可被主流 ATS 稳定解析，适合应届生与绝大多数网申场景。",
     accent: ACCENT_ALL,
-    tldr: "走 ATS 网申、想最稳妥不出错，就选经典单栏：单栏线性结构，机器和真人都能顺着读，是绝大多数投递场景的默认首选。",
+    tldr: "应届生校招与绝大多数 ATS 网申场景默认选经典单栏：单栏线性结构，机器和真人都能顺着读，稳妥不易错位。",
   },
   {
     id: "modern",
@@ -172,7 +184,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
   },
   {
     id: "card",
-    label: "卡片分区",
+    label: "卡片模块",
     shortDesc: "圆角分块",
     columns: "单栏",
     atsRisk: "低",
@@ -180,7 +192,7 @@ export const TEMPLATE_DETAILS: TemplateDetail[] = [
     layout: "单栏，各模块为圆角卡片分块",
     atsNote: "卡片为视觉容器，内部仍是单栏线性文本，ATS 影响小。",
     accent: ACCENT_ALL,
-    tldr: "互联网/创意岗想模块化呈现，选卡片分区：圆角卡片分块有设计感，但内部仍是单栏线性文本，对 ATS 影响小、稳妥。",
+    tldr: "互联网/创意岗想模块化呈现，选卡片模块：圆角卡片分块有设计感，内部仍是单栏线性文本，对 ATS 影响小、稳妥。",
   },
 ];
 

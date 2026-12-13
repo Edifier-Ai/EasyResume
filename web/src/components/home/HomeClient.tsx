@@ -14,7 +14,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { motion } from "motion/react";
 import { FadeIn } from "@/components/shared/Animated";
-import { TemplateGallery, TEMPLATES } from "@/components/shared/TemplateGallery";
+import { CreateResumeDialog, type CreateResumeMode } from "@/components/dashboard/CreateResumeDialog";
+import { VersionDiffDialog } from "@/components/dashboard/VersionDiffDialog";
+import { ApplicationTracker } from "@/components/dashboard/ApplicationTracker";
+import { TEMPLATES } from "@/components/shared/TemplateGallery";
 import {
   Plus,
   Sparkles,
@@ -36,7 +39,13 @@ import {
   Tag,
   FileDown,
   FileJson,
+  Lock,
   X,
+  BookOpen,
+  LayoutTemplate,
+  GitBranchPlus,
+  GitCompareArrows,
+  BriefcaseBusiness,
 } from "lucide-react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -60,6 +69,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import {
   listResumeSummaries,
   getResume,
@@ -70,8 +80,12 @@ import {
   subscribeStorageMode,
   getCheckupSnapshot,
   listReportsForResume,
+  listApplications,
+  forkResumeForJd,
   isDbUnavailable,
 } from "@/lib/db";
+import { runCheckup } from "@/lib/checkup/engine";
+import { trackWorkspaceEvent } from "@/lib/workspaceEvents";
 import {
   createContentItem,
   createResume,
@@ -86,7 +100,6 @@ import { exportResumeJSON } from "@/lib/export";
 import { revokeShare } from "@/lib/share";
 import { buildResumeFromExample, getResumeExample } from "@/lib/content/examples";
 import type {
-  CheckupSnapshot,
   Resume,
   ResumeSummary,
   ScreeningReport,
@@ -132,7 +145,8 @@ function readLastTemplate(): TemplateId | null {
 }
 
 interface CardExtras {
-  snapshot?: CheckupSnapshot;
+  checkupScore: number;
+  checkupTitle: string;
   latest?: ScreeningReport;
   prev?: ScreeningReport;
   stale: boolean;
@@ -166,12 +180,20 @@ async function buildExtras(
         if (!resume) return [s.id, undefined];
         const currentHash = hashResumeContent(resume);
         const latest = reports[0];
+        const snapshotValid =
+          snapshot !== undefined && snapshot.contentHash === currentHash;
+        const liveScore = snapshotValid ? snapshot.total : runCheckup(resume).total;
+        const checkupTitle = snapshotValid
+          ? `最近体检于 ${new Date(snapshot.computedAt).toLocaleString("zh-CN")}`
+          : "实时本地七维体检分";
         const stale =
-          (snapshot !== undefined && snapshot.contentHash !== currentHash) ||
-          (latest !== undefined && latest.resumeVersionHash !== currentHash);
-        return [s.id, { snapshot, latest, prev: reports[1], stale }];
+          latest !== undefined && latest.resumeVersionHash !== currentHash;
+        return [
+          s.id,
+          { checkupScore: liveScore, checkupTitle, latest, prev: reports[1], stale },
+        ];
       } catch (err) {
-        console.warn(`[dashboard] 「${s.name}」体检/首筛数据读取失败，卡片不显示徽章`, err);
+        console.warn(`[dashboard] 「${s.name}」体检/首筛数据读取失败`, err);
         return [s.id, undefined];
       }
     })
@@ -188,20 +210,20 @@ const pendingDeletes = new Map<
   { resume: Resume; timer: ReturnType<typeof setTimeout> }
 >();
 
-type CreateMode = "blank" | "sample" | "import";
-
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
 export function HomeClient() {
   const router = useRouter();
+  const [activeTab, setActiveTab] = useState<"resumes" | "applications">("resumes");
+  const [applicationCount, setApplicationCount] = useState(0);
   const [summaries, setSummaries] = useState<ResumeSummary[]>([]);
   const [extras, setExtras] = useState<Record<string, CardExtras>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [createMode, setCreateMode] = useState<CreateMode>("blank");
+  const [createMode, setCreateMode] = useState<CreateResumeMode>("blank");
   const [importOpen, setImportOpen] = useState(false);
   const [importPreferredTemplate, setImportPreferredTemplate] =
     useState<TemplateId>("classic");
@@ -212,6 +234,13 @@ export function HomeClient() {
   const [renameValue, setRenameValue] = useState("");
   const [tagTarget, setTagTarget] = useState<ResumeSummary | null>(null);
   const [tagInput, setTagInput] = useState("");
+  const [forkTarget, setForkTarget] = useState<ResumeSummary | null>(null);
+  const [forkCompany, setForkCompany] = useState("");
+  const [forkRole, setForkRole] = useState("");
+  const [forkJdText, setForkJdText] = useState("");
+  const [forking, setForking] = useState(false);
+  const [diffOpen, setDiffOpen] = useState(false);
+  const [diffTargetId, setDiffTargetId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ResumeSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
@@ -232,7 +261,7 @@ export function HomeClient() {
   const bumpReload = useCallback(() => setAttempt((n) => n + 1), []);
   const openCreateDialog = (
     event: MouseEvent<HTMLButtonElement>,
-    defaultMode: CreateMode = "blank"
+    defaultMode: CreateResumeMode = "blank"
   ) => {
     createOpenerRef.current = event.currentTarget;
     setCreateMode(defaultMode);
@@ -326,13 +355,17 @@ export function HomeClient() {
     })();
   }, [openResume]);
 
-  // 列表加载
+  // 列表加载（同步加载投递记录数量供标签徽标展示）
   useEffect(() => {
     let cancelled = false;
-    listResumeSummaries()
-      .then(async (list) => {
+    Promise.all([
+      listResumeSummaries(),
+      listApplications().catch(() => []),
+    ])
+      .then(async ([list, apps]) => {
         if (cancelled) return;
         setSummaries(list);
+        setApplicationCount(apps.length);
         setError(null);
         setLoading(false);
         const ex = list.length > 0 ? await buildExtras(list) : {};
@@ -397,6 +430,7 @@ export function HomeClient() {
           ? createSampleResume(templateId)
           : createResume(templateId);
       await saveResume(resume);
+      void trackWorkspaceEvent("resume_created");
       openResume(resume, true);
     } catch (err) {
       console.warn("[dashboard] 新建简历失败", err);
@@ -412,12 +446,45 @@ export function HomeClient() {
     try {
       const resume = createSampleResume(activeTemplateChoice);
       await saveResume(resume);
+      void trackWorkspaceEvent("resume_created");
       openResume(resume, true);
     } catch (err) {
       console.warn("[dashboard] 创建示例简历失败", err);
       toast.error("创建示例简历失败", {
         description: isDbUnavailable(err) ? "本地存储暂不可用，稍后再试" : "请重试",
       });
+    }
+  };
+
+  const openForkDialog = (s: ResumeSummary) => {
+    setForkTarget(s);
+    setForkCompany(s.targetCompany ?? "");
+    setForkRole(s.targetRole ?? s.label ?? "");
+    setForkJdText("");
+  };
+
+  const submitFork = async (openAfterFork: boolean) => {
+    if (!forkTarget || forking) return;
+    setForking(true);
+    try {
+      const forked = await forkResumeForJd(forkTarget.id, {
+        targetCompany: forkCompany.trim() || undefined,
+        targetRole: forkRole.trim() || undefined,
+        targetJdText: forkJdText.trim() || undefined,
+      });
+      void trackWorkspaceEvent("resume_created");
+      setForkTarget(null);
+      toast.success(`已派生岗位定制版「${resumeDisplayName(forked)}」`);
+      if (openAfterFork) {
+        openResume(forked, true);
+      } else {
+        bumpReload();
+      }
+    } catch (err) {
+      console.warn("[dashboard] 按 JD 派生版本失败", err);
+      toast.error("派生版本失败，请稍后重试");
+    } finally {
+      setForking(false);
     }
   };
 
@@ -441,7 +508,7 @@ export function HomeClient() {
         },
       };
       await saveResume(copy);
-      toast.success("已复制简历（仅修改文档标题，不影响简历抬头姓名）");
+      toast.success("已复制简历（仅修改文档名，不影响简历抬头姓名）");
       bumpReload();
     } catch (err) {
       console.warn("[dashboard] 复制简历失败", err);
@@ -583,7 +650,7 @@ export function HomeClient() {
           ...resume,
           meta: { ...resume.meta, title: nextTitle || undefined },
         });
-        toast.success("已更新文档标题");
+        toast.success("已更新文档名");
       }
     } catch (err) {
       console.warn("[dashboard] 重命名失败", err);
@@ -625,9 +692,19 @@ export function HomeClient() {
     <div className="min-h-screen">
       {/* 顶栏 */}
       <header className="border-b border-border">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between px-4">
+        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-4">
           <Brand />
-          <nav className="flex items-center gap-1">
+          <nav aria-label="工作台导航" className="flex items-center gap-1">
+            <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
+              <Link href="/resume-templates">
+                <LayoutTemplate className="size-4" /> 模板库
+              </Link>
+            </Button>
+            <Button variant="ghost" size="sm" asChild className="hidden sm:inline-flex">
+              <Link href="/guides">
+                <BookOpen className="size-4" /> 写作指南
+              </Link>
+            </Button>
             <Button variant="ghost" size="sm" asChild>
               <Link href="/privacy">
                 <ShieldCheck className="size-4" /> 隐私
@@ -646,11 +723,14 @@ export function HomeClient() {
       <main className="mx-auto max-w-5xl px-4 py-10">
         {/* Hero */}
         <FadeIn className="mb-8 text-center">
-          <h1 className="text-3xl font-bold tracking-tight">我的简历工作台</h1>
-          <p className="mt-2 text-muted-foreground">
-            开箱免费使用编辑器、12 套模板、本地七维体检与 JD 匹配；配置个人 API 密钥后可运行 5 种招聘视角首筛与深度改写。
+          <h1 className="text-3xl font-bold tracking-tight">我的简历</h1>
+          <p className="mt-2 text-sm text-foreground/80">
+            编辑排版、12 套模板、本地七维体检与全格式导出永久免费。
           </p>
-          {summaries.length > 0 && (
+          <p className="mt-1 text-sm text-foreground/80">
+            配置个人 API 密钥（API Key）后，可开启 5 种招聘视角首筛、深度体检与对话改写。
+          </p>
+          {activeTab === "resumes" && summaries.length > 0 && (
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Button size="lg" onClick={(e) => openCreateDialog(e, "blank")}>
                 <Plus className="size-4" /> 新建简历
@@ -670,10 +750,71 @@ export function HomeClient() {
               </Button>
             </div>
           )}
-          <p className="mt-3 text-xs text-muted-foreground">
-            简历与设置仅保存在当前浏览器本地；只有你主动发布的脱敏分享会在服务端保留 30 天
-          </p>
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-foreground/75">
+            <Link
+              href="/privacy"
+              className="inline-flex items-center gap-1 transition-colors hover:text-foreground hover:underline"
+            >
+              <Lock className="size-3" aria-hidden /> 简历与设置默认仅保存在当前浏览器 · 查看隐私说明
+            </Link>
+            <Link
+              href="/resume-templates"
+              className="inline-flex items-center gap-1 sm:hidden hover:text-foreground hover:underline"
+            >
+              <LayoutTemplate className="size-3" aria-hidden /> 模板库
+            </Link>
+            <Link
+              href="/guides"
+              className="inline-flex items-center gap-1 sm:hidden hover:text-foreground hover:underline"
+            >
+              <BookOpen className="size-3" aria-hidden /> 写作指南
+            </Link>
+          </div>
         </FadeIn>
+
+        {/* 我的简历 / 投递看板标签切换 */}
+        <div
+          role="tablist"
+          aria-label="工作台视图切换"
+          className="mb-6 flex items-center gap-2 border-b border-border"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "resumes"}
+            onClick={() => setActiveTab("resumes")}
+            className={cn(
+              "inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
+              activeTab === "resumes"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <FileText className="size-4" />
+            我的简历
+            <Badge variant="secondary" className="text-[11px] tabular-nums">
+              {summaries.length}
+            </Badge>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "applications"}
+            onClick={() => setActiveTab("applications")}
+            className={cn(
+              "inline-flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium transition-colors",
+              activeTab === "applications"
+                ? "border-primary text-foreground"
+                : "border-transparent text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <BriefcaseBusiness className="size-4" />
+            投递看板
+            <Badge variant="secondary" className="text-[11px] tabular-nums">
+              {applicationCount}
+            </Badge>
+          </button>
+        </div>
 
         {storageMode === "ephemeral" && (
           <div
@@ -681,11 +822,19 @@ export function HomeClient() {
             role="status"
           >
             <p className="font-medium text-warning-foreground">当前为临时体验模式</p>
-            <p className="mt-1 text-muted-foreground">
-              当前浏览器阻止了本地数据库，刷新或关闭页面后修改会丢失；请换用常规窗口或导出 JSON 备份。
+            <p className="mt-1 text-foreground/80">
+              当前浏览器限制了本地保存功能，刷新或关闭页面后修改会丢失；请换用常规窗口或导出 JSON 备份。
             </p>
           </div>
         )}
+
+        {activeTab === "applications" ? (
+          <ApplicationTracker
+            summaries={summaries}
+            onCountChange={setApplicationCount}
+          />
+        ) : (
+          <>
 
         {/* 多简历搜索与标签筛选 */}
         {summaries.length > 1 && (
@@ -695,7 +844,7 @@ export function HomeClient() {
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索简历标题、姓名、岗位或标签…"
+                placeholder="搜索文档名、姓名、岗位或标签…"
                 className="h-9 pl-8 pr-8 text-sm"
                 aria-label="搜索简历"
               />
@@ -746,20 +895,20 @@ export function HomeClient() {
 
         {/* 简历列表 */}
         {loading ? (
-          <p className="text-center text-sm text-muted-foreground">加载中…</p>
+          <p className="text-center text-sm text-foreground/80">加载中…</p>
         ) : error ? (
           <div className="rounded-2xl border border-dashed border-destructive/40 p-12 text-center">
-            <p className="font-medium">简历列表加载失败</p>
-            <p className="mt-1 text-sm text-muted-foreground">{error}</p>
+            <p className="font-medium text-foreground">简历列表加载失败</p>
+            <p className="mt-1 text-sm text-foreground/80">{error}</p>
             <Button variant="outline" className="mt-5" onClick={bumpReload}>
               <RefreshCw className="size-4" /> 重试
             </Button>
           </div>
         ) : summaries.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-12 text-center">
-            <p className="font-medium">还没有简历，选一种方式立即开始</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              从空白模板起笔、导入已有 PDF/文本/JSON，或先用官方示例熟悉体检流程。
+          <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-12 text-center">
+            <p className="font-medium text-foreground">还没有简历，选一种方式立即开始</p>
+            <p className="mt-1 text-sm text-foreground/80">
+              支持从空白新建、导入已有 PDF / 文本 / JSON，或先载入官方范文体验体检流程。
             </p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <Button onClick={(e) => openCreateDialog(e, "blank")}>
@@ -780,8 +929,8 @@ export function HomeClient() {
             </div>
           </div>
         ) : filteredSummaries.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-10 text-center">
-            <p className="text-sm text-muted-foreground">没有找到匹配的简历</p>
+          <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-10 text-center">
+            <p className="text-sm font-medium text-foreground/80">没有找到匹配的简历</p>
             <Button
               variant="ghost"
               size="sm"
@@ -823,7 +972,7 @@ export function HomeClient() {
                             {s.name}
                           </Link>
                           {s.isSample && (
-                            <Badge variant="secondary" className="shrink-0 text-[10px]">
+                            <Badge variant="secondary" className="shrink-0 text-[11px]">
                               示例
                             </Badge>
                           )}
@@ -853,7 +1002,7 @@ export function HomeClient() {
                                 setRenameValue(s.title ?? (s.name === "未命名简历" ? "" : s.name));
                               }}
                             >
-                              <Pencil className="size-4" /> 重命名文档
+                              <Pencil className="size-4" /> 修改文档名
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() => {
@@ -866,6 +1015,19 @@ export function HomeClient() {
                             <DropdownMenuItem onClick={() => handleDuplicate(s)}>
                               <Copy className="size-4" /> 复制副本
                             </DropdownMenuItem>
+                            <DropdownMenuItem onClick={() => openForkDialog(s)}>
+                              <GitBranchPlus className="size-4" /> 按 JD 派生版本
+                            </DropdownMenuItem>
+                            {summaries.length > 1 && (
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setDiffTargetId(s.id);
+                                  setDiffOpen(true);
+                                }}
+                              >
+                                <GitCompareArrows className="size-4" /> 对比版本差异
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
                               disabled={exportingPdfId === s.id}
@@ -888,12 +1050,18 @@ export function HomeClient() {
                       </div>
                     </div>
 
+                    {(s.targetCompany || s.targetRole) && (
+                      <p className="mt-2 truncate text-xs text-primary">
+                        定制目标：{[s.targetCompany, s.targetRole].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
+
                     {s.tags && s.tags.length > 0 && (
                       <div className="mt-2 flex flex-wrap gap-1">
                         {s.tags.map((tag) => (
                           <span
                             key={tag}
-                            className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary"
+                            className="rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
                           >
                             #{tag}
                           </span>
@@ -901,22 +1069,20 @@ export function HomeClient() {
                       </div>
                     )}
 
-                    {ex && (ex.snapshot || ex.latest) && (
+                    {ex && (
                       <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                        {ex.snapshot && (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium"
-                            title={`体检于 ${new Date(ex.snapshot.computedAt).toLocaleString()}`}
-                          >
-                            <HeartPulse
-                              className="size-3.5"
-                              style={{ color: scoreTextVar(ex.snapshot.total) }}
-                            />
-                            <span style={{ color: scoreTextVar(ex.snapshot.total) }}>
-                              体检 {ex.snapshot.total}
-                            </span>
+                        <span
+                          className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium"
+                          title={ex.checkupTitle}
+                        >
+                          <HeartPulse
+                            className="size-3.5"
+                            style={{ color: scoreTextVar(ex.checkupScore) }}
+                          />
+                          <span style={{ color: scoreTextVar(ex.checkupScore) }}>
+                            体检 {ex.checkupScore}
                           </span>
-                        )}
+                        </span>
                         {ex.latest && (
                           <span
                             className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground"
@@ -936,9 +1102,9 @@ export function HomeClient() {
                         {ex.stale && (
                           <span
                             className="inline-flex items-center rounded-md bg-warning px-1.5 py-0.5 text-xs font-medium text-warning-foreground"
-                            title="简历内容已更新，上次结果已过期，点击进入重新检测"
+                            title="简历内容已更新，上次首筛结果已过期，点击进入重新检测"
                           >
-                            已过期 · 再测一次
+                            首筛已过期 · 再测一次
                           </span>
                         )}
                       </div>
@@ -953,61 +1119,91 @@ export function HomeClient() {
             })}
           </div>
         )}
+          </>
+        )}
       </main>
 
-      {/* 合并后的新建简历弹窗：一次选定起步方式 + 模板，不再在编辑器二次打断 */}
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-        <DialogContent
-          className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            createOpenerRef.current?.focus();
-          }}
-        >
+      {/* 独立新建简历弹窗：消除双高亮歧义，默认突出经典单栏并标注点击即创建 */}
+      <CreateResumeDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        mode={createMode}
+        onModeChange={setCreateMode}
+        sampleResume={sampleResume}
+        onSelectTemplate={handleCreateWith}
+        openerRef={createOpenerRef}
+      />
+
+      {/* 按 JD 派生定制版本 */}
+      <Dialog
+        open={Boolean(forkTarget)}
+        onOpenChange={(v) => {
+          if (!v && !forking) setForkTarget(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>新建简历</DialogTitle>
+            <DialogTitle className="flex items-center gap-2">
+              <GitBranchPlus className="size-4 text-primary" />
+              按 JD 派生定制版本
+            </DialogTitle>
             <DialogDescription>
-              一步选好起步方式与版式模板，进入编辑器即可直接编写（模板随时可切换，内容不丢失）。
-              {lastTemplate ? ` 上次用的是「${TEMPLATE_LABEL[lastTemplate]}」，已默认定位。` : ""}
+              基于「{forkTarget?.name}」生成独立副本，保留原简历不变；后续可随时对比版本差异。
             </DialogDescription>
           </DialogHeader>
-
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                ["blank", "空白开始", "从零填写", FileText],
-                ["sample", "从示例开始", "填好范文再改", Sparkles],
-                ["import", "导入旧简历", "粘贴/PDF/JSON", FileUp],
-              ] as const
-            ).map(([mode, title, desc, Icon]) => (
-              <button
-                key={mode}
-                type="button"
-                onClick={() => setCreateMode(mode)}
-                className={cn(
-                  "flex flex-col items-start gap-1 rounded-lg border p-2.5 text-left transition-colors",
-                  createMode === mode
-                    ? "border-primary bg-primary/5 ring-1 ring-primary"
-                    : "border-border hover:bg-muted/50"
-                )}
-              >
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <Icon className="size-3.5 text-primary" />
-                  {title}
-                </div>
-                <span className="text-[11px] text-muted-foreground">{desc}</span>
-              </button>
-            ))}
+          <div className="space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="fork-company">目标公司（选填）</Label>
+                <Input
+                  id="fork-company"
+                  value={forkCompany}
+                  onChange={(e) => setForkCompany(e.target.value)}
+                  placeholder="例：某互联网科技公司"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="fork-role">目标岗位（选填）</Label>
+                <Input
+                  id="fork-role"
+                  value={forkRole}
+                  onChange={(e) => setForkRole(e.target.value)}
+                  placeholder="例：2026 届前端工程师"
+                />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="fork-jd">目标岗位 JD（选填，将同步到新简历的 JD 匹配面板）</Label>
+              <Textarea
+                id="fork-jd"
+                rows={4}
+                value={forkJdText}
+                onChange={(e) => setForkJdText(e.target.value)}
+                placeholder="粘贴目标岗位职责与任职要求，派生后进入编辑器可直接核对关键词匹配…"
+              />
+            </div>
           </div>
-
-          <TemplateGallery
-            resume={sampleResume}
-            selected={activeTemplateChoice}
-            onSelect={handleCreateWith}
-            columns={4}
-          />
+          <DialogFooter>
+            <Button variant="outline" disabled={forking} onClick={() => setForkTarget(null)}>
+              取消
+            </Button>
+            <Button variant="outline" disabled={forking} onClick={() => void submitFork(false)}>
+              仅派生到列表
+            </Button>
+            <Button disabled={forking} onClick={() => void submitFork(true)}>
+              派生并打开编辑
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* 版本差异对比 */}
+      <VersionDiffDialog
+        open={diffOpen}
+        onOpenChange={setDiffOpen}
+        initialTargetId={diffTargetId}
+        summaries={summaries}
+      />
 
       {/* 统一导入弹窗（粘贴 / PDF+OCR / JSON） */}
       <ImportResumeDialog
@@ -1055,23 +1251,23 @@ export function HomeClient() {
         </DialogContent>
       </Dialog>
 
-      {/* 重命名文档标题（解耦 basics.name） */}
+      {/* 修改文档名（解耦 basics.name） */}
       <Dialog open={Boolean(renameTarget)} onOpenChange={(v) => !v && setRenameTarget(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>重命名文档标题</DialogTitle>
+            <DialogTitle>修改文档名</DialogTitle>
             <DialogDescription>
-              仅用于工作台列表识别，不会改写简历正文或导出 PDF 里的个人姓名。
+              仅用于我的简历列表识别，不会改动简历正文或导出文件里的个人姓名。
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
-            <Label htmlFor="resume-rename">文档名称</Label>
+            <Label htmlFor="resume-rename">文档名</Label>
             <Input
               id="resume-rename"
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void submitRename()}
-              placeholder="例：前端岗-大厂投递版"
+              placeholder="例：2026 届前端应届生-秋招投递版"
               autoFocus
             />
           </div>
@@ -1100,7 +1296,7 @@ export function HomeClient() {
               value={tagInput}
               onChange={(e) => setTagInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void submitTags()}
-              placeholder="例：前端、春招、B端"
+              placeholder="例：前端、秋招、应届生"
               autoFocus
             />
           </div>

@@ -1,8 +1,15 @@
 import Link from "next/link";
-import { ArrowRight, KeyRound, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowRight, KeyRound, Lock, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import {
+  API_KEY_FIRST_MENTION,
+  KEY_REQUIRED_FEATURES,
+  PREVIEW_MODE_LABEL,
+} from "@/lib/copy";
 import { FlipWord } from "./FlipWord";
 import { HeroPreview } from "./HeroIsland";
+
+const KEY_FEATURE_LIST_TEXT = KEY_REQUIRED_FEATURES.map((f) => f.name).join("、");
 
 /**
  * Hero（Server Component，P0 §性能基线）。
@@ -13,10 +20,13 @@ export function Hero() {
     <section className="relative overflow-hidden">
       <div className="mx-auto max-w-5xl px-4 pb-6 pt-14 text-center sm:pt-20">
         <div className="animate-enter-fade-up">
-          <p className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
-            <ShieldCheck className="size-3.5 text-primary" />
-            数据只存当前浏览器 · 无需注册账号
-          </p>
+          <Link
+            href="/privacy"
+            className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground/80 transition-colors hover:border-primary/40 hover:text-foreground"
+          >
+            <Lock className="size-3.5 text-primary" aria-hidden />
+            核心功能与导出永久免费 · 无需注册 · 隐私保护说明
+          </Link>
         </div>
 
         <div className="animate-enter-fade-up" style={{ animationDelay: "60ms" }}>
@@ -27,7 +37,7 @@ export function Hero() {
             <FlipWord words={["简单", "清晰", "高效", "顺手"]} />
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground sm:text-lg">
-            从编辑排版、本地七维体检到多视角模拟首筛，帮你在投递前先过自己这一关。
+            从编辑排版、本地七维体检到 5 种招聘视角首筛，帮你在投递前先过自己这一关。
           </p>
         </div>
 
@@ -39,19 +49,19 @@ export function Hero() {
           <div className="rounded-xl border border-border bg-card/80 px-4 py-3 text-xs">
             <p className="flex items-center gap-1.5 font-semibold text-foreground">
               <Sparkles className="size-3.5 text-success" />
-              开箱可用（无需密钥）
+              永久免费 · 开箱可用（无需密钥）
             </p>
-            <p className="mt-1 leading-relaxed text-muted-foreground">
-              在线编辑、12 套模板、本地七维体检、JD 关键词匹配、PDF/OCR 导入与 PDF/JSON/Markdown 导出
+            <p className="mt-1 leading-relaxed text-foreground/80">
+              在线编辑、12 套模板、本地七维体检、JD 关键词匹配、旧简历导入、PDF / DOCX / JSON / Markdown 无水印导出与本地投递看板。
             </p>
           </div>
           <div className="rounded-xl border border-border bg-card/80 px-4 py-3 text-xs">
             <p className="flex items-center gap-1.5 font-semibold text-foreground">
               <KeyRound className="size-3.5 text-primary" />
-              配置个人 API 密钥后可用
+              配置{API_KEY_FIRST_MENTION}后可用
             </p>
-            <p className="mt-1 leading-relaxed text-muted-foreground">
-              5 种招聘视角真实首筛、HR 二/三轮追问、深度体检、JD 语义分析与对话改写（无密钥时提供效果预览）
+            <p className="mt-1 leading-relaxed text-foreground/80">
+              {KEY_FEATURE_LIST_TEXT}。无密钥时提供{PREVIEW_MODE_LABEL}与一键复制提示词。
             </p>
           </div>
         </div>
@@ -64,11 +74,14 @@ export function Hero() {
               </Link>
             </Button>
             <Button size="lg" variant="outline" asChild className="h-11 px-6 text-base">
-              <Link href="#features">了解核心功能</Link>
+              <Link href="#free-promise">永久免费与密钥指南</Link>
             </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            PDF 导出保留真实可选中文字层 · 隐私检查器随时可核对网络请求
+            PDF / Word (DOCX) 无水印导出 ·{" "}
+            <Link href="/privacy" className="inline-flex items-center gap-1 hover:text-foreground hover:underline">
+              <Lock className="size-3" aria-hidden /> 隐私与请求自查
+            </Link>
           </p>
         </div>
       </div>

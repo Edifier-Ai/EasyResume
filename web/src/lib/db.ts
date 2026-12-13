@@ -10,15 +10,27 @@ import {
   type UseStore,
 } from "idb-keyval";
 import type {
+  ApplicationRecord,
+  ApplicationStatus,
   CheckupSnapshot,
+  CheckupTrendPoint,
+  ForkResumeForJdOptions,
   LocalShareRecord,
   PersistedCoachSession,
   PersistedFollowupSession,
+  PersistedUndoHistory,
   Resume,
   ResumeSummary,
   ScreeningReport,
 } from "./types";
-import { migrateResume, resumeDisplayName } from "./schema";
+import {
+  createId,
+  createJdForkResume,
+  diffResumes,
+  migrateResume,
+  nowIso,
+  resumeDisplayName,
+} from "./schema";
 
 /**
  * Local First 持久层（IndexedDB）。
@@ -80,8 +92,27 @@ const REPORT_PREFIX = "report:";
 const REPORT_INDEX_PREFIX = "report-index:";
 const SHARE_PREFIX = "share:";
 const CHECKUP_PREFIX = "checkup:";
+const CHECKUP_TREND_PREFIX = "checkup-trend:";
+const HISTORY_PREFIX = "history:";
 const COACH_PREFIX = "coach:";
 const FOLLOWUP_PREFIX = "followup:";
+const APPLICATION_PREFIX = "application:";
+
+/** 每份简历保留的体检趋势最大点数 */
+export const CHECKUP_TREND_LIMIT = 30;
+/** 每份简历持久化撤销栈的最大步数 */
+export const PERSISTED_UNDO_LIMIT = 20;
+/** 单份简历撤销历史序列化体积上限（防止含大图简历撑爆本地配额） */
+const MAX_UNDO_HISTORY_BYTES = 1_500_000;
+
+const APPLICATION_STATUS_SET: ReadonlySet<string> = new Set<ApplicationStatus>([
+  "saved",
+  "applied",
+  "screening",
+  "interview",
+  "offer",
+  "rejected",
+]);
 
 /**
  * 少数受限浏览器（内嵌 WebView、禁用站点存储的隐私窗口）没有可用的
@@ -470,6 +501,10 @@ export async function listResumeSummaries(): Promise<ResumeSummary[]> {
           title: r.meta.title,
           tags: r.meta.tags,
           isSample: r.meta.isSample,
+          parentId: r.parentId,
+          targetRole: r.targetRole,
+          targetCompany: r.targetCompany,
+          language: r.language,
           label: r.basics.label?.trim() || "",
           updatedAt: r.meta.updatedAt,
           templateId: r.meta.templateId,
@@ -814,6 +849,15 @@ export async function saveCheckupSnapshot(
   }
   try {
     await storageSet(CHECKUP_PREFIX + resumeId, snap);
+    if (typeof snap.dims?.ats === "number" && Number.isFinite(snap.dims.ats)) {
+      await appendCheckupTrendPoint(resumeId, {
+        timestamp: typeof snap.computedAt === "number" ? snap.computedAt : Date.now(),
+        score: snap.total,
+        atsScore: snap.dims.ats,
+        methodologyVersion: snap.methodologyVersion,
+        contentHash: snap.contentHash,
+      }).catch(() => undefined);
+    }
   } catch (err) {
     throw unavailable("保存体检快照", err);
   }
@@ -851,6 +895,203 @@ export async function deleteCheckupSnapshot(resumeId: string): Promise<void> {
     await storageDelete(CHECKUP_PREFIX + resumeId);
   } catch (err) {
     throw unavailable("删除体检快照", err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 体检分数变化趋势：`checkup-trend:<resumeId>`，保留最近 30 次记录
+// ---------------------------------------------------------------------------
+
+function isCheckupTrendPoint(raw: unknown): raw is CheckupTrendPoint {
+  return (
+    isObject(raw) &&
+    typeof raw.timestamp === "number" &&
+    Number.isFinite(raw.timestamp) &&
+    typeof raw.score === "number" &&
+    Number.isFinite(raw.score) &&
+    typeof raw.atsScore === "number" &&
+    Number.isFinite(raw.atsScore)
+  );
+}
+
+/** 读取某份简历最近最多 30 次体检分数变化趋势（按时间正序） */
+export async function getCheckupTrend(resumeId: string): Promise<CheckupTrendPoint[]> {
+  if (typeof resumeId !== "string" || resumeId === "") return [];
+  let raw: unknown;
+  try {
+    raw = await storageGet<unknown>(CHECKUP_TREND_PREFIX + resumeId);
+  } catch (err) {
+    throw unavailable("读取体检趋势", err);
+  }
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw)) {
+    corrupt("体检趋势", resumeId);
+    return [];
+  }
+  return raw
+    .filter(isCheckupTrendPoint)
+    .sort((a, b) => a.timestamp - b.timestamp)
+    .slice(-CHECKUP_TREND_LIMIT);
+}
+
+/** 追加一条体检分数趋势点，按简历保留最近 30 次并自动去重连续相同内容 */
+export async function appendCheckupTrendPoint(
+  resumeId: string,
+  point: CheckupTrendPoint
+): Promise<CheckupTrendPoint[]> {
+  if (typeof resumeId !== "string" || resumeId === "") {
+    throw new DbError("corrupt", "appendCheckupTrendPoint：resumeId 非法");
+  }
+  if (!isCheckupTrendPoint(point)) {
+    throw new DbError("corrupt", "appendCheckupTrendPoint：趋势点格式非法");
+  }
+  const normalized: CheckupTrendPoint = {
+    timestamp: point.timestamp,
+    score: Math.max(0, Math.min(100, Math.round(point.score))),
+    atsScore: Math.max(0, Math.min(100, Math.round(point.atsScore))),
+    ...(point.methodologyVersion ? { methodologyVersion: point.methodologyVersion } : {}),
+    ...(point.contentHash ? { contentHash: point.contentHash } : {}),
+  };
+  try {
+    const existing = await getCheckupTrend(resumeId);
+    const next = existing.slice();
+    const last = next[next.length - 1];
+    const isDuplicateContent =
+      Boolean(last) &&
+      last.score === normalized.score &&
+      last.atsScore === normalized.atsScore &&
+      last.methodologyVersion === normalized.methodologyVersion &&
+      Boolean(normalized.contentHash) &&
+      last.contentHash === normalized.contentHash;
+    if (isDuplicateContent) {
+      next[next.length - 1] = normalized;
+    } else {
+      next.push(normalized);
+    }
+    const bounded = next.slice(-CHECKUP_TREND_LIMIT);
+    await storageSet(CHECKUP_TREND_PREFIX + resumeId, bounded);
+    return bounded;
+  } catch (err) {
+    throw unavailable("保存体检趋势", err);
+  }
+}
+
+export async function deleteCheckupTrend(resumeId: string): Promise<void> {
+  if (typeof resumeId !== "string" || resumeId === "") {
+    throw new DbError("corrupt", "deleteCheckupTrend：resumeId 非法");
+  }
+  try {
+    await storageDelete(CHECKUP_TREND_PREFIX + resumeId);
+  } catch (err) {
+    throw unavailable("删除体检趋势", err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 撤销历史持久化：`history:<resumeId>`，有界（最近 20 步）且容错防配额超限
+// ---------------------------------------------------------------------------
+
+function fitUndoHistoryWithinBudget(
+  resumeId: string,
+  past: Resume[],
+  future: Resume[]
+): PersistedUndoHistory {
+  let trimmedPast = past.slice(-PERSISTED_UNDO_LIMIT);
+  let trimmedFuture = future.slice(0, PERSISTED_UNDO_LIMIT);
+  const updatedAt = nowIso();
+
+  const measure = (): number => {
+    try {
+      return JSON.stringify({ resumeId, past: trimmedPast, future: trimmedFuture, updatedAt })
+        .length;
+    } catch {
+      return Number.POSITIVE_INFINITY;
+    }
+  };
+
+  while (measure() > MAX_UNDO_HISTORY_BYTES && (trimmedPast.length > 0 || trimmedFuture.length > 0)) {
+    if (trimmedFuture.length > 0) {
+      trimmedFuture = trimmedFuture.slice(0, -1);
+    } else {
+      trimmedPast = trimmedPast.slice(1);
+    }
+  }
+
+  return {
+    resumeId,
+    past: trimmedPast,
+    future: trimmedFuture,
+    updatedAt,
+  };
+}
+
+/** 持久化简历撤销栈（最多保留最近 20 步）；配额紧张时自动裁剪或降级返回 false，不阻断编辑 */
+export async function saveUndoHistory(
+  resumeId: string,
+  past: Resume[],
+  future: Resume[] = []
+): Promise<boolean> {
+  if (typeof resumeId !== "string" || resumeId === "") return false;
+  const record = fitUndoHistoryWithinBudget(resumeId, past, future);
+  try {
+    await storageSet(HISTORY_PREFIX + resumeId, record);
+    return true;
+  } catch (err) {
+    if (isQuotaError(err) && record.past.length > 1) {
+      const compact: PersistedUndoHistory = {
+        resumeId,
+        past: record.past.slice(-Math.min(5, Math.floor(record.past.length / 2))),
+        future: [],
+        updatedAt: record.updatedAt,
+      };
+      try {
+        await storageSet(HISTORY_PREFIX + resumeId, compact);
+        return true;
+      } catch (retryErr) {
+        console.warn("[db] 撤销历史精简重试仍受存储配额限制，已跳过持久化", retryErr);
+        return false;
+      }
+    }
+    console.warn("[db] 撤销历史持久化失败，已容错跳过", err);
+    return false;
+  }
+}
+
+export async function getUndoHistory(
+  resumeId: string
+): Promise<PersistedUndoHistory | undefined> {
+  if (typeof resumeId !== "string" || resumeId === "") return undefined;
+  let raw: unknown;
+  try {
+    raw = await storageGet<unknown>(HISTORY_PREFIX + resumeId);
+  } catch (err) {
+    console.warn("[db] 读取撤销历史失败，已回退为空栈", err);
+    return undefined;
+  }
+  if (raw === undefined) return undefined;
+  if (!isObject(raw) || raw.resumeId !== resumeId || !Array.isArray(raw.past)) {
+    return corrupt("撤销历史", resumeId);
+  }
+  const sanitizeList = (list: unknown): Resume[] =>
+    Array.isArray(list)
+      ? list
+          .filter((item): item is Resume => isObject(item) && isObject(item.basics))
+          .map((item) => migrateResume(item))
+      : [];
+  return {
+    resumeId,
+    past: sanitizeList(raw.past).slice(-PERSISTED_UNDO_LIMIT),
+    future: sanitizeList(raw.future).slice(0, PERSISTED_UNDO_LIMIT),
+    updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : nowIso(),
+  };
+}
+
+export async function deleteUndoHistory(resumeId: string): Promise<void> {
+  if (typeof resumeId !== "string" || resumeId === "") return;
+  try {
+    await storageDelete(HISTORY_PREFIX + resumeId);
+  } catch (err) {
+    throw unavailable("删除撤销历史", err);
   }
 }
 
@@ -947,6 +1188,8 @@ export async function deleteResumeLocalBundle(resumeId: string): Promise<{
           const deleteKeys = new Set([
             RESUME_PREFIX + resumeId,
             CHECKUP_PREFIX + resumeId,
+            CHECKUP_TREND_PREFIX + resumeId,
+            HISTORY_PREFIX + resumeId,
             REPORT_INDEX_PREFIX + resumeId,
             COACH_PREFIX + resumeId,
           ]);
@@ -983,6 +1226,8 @@ export async function deleteResumeLocalBundle(resumeId: string): Promise<{
         const deleteKeys = new Set([
           RESUME_PREFIX + resumeId,
           CHECKUP_PREFIX + resumeId,
+          CHECKUP_TREND_PREFIX + resumeId,
+          HISTORY_PREFIX + resumeId,
           REPORT_INDEX_PREFIX + resumeId,
           COACH_PREFIX + resumeId,
         ]);
@@ -1029,7 +1274,14 @@ export async function saveCoachSession(session: PersistedCoachSession): Promise<
     throw new DbError("corrupt", "saveCoachSession：会话对象非法");
   }
   try {
-    await storageSet(COACH_PREFIX + session.resumeId, session);
+    let record: PersistedCoachSession = { ...session };
+    if (record.jdText === undefined) {
+      const existing = await readRecord<unknown>(COACH_PREFIX + session.resumeId, "AI 陪练记录");
+      if (isObject(existing) && typeof existing.jdText === "string") {
+        record = { ...record, jdText: existing.jdText };
+      }
+    }
+    await storageSet(COACH_PREFIX + session.resumeId, record);
   } catch (err) {
     throw unavailable("保存 AI 陪练记录", err);
   }
@@ -1049,6 +1301,212 @@ export async function getCoachSession(
     return corrupt("AI 陪练记录", resumeId);
   }
   return raw as unknown as PersistedCoachSession;
+}
+
+/** 读取某份简历持久化的目标 JD 文本（供 CheckupPanel 与 AiCoachDialog 共享） */
+export async function getResumeJdText(resumeId: string): Promise<string> {
+  if (typeof resumeId !== "string" || !resumeId) return "";
+  const session = await getCoachSession(resumeId);
+  return typeof session?.jdText === "string" ? session.jdText : "";
+}
+
+/** 更新某份简历持久化的目标 JD 文本，不覆盖已有的深度体检与对话记录 */
+export async function saveResumeJdText(resumeId: string, jdText: string): Promise<void> {
+  if (typeof resumeId !== "string" || !resumeId) {
+    throw new DbError("corrupt", "saveResumeJdText：resumeId 非法");
+  }
+  try {
+    const existing = await readRecord<unknown>(COACH_PREFIX + resumeId, "AI 陪练记录");
+    const base: PersistedCoachSession =
+      isObject(existing) && typeof existing.resumeId === "string"
+        ? (existing as unknown as PersistedCoachSession)
+        : { resumeId, updatedAt: nowIso() };
+    await storageSet(COACH_PREFIX + resumeId, {
+      ...base,
+      resumeId,
+      jdText,
+      updatedAt: nowIso(),
+    });
+  } catch (err) {
+    throw unavailable("保存目标 JD 文本", err);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 按 JD 派生定制版本与差异对比
+// ---------------------------------------------------------------------------
+
+/** 基于源简历（ID 或对象）派生一份按 JD 定制的简历副本并落盘，同时同步目标 JD 文本 */
+export async function forkResumeForJd(
+  sourceIdOrResume: string | Resume,
+  options: ForkResumeForJdOptions = {}
+): Promise<Resume> {
+  const source =
+    typeof sourceIdOrResume === "string"
+      ? await getResume(sourceIdOrResume)
+      : sourceIdOrResume;
+  if (!source) {
+    throw new DbError("corrupt", "forkResumeForJd：未找到源简历");
+  }
+  const forked = createJdForkResume(source, options);
+  await saveResume(forked);
+  if (forked.targetJdText) {
+    await saveResumeJdText(forked.id, forked.targetJdText).catch(() => undefined);
+  }
+  return forked;
+}
+
+export { diffResumes };
+
+// ---------------------------------------------------------------------------
+// 本地投递看板（ApplicationRecord）：`application:<id>`
+// ---------------------------------------------------------------------------
+
+export interface CreateApplicationInput {
+  company: string;
+  role: string;
+  resumeId: string;
+  resumeTitle: string;
+  jdText?: string;
+  status?: ApplicationStatus;
+  appliedAt?: string;
+  notes?: string;
+  salaryRange?: string;
+  link?: string;
+}
+
+function isApplicationRecord(raw: unknown): raw is ApplicationRecord {
+  return (
+    isObject(raw) &&
+    typeof raw.id === "string" &&
+    raw.id !== "" &&
+    typeof raw.company === "string" &&
+    typeof raw.role === "string" &&
+    typeof raw.resumeId === "string" &&
+    typeof raw.resumeTitle === "string" &&
+    typeof raw.status === "string" &&
+    APPLICATION_STATUS_SET.has(raw.status) &&
+    typeof raw.appliedAt === "string" &&
+    typeof raw.updatedAt === "string" &&
+    typeof raw.notes === "string"
+  );
+}
+
+/** 列出全部本地投递记录（支持按简历或状态筛选），按更新时间倒序 */
+export async function listApplications(filter?: {
+  resumeId?: string;
+  status?: ApplicationStatus;
+}): Promise<ApplicationRecord[]> {
+  let allKeys: string[];
+  try {
+    allKeys = (await storageKeys()).filter(
+      (k): k is string => typeof k === "string" && k.startsWith(APPLICATION_PREFIX)
+    );
+  } catch (err) {
+    throw unavailable("列出投递记录", err);
+  }
+  const rawList = await Promise.all(
+    allKeys.map((key) => readRecord<unknown>(key, "投递记录"))
+  );
+  return rawList
+    .filter((item): item is ApplicationRecord => {
+      if (item === undefined) return false;
+      if (!isApplicationRecord(item)) return Boolean(corrupt("投递记录", "(list)"));
+      if (filter?.resumeId && item.resumeId !== filter.resumeId) return false;
+      if (filter?.status && item.status !== filter.status) return false;
+      return true;
+    })
+    .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
+}
+
+export async function getApplication(id: string): Promise<ApplicationRecord | undefined> {
+  let raw: unknown;
+  try {
+    raw = await storageGet<unknown>(APPLICATION_PREFIX + id);
+  } catch (err) {
+    throw unavailable("读取投递记录", err);
+  }
+  if (raw === undefined) return undefined;
+  if (!isApplicationRecord(raw)) return corrupt("投递记录", id);
+  return raw;
+}
+
+export async function saveApplication(
+  record: ApplicationRecord
+): Promise<ApplicationRecord> {
+  if (!isApplicationRecord(record)) {
+    throw new DbError("corrupt", "saveApplication：投递记录对象非法");
+  }
+  const saved: ApplicationRecord = {
+    ...record,
+    company: record.company.trim(),
+    role: record.role.trim(),
+    resumeTitle: record.resumeTitle.trim(),
+    updatedAt: nowIso(),
+  };
+  try {
+    await storageSet(APPLICATION_PREFIX + saved.id, saved);
+    return saved;
+  } catch (err) {
+    throw unavailable("保存投递记录", err);
+  }
+}
+
+export async function createApplication(
+  input: CreateApplicationInput
+): Promise<ApplicationRecord> {
+  const ts = nowIso();
+  const status: ApplicationStatus =
+    input.status && APPLICATION_STATUS_SET.has(input.status) ? input.status : "saved";
+  const record: ApplicationRecord = {
+    id: createId(),
+    company: input.company.trim(),
+    role: input.role.trim(),
+    resumeId: input.resumeId.trim(),
+    resumeTitle: input.resumeTitle.trim(),
+    ...(input.jdText?.trim() ? { jdText: input.jdText.trim() } : {}),
+    status,
+    appliedAt: input.appliedAt?.trim() || ts,
+    updatedAt: ts,
+    notes: input.notes ?? "",
+    ...(input.salaryRange?.trim() ? { salaryRange: input.salaryRange.trim() } : {}),
+    ...(input.link?.trim() ? { link: input.link.trim() } : {}),
+  };
+  return saveApplication(record);
+}
+
+export async function updateApplication(
+  id: string,
+  patch: Partial<Omit<ApplicationRecord, "id">>
+): Promise<ApplicationRecord | undefined> {
+  const current = await getApplication(id);
+  if (!current) return undefined;
+  const nextStatus =
+    patch.status && APPLICATION_STATUS_SET.has(patch.status)
+      ? patch.status
+      : current.status;
+  const merged: ApplicationRecord = {
+    ...current,
+    ...patch,
+    id: current.id,
+    status: nextStatus,
+    company: patch.company !== undefined ? patch.company.trim() : current.company,
+    role: patch.role !== undefined ? patch.role.trim() : current.role,
+    resumeTitle:
+      patch.resumeTitle !== undefined ? patch.resumeTitle.trim() : current.resumeTitle,
+    notes: patch.notes !== undefined ? patch.notes : current.notes,
+    updatedAt: nowIso(),
+  };
+  return saveApplication(merged);
+}
+
+export async function deleteApplication(id: string): Promise<void> {
+  if (!id) throw new DbError("corrupt", "deleteApplication：id 非法");
+  try {
+    await storageDelete(APPLICATION_PREFIX + id);
+  } catch (err) {
+    throw unavailable("删除投递记录", err);
+  }
 }
 
 export async function saveFollowupSession(session: PersistedFollowupSession): Promise<void> {

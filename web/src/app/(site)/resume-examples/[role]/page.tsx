@@ -112,7 +112,14 @@ export default async function ResumeExampleDetailPage({
       <div className="mx-auto max-w-3xl space-y-10 px-4 py-12">
         <Byline
           updated={EXAMPLE_CONTENT_LAST_MODIFIED}
-          method="示例为虚构但写法规整，量化方法见 /guides/quantify-achievements"
+          method={
+            <>
+              示例为虚构范文，量化写法见{" "}
+              <Link href="/guides/quantify-achievements" className="text-primary hover:underline">
+                成果量化指南
+              </Link>
+            </>
+          }
           article={{ title: `${e.title}简历示例`, path: `/resume-examples/${e.slug}` }}
         />
 
@@ -244,7 +251,7 @@ export default async function ResumeExampleDetailPage({
 
         <ContentCta
           title={`套用这份${e.title}范文，开始改写`}
-          desc="无需注册，数据只存本地。点击后自动将范文载入新简历，再跑本地七维体检与 5 种招聘视角首筛。"
+          desc="无需注册，点击后自动将范文载入新简历；支持本地七维体检，配置个人 API 密钥（API Key）后可运行 5 种招聘视角首筛。"
           href={dashboardHref}
           buttonLabel={`带入「${e.title}」范文`}
         />

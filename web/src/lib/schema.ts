@@ -1,14 +1,22 @@
 import { nanoid } from "nanoid";
 import { sanitizeRichTextHtml } from "./sanitizeRichText";
+import { htmlToText } from "./richtext";
 import type {
   BasicFieldMeta,
   Basics,
   ContentItem,
   CustomField,
+  DiffChangeKind,
+  ForkResumeForJdOptions,
   LayoutSettings,
   PhotoConfig,
   Resume,
+  ResumeDiffResult,
+  ResumeFieldDiff,
+  ResumeItemDiff,
+  ResumeLanguage,
   ResumeMeta,
+  ResumeSectionDiff,
   ResumeTheme,
   Section,
   SectionType,
@@ -121,8 +129,8 @@ const SECTION_DEFAULT_TITLES: Record<SectionType, string> = {
   project: "项目经历",
   skill: "专业技能",
   selfEvaluation: "自我评价",
-  certificates: "证书作品",
-  custom: "自定义分区",
+  certificates: "证书与荣誉",
+  custom: "自定义模块",
 };
 
 export function createSection(
@@ -213,6 +221,18 @@ const SECTION_TYPE_SET: ReadonlySet<string> = new Set([
   "certificates",
   "custom",
 ]);
+
+const RESUME_LANGUAGE_SET: ReadonlySet<string> = new Set<ResumeLanguage>([
+  "zh",
+  "en",
+  "bilingual",
+]);
+
+function normalizeLanguage(value: unknown): ResumeLanguage | undefined {
+  return typeof value === "string" && RESUME_LANGUAGE_SET.has(value)
+    ? (value as ResumeLanguage)
+    : undefined;
+}
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
@@ -360,11 +380,22 @@ export function migrateResume(resume: Resume): Resume {
     : undefined;
   const isSample = meta.isSample === true ? true : undefined;
 
+  const metaObj = meta as Record<string, unknown>;
+  const parentId = str(input.parentId ?? metaObj.parentId).trim() || undefined;
+  const targetRole = str(input.targetRole ?? metaObj.targetRole).trim() || undefined;
+  const targetCompany = str(input.targetCompany ?? metaObj.targetCompany).trim() || undefined;
+  const targetJdText = str(input.targetJdText ?? metaObj.targetJdText).trim() || undefined;
+  const language = normalizeLanguage(input.language ?? metaObj.language);
+
   return {
-    ...resume,
     id,
     basics,
     sections,
+    ...(parentId ? { parentId } : {}),
+    ...(targetRole ? { targetRole } : {}),
+    ...(targetCompany ? { targetCompany } : {}),
+    ...(targetJdText ? { targetJdText } : {}),
+    ...(language ? { language } : {}),
     meta: {
       ...(title ? { title } : {}),
       ...(tags && tags.length > 0 ? { tags } : {}),
@@ -504,4 +535,348 @@ export function hashResumeContent(resume: Resume): string {
     hash = Math.imul(hash, 0x01000193);
   }
   return (hash >>> 0).toString(36);
+}
+
+// ---------------------------------------------------------------------------
+// 按 JD 派生定制版本与结构化差异对比
+// ---------------------------------------------------------------------------
+
+function deepCloneResume(resume: Resume): Resume {
+  return typeof structuredClone === "function"
+    ? structuredClone(resume)
+    : (JSON.parse(JSON.stringify(resume)) as Resume);
+}
+
+/**
+ * 基于源简历按目标岗位 JD 派生一份独立定制副本。
+ * 保留原有模块与条目 ID，以便后续通过 diffResumes 进行精确的结构化差异对比。
+ */
+export function createJdForkResume(
+  source: Resume,
+  options: ForkResumeForJdOptions = {}
+): Resume {
+  const normalized = migrateResume(source);
+  const cloned = deepCloneResume(normalized);
+  const ts = nowIso();
+
+  const targetCompany = options.targetCompany?.trim() || undefined;
+  const targetRole = options.targetRole?.trim() || undefined;
+  const targetJdText = options.targetJdText?.trim() || undefined;
+  const language = normalizeLanguage(options.language) ?? normalized.language ?? "zh";
+
+  const baseName = resumeDisplayName(normalized);
+  const suffix = [targetCompany, targetRole].filter(Boolean).join(" · ") || "岗位定制版";
+  const title = options.title?.trim() || `${baseName}（${suffix}）`;
+
+  const mergedTags = [
+    ...new Set(
+      [
+        ...(normalized.meta.tags ?? []),
+        ...(options.tags ?? []),
+        targetCompany ?? "",
+        targetRole ?? "",
+      ]
+        .map((t) => t.trim())
+        .filter(Boolean)
+    ),
+  ].slice(0, 8);
+
+  const nextMeta: ResumeMeta = {
+    ...cloned.meta,
+    title,
+    createdAt: ts,
+    updatedAt: ts,
+    version: 1,
+  };
+  delete nextMeta.isSample;
+  if (mergedTags.length > 0) nextMeta.tags = mergedTags;
+  else delete nextMeta.tags;
+
+  return {
+    id: createId(),
+    basics: cloned.basics,
+    sections: cloned.sections,
+    parentId: normalized.id,
+    ...(targetRole ? { targetRole } : {}),
+    ...(targetCompany ? { targetCompany } : {}),
+    ...(targetJdText ? { targetJdText } : {}),
+    language,
+    meta: nextMeta,
+  };
+}
+
+function normalizeDiffText(value: string | undefined): string {
+  return (value ?? "").replace(/\s+/g, " ").trim();
+}
+
+function diffKindFor(before: string, after: string): DiffChangeKind | null {
+  if (before === after) return null;
+  if (!before && after) return "added";
+  if (before && !after) return "removed";
+  return "modified";
+}
+
+function pushFieldDiff(
+  out: ResumeFieldDiff[],
+  field: string,
+  label: string,
+  beforeRaw: string | undefined,
+  afterRaw: string | undefined
+): void {
+  const before = normalizeDiffText(beforeRaw);
+  const after = normalizeDiffText(afterRaw);
+  const kind = diffKindFor(before, after);
+  if (!kind) return;
+  out.push({ field, label, kind, before, after });
+}
+
+function formatDates(item: ContentItem): string {
+  const start = item.dates?.start?.trim() ?? "";
+  const end = item.dates?.end?.trim() ?? "";
+  if (!start && !end) return "";
+  return `${start || "?"} ~ ${end || "至今"}`;
+}
+
+function itemDisplayHeading(item: ContentItem): string {
+  return (
+    item.heading?.trim() ||
+    item.subheading?.trim() ||
+    normalizeDiffText(htmlToText(item.text)).slice(0, 28) ||
+    "未命名条目"
+  );
+}
+
+function collectItemFieldDiffs(base: ContentItem, target: ContentItem): ResumeFieldDiff[] {
+  const diffs: ResumeFieldDiff[] = [];
+  pushFieldDiff(diffs, "heading", "名称", base.heading, target.heading);
+  pushFieldDiff(diffs, "subheading", "角色/职位", base.subheading, target.subheading);
+  pushFieldDiff(diffs, "dates", "起止时间", formatDates(base), formatDates(target));
+  pushFieldDiff(diffs, "major", "专业", base.major, target.major);
+  pushFieldDiff(diffs, "degree", "学历", base.degree, target.degree);
+  pushFieldDiff(diffs, "gpa", "成绩/GPA", base.gpa, target.gpa);
+  pushFieldDiff(diffs, "link", "链接", base.link, target.link);
+  pushFieldDiff(diffs, "text", "正文内容", htmlToText(base.text), htmlToText(target.text));
+  const baseVis = base.visible ?? true;
+  const targetVis = target.visible ?? true;
+  if (baseVis !== targetVis) {
+    diffs.push({
+      field: "visible",
+      label: "显示状态",
+      kind: "modified",
+      before: baseVis ? "显示" : "隐藏",
+      after: targetVis ? "显示" : "隐藏",
+    });
+  }
+  return diffs;
+}
+
+function serializeCustomFields(fields: CustomField[]): string {
+  return fields
+    .filter((f) => f.visible !== false && (f.label.trim() || f.value.trim()))
+    .map((f) => `${f.label.trim()}: ${f.value.trim()}`)
+    .join(" | ");
+}
+
+function buildWholeItemDiff(item: ContentItem, kind: "added" | "removed"): ResumeItemDiff {
+  const summaryText = [
+    item.subheading?.trim(),
+    formatDates(item),
+    normalizeDiffText(htmlToText(item.text)),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const fields: ResumeFieldDiff[] = [];
+  if (summaryText) {
+    fields.push({
+      field: "text",
+      label: "条目内容",
+      kind,
+      before: kind === "removed" ? summaryText : "",
+      after: kind === "added" ? summaryText : "",
+    });
+  }
+  return {
+    itemId: item.id,
+    heading: itemDisplayHeading(item),
+    kind,
+    fields,
+  };
+}
+
+/** 对比两份简历的结构化差异（适用于主简历与按 JD 派生定制版的差异审阅）。 */
+export function diffResumes(baseInput: Resume, targetInput: Resume): ResumeDiffResult {
+  const base = migrateResume(baseInput);
+  const target = migrateResume(targetInput);
+
+  const metaChanges: ResumeFieldDiff[] = [];
+  pushFieldDiff(metaChanges, "title", "文档名", base.meta.title, target.meta.title);
+  pushFieldDiff(metaChanges, "templateId", "模板", base.meta.templateId, target.meta.templateId);
+  pushFieldDiff(
+    metaChanges,
+    "accentColor",
+    "强调色",
+    base.meta.theme.accentColor,
+    target.meta.theme.accentColor
+  );
+  pushFieldDiff(metaChanges, "language", "简历语言", base.language ?? "zh", target.language ?? "zh");
+  pushFieldDiff(metaChanges, "targetCompany", "目标公司", base.targetCompany, target.targetCompany);
+  pushFieldDiff(metaChanges, "targetRole", "目标岗位", base.targetRole, target.targetRole);
+  pushFieldDiff(metaChanges, "targetJdText", "目标 JD", base.targetJdText, target.targetJdText);
+
+  const basicsChanges: ResumeFieldDiff[] = [];
+  pushFieldDiff(basicsChanges, "name", "姓名", base.basics.name, target.basics.name);
+  pushFieldDiff(basicsChanges, "label", "求职意向", base.basics.label, target.basics.label);
+  pushFieldDiff(basicsChanges, "status", "求职状态", base.basics.status, target.basics.status);
+  pushFieldDiff(basicsChanges, "location", "所在城市", base.basics.location, target.basics.location);
+  pushFieldDiff(basicsChanges, "email", "邮箱", base.basics.email, target.basics.email);
+  pushFieldDiff(basicsChanges, "phone", "电话", base.basics.phone, target.basics.phone);
+  pushFieldDiff(basicsChanges, "url", "个人主页", base.basics.url, target.basics.url);
+  pushFieldDiff(
+    basicsChanges,
+    "summary",
+    "个人简介",
+    htmlToText(base.basics.summary),
+    htmlToText(target.basics.summary)
+  );
+  pushFieldDiff(
+    basicsChanges,
+    "customFields",
+    "自定义字段",
+    serializeCustomFields(base.basics.customFields),
+    serializeCustomFields(target.basics.customFields)
+  );
+
+  const sectionChanges: ResumeSectionDiff[] = [];
+  const matchedBaseSectionIds = new Set<string>();
+  const baseById = new Map(base.sections.map((s) => [s.id, s]));
+
+  let sectionsAdded = 0;
+  let sectionsRemoved = 0;
+  let sectionsModified = 0;
+  let itemsAdded = 0;
+  let itemsRemoved = 0;
+  let itemsModified = 0;
+
+  for (const targetSection of target.sections) {
+    let baseSection = baseById.get(targetSection.id);
+    if (!baseSection) {
+      baseSection = base.sections.find(
+        (candidate) =>
+          !matchedBaseSectionIds.has(candidate.id) &&
+          candidate.type === targetSection.type &&
+          candidate.title.trim() === targetSection.title.trim()
+      );
+    }
+
+    if (!baseSection) {
+      sectionsAdded += 1;
+      itemsAdded += targetSection.items.length;
+      sectionChanges.push({
+        sectionId: targetSection.id,
+        sectionType: targetSection.type,
+        title: targetSection.title,
+        kind: "added",
+        items: targetSection.items.map((item) => buildWholeItemDiff(item, "added")),
+      });
+      continue;
+    }
+
+    matchedBaseSectionIds.add(baseSection.id);
+
+    const titleChanged =
+      baseSection.title.trim() !== targetSection.title.trim()
+        ? { before: baseSection.title, after: targetSection.title }
+        : undefined;
+    const baseVis = baseSection.visible ?? true;
+    const targetVis = targetSection.visible ?? true;
+    const visibilityChanged =
+      baseVis !== targetVis ? { before: baseVis, after: targetVis } : undefined;
+
+    const itemDiffs: ResumeItemDiff[] = [];
+    const matchedBaseItemIds = new Set<string>();
+    const baseItemsById = new Map(baseSection.items.map((it) => [it.id, it]));
+
+    for (const targetItem of targetSection.items) {
+      let baseItem = baseItemsById.get(targetItem.id);
+      if (!baseItem && targetItem.heading?.trim()) {
+        baseItem = baseSection.items.find(
+          (candidate) =>
+            !matchedBaseItemIds.has(candidate.id) &&
+            candidate.heading?.trim() === targetItem.heading?.trim()
+        );
+      }
+      if (!baseItem) {
+        itemsAdded += 1;
+        itemDiffs.push(buildWholeItemDiff(targetItem, "added"));
+        continue;
+      }
+      matchedBaseItemIds.add(baseItem.id);
+      const fields = collectItemFieldDiffs(baseItem, targetItem);
+      if (fields.length > 0) {
+        itemsModified += 1;
+        itemDiffs.push({
+          itemId: targetItem.id,
+          heading: itemDisplayHeading(targetItem),
+          kind: "modified",
+          fields,
+        });
+      }
+    }
+
+    for (const baseItem of baseSection.items) {
+      if (matchedBaseItemIds.has(baseItem.id)) continue;
+      itemsRemoved += 1;
+      itemDiffs.push(buildWholeItemDiff(baseItem, "removed"));
+    }
+
+    if (titleChanged || visibilityChanged || itemDiffs.length > 0) {
+      sectionsModified += 1;
+      sectionChanges.push({
+        sectionId: targetSection.id,
+        sectionType: targetSection.type,
+        title: targetSection.title,
+        kind: "modified",
+        ...(titleChanged ? { titleChanged } : {}),
+        ...(visibilityChanged ? { visibilityChanged } : {}),
+        items: itemDiffs,
+      });
+    }
+  }
+
+  for (const baseSection of base.sections) {
+    if (matchedBaseSectionIds.has(baseSection.id)) continue;
+    sectionsRemoved += 1;
+    itemsRemoved += baseSection.items.length;
+    sectionChanges.push({
+      sectionId: baseSection.id,
+      sectionType: baseSection.type,
+      title: baseSection.title,
+      kind: "removed",
+      items: baseSection.items.map((item) => buildWholeItemDiff(item, "removed")),
+    });
+  }
+
+  const hasChanges =
+    metaChanges.length > 0 || basicsChanges.length > 0 || sectionChanges.length > 0;
+
+  return {
+    baseId: base.id,
+    targetId: target.id,
+    baseName: resumeDisplayName(base),
+    targetName: resumeDisplayName(target),
+    hasChanges,
+    summary: {
+      metaChanged: metaChanges.length,
+      basicsChanged: basicsChanges.length,
+      sectionsAdded,
+      sectionsRemoved,
+      sectionsModified,
+      itemsAdded,
+      itemsRemoved,
+      itemsModified,
+    },
+    metaChanges,
+    basicsChanges,
+    sectionChanges,
+  };
 }

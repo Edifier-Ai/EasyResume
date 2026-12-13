@@ -1,9 +1,31 @@
-import { describe, expect, it } from "vitest";
-import { canCountPublicVisit, canLoadBaidu } from "./analyticsPolicy";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  canCountPublicVisit,
+  canLoadBaidu,
+  evaluateWorkspaceEventPolicy,
+} from "./analyticsPolicy";
+import {
+  WORKSPACE_EVENT_CATALOG,
+  WORKSPACE_EVENTS,
+  readWorkspaceAnalyticsEnabled,
+  trackReturningDayActive,
+  trackWorkspaceEvent,
+} from "./workspaceEvents";
+import {
+  MAX_AI_REQUEST_RECORDS,
+  clearAiRequests,
+  formatAuditModeLabel,
+  listAiRequests,
+} from "./privacy";
 
 const publicVisit = {
-  production: true, origin: "https://resume.esaylab.com", pathname: "/guides/one-page-resume",
-  search: "", hash: "", automated: false, doNotTrack: null,
+  production: true,
+  origin: "https://resume.esaylab.com",
+  pathname: "/guides/one-page-resume",
+  search: "",
+  hash: "",
+  automated: false,
+  doNotTrack: null,
 };
 
 describe("analytics privacy boundary", () => {
@@ -21,6 +43,7 @@ describe("analytics privacy boundary", () => {
       { origin: "https://preview.resume.esaylab.com" },
       { automated: true },
       { doNotTrack: "1" },
+      { doNotTrack: "yes" },
       { search: "?audit=1" },
       { search: "?utm_source=baidu&audit=1" },
       { search: "?apiKey=secret" },
@@ -32,10 +55,157 @@ describe("analytics privacy boundary", () => {
   });
 
   it("never loads third-party analytics on local-data and share routes", () => {
-    for (const pathname of ["/dashboard", "/editor/private-id", "/settings", "/r/private-code", "/privacy", "/privacy/"]) {
+    for (const pathname of [
+      "/dashboard",
+      "/editor/private-id",
+      "/settings",
+      "/r/private-code",
+      "/privacy",
+      "/privacy/",
+    ]) {
       expect(canLoadBaidu({ ...publicVisit, pathname })).toBe(false);
     }
     expect(canCountPublicVisit({ ...publicVisit, pathname: "/privacy" })).toBe(true);
     expect(canCountPublicVisit({ ...publicVisit, pathname: "/editor/private-id" })).toBe(false);
+  });
+
+  it("evaluates workspace anonymous counter policy with user opt-out, DNT, webdriver and audit query", () => {
+    expect(
+      evaluateWorkspaceEventPolicy({
+        analyticsEnabled: true,
+        automated: false,
+        doNotTrack: null,
+        search: "",
+      })
+    ).toEqual({ allowed: true });
+
+    expect(
+      evaluateWorkspaceEventPolicy({
+        analyticsEnabled: false,
+        automated: false,
+        doNotTrack: null,
+        search: "",
+      })
+    ).toEqual({ allowed: false, reason: "disabled_by_user" });
+
+    expect(
+      evaluateWorkspaceEventPolicy({
+        analyticsEnabled: true,
+        automated: false,
+        doNotTrack: "1",
+        search: "",
+      })
+    ).toEqual({ allowed: false, reason: "do_not_track" });
+
+    expect(
+      evaluateWorkspaceEventPolicy({
+        analyticsEnabled: true,
+        automated: true,
+        doNotTrack: null,
+        search: "",
+      })
+    ).toEqual({ allowed: false, reason: "automated" });
+
+    expect(
+      evaluateWorkspaceEventPolicy({
+        analyticsEnabled: true,
+        automated: false,
+        doNotTrack: null,
+        search: "?audit=1",
+      })
+    ).toEqual({ allowed: false, reason: "audit_or_sensitive_query" });
+  });
+});
+
+function createMemoryStorage(): Storage {
+  const map = new Map<string, string>();
+  return {
+    get length() {
+      return map.size;
+    },
+    clear: () => map.clear(),
+    getItem: (key: string) => map.get(key) ?? null,
+    key: (index: number) => Array.from(map.keys())[index] ?? null,
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      map.set(key, String(value));
+    },
+  };
+}
+
+describe("workspace anonymous event tracking and privacy audit trail", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("publishes full Chinese catalog for all 11 allowlisted events", () => {
+    expect(WORKSPACE_EVENT_CATALOG).toHaveLength(WORKSPACE_EVENTS.length);
+    for (const event of WORKSPACE_EVENTS) {
+      const entry = WORKSPACE_EVENT_CATALOG.find((item) => item.event === event);
+      expect(entry?.label).toBeTruthy();
+      expect(entry?.description).toBeTruthy();
+    }
+  });
+
+  it("respects analyticsEnabled toggle, DNT, webdriver, sends only {event}, and records every send/skip in privacy.ts (capped at 20)", async () => {
+    const storage = createMemoryStorage();
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
+
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("window", {
+      localStorage: storage,
+      navigator: { webdriver: false, doNotTrack: null },
+      location: { search: "" },
+    });
+
+    clearAiRequests();
+    expect(readWorkspaceAnalyticsEnabled()).toBe(true);
+
+    // 1) Normal send -> POST /api/events with strictly {"event":"export_pdf"}
+    const sent = await trackWorkspaceEvent("export_pdf");
+    expect(sent.sent).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>)[0];
+    expect(url).toBe("/api/events");
+    expect(init.body).toBe(JSON.stringify({ event: "export_pdf" }));
+
+    // 2) User opts out -> skipped, NO network call, logged in privacy inspector
+    storage.setItem(
+      "easy-resume-settings",
+      JSON.stringify({ state: { analyticsEnabled: false }, version: 5 })
+    );
+    expect(readWorkspaceAnalyticsEnabled()).toBe(false);
+    const skipped = await trackWorkspaceEvent("resume_created");
+    expect(skipped).toEqual({ sent: false, reason: "disabled_by_user" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    const audit = listAiRequests();
+    expect(audit).toHaveLength(2);
+    expect(audit[0].mode).toBe("analytics");
+    expect(audit[0].skipped).toBe(true);
+    expect(formatAuditModeLabel(audit[0])).toBe("匿名统计（已跳过）");
+    expect(formatAuditModeLabel(audit[1])).toBe("匿名次数统计");
+
+    // 3) Returning day active fires only on a subsequent calendar day
+    storage.setItem(
+      "easy-resume-settings",
+      JSON.stringify({ state: { analyticsEnabled: true }, version: 5 })
+    );
+    const day1 = await trackReturningDayActive(new Date("2026-12-12T08:00:00.000Z"));
+    expect(day1.sent).toBe(false);
+    const sameDay = await trackReturningDayActive(new Date("2026-12-12T20:00:00.000Z"));
+    expect(sameDay.sent).toBe(false);
+    const nextDay = await trackReturningDayActive(new Date("2026-12-13T09:00:00.000Z"));
+    expect(nextDay.sent).toBe(true);
+
+    // 4) Privacy inspector caps stored records at MAX_AI_REQUEST_RECORDS (20)
+    for (let i = 0; i < 25; i += 1) {
+      await trackWorkspaceEvent("checkup_viewed");
+    }
+    expect(listAiRequests()).toHaveLength(MAX_AI_REQUEST_RECORDS);
   });
 });

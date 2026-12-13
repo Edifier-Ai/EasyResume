@@ -50,3 +50,41 @@ python3 /opt/easy-resume/ops/traffic-baseline.py --since '<ISO8601 baseline>'
 
 本次不新增简历应用行为画像或转化事件。产品漏斗需要单独确定最小采集范围与用户告知，
 再实施；当前不会把“没有事件数据”解释成“用户没有完成导出”。
+
+---
+
+## 2026-12 修订：工作台纯计数匿名事件统计口径
+
+上述 2026-11-13 基线中“暂不新增工作台事件统计”的约束，已于 2026-12 经产品负责人明确批准修订。在继续保持**工作台不加载任何第三方统计脚本（如百度统计）**的前提下，新增同源、零正文、零 PII、可随时关闭的**工作台纯计数匿名事件统计**，用于衡量核心功能使用与导出/分享闭环，替代无数据盲猜。
+
+### 采集范围（严格白名单）
+
+接口 `POST /api/events` 仅接受 JSON 请求体 `{ "event": "<白名单事件名>" }`，其余字段一律忽略或拒绝。允许的事件固定为以下 11 项：
+
+1. `resume_created`：新建简历
+2. `resume_imported`：导入旧简历（PDF / 文本 / JSON / JSON Resume / LinkedIn）
+3. `checkup_viewed`：查看本地体检面板或报告
+4. `screening_run`：配置个人 API 密钥后运行真实 5 种招聘视角首筛
+5. `screening_preview`：无密钥状态下查看首筛效果预览（未调用模型）
+6. `share_created`：主动创建脱敏分享链接
+7. `export_pdf`：导出 PDF
+8. `export_docx`：导出 Word（DOCX）
+9. `export_json`：导出 JSON 备份
+10. `export_md`：导出 Markdown
+11. `returning_day_active`：跨自然日回访工作台（仅基于本机日期比较触发当日一次计数，无跨设备 ID）
+
+### 隐私与数据最小化红线
+
+- **零正文与零 PII**：严禁采集、传输或存储任何简历正文、文档名、姓名、联系方式、目标公司/岗位文本、模型提示词或输出结果。
+- **零用户标识与零画像**：服务端不读取、不记录 IP、User-Agent、Cookie、Referer 或任何设备/账号指纹；不做单人行为路径追踪。
+- **存储形态**：在 `SHARE_DB_PATH` 指向的 release 外 SQLite 数据库中建立汇总表 `workspace_event_counts(day TEXT, event TEXT, count INTEGER, PRIMARY KEY(day, event))`，仅对 `(日期, 事件名)` 原子累加整数 `count`。`GET /api/events` 仅返回不含个人数据的日/累计汇总计数。
+- **环境与探测过滤**：遵循浏览器 Do Not Track（DNT）与 `navigator.webdriver` 自动化检测过滤；带 `X-Easy-Resume-Audit` 请求头的运维与验收请求一律不计入统计。
+
+### 用户控制与透明度公示
+
+- **随时可关闭**：在本地设置（`analyticsEnabled`，默认开启）与 `/settings`、`/privacy` 页面均提供显式开关；关闭后工作台不再发出任何 `/api/events` 请求。
+- **隐私页公示与检查器留痕**：`/privacy` 页面完整公示上述 11 项事件的名称与中文含义；每次事件上报或因开关/DNT 跳过均记录到本地隐私检查器（保留最近 20 条记录），用户可随时核对实际发出的载荷。
+
+### 复盘口径说明
+
+- 工作台纯计数仅反映开启统计且未被 DNT/广告拦截屏蔽的聚合使用次数，无法拆解唯一用户数（UV）或单人转化漏斗；复盘时将其与公开页百度统计、站长平台数据分开核对，不混算、不外推。

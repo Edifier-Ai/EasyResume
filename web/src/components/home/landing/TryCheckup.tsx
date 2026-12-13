@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -10,6 +11,7 @@ import {
   CircleAlert,
   Info,
   Loader2,
+  Lock,
   Sparkles,
   Wand2,
 } from "lucide-react";
@@ -22,6 +24,7 @@ import {
   scoreTextColor,
 } from "@/components/shared/Animated";
 import { runCheckup, DIMENSION_LABELS, isPositiveNote } from "@/lib/checkup/engine";
+import { formatTotalPenaltyLabel } from "@/lib/copy";
 import { createContentItem, createResume, createSection } from "@/lib/schema";
 import { cn } from "@/lib/utils";
 import type { CheckupIssue, CheckupReport, Resume } from "@/lib/types";
@@ -29,10 +32,10 @@ import type { CheckupIssue, CheckupReport, Resume } from "@/lib/types";
 const REVEAL_MS = 300;
 
 const PLACEHOLDER =
-  "粘贴一段你的工作经历 / 项目描述…\n例：负责公司官网前端开发与维护，参与多个需求迭代，通过赋能业务和拉齐抓手完成了性能优化，获得好评。";
+  "粘贴一段你的实习、项目或工作经历…\n例：2026 届应届生 · 随时到岗。参与校园平台前端开发，负责多个需求迭代，通过赋能业务和拉齐抓手完成了性能优化，获得好评。";
 
 const SAMPLE_SNIPPET =
-  "负责公司核心业务前端开发与日常维护，参与多个版本迭代需求，与团队拉齐颗粒度、形成业务闭环并落地抓手，显著提升了页面加载速度和用户体验，获得了团队一致好评。";
+  "参与校园二手交易平台与暑期实习项目的前端开发，负责多个版本迭代需求，与团队拉齐颗粒度、形成业务闭环并落地抓手，显著提升了页面加载速度和用户体验，获得了导师和团队一致好评。";
 
 function escapeHtml(s: string): string {
   return s
@@ -116,7 +119,7 @@ export function TryCheckup() {
   };
 
   return (
-    <section className="border-t border-border">
+    <section id="try-checkup" className="scroll-mt-16 border-t border-border">
       <div className="mx-auto max-w-5xl px-4 py-16 sm:py-20">
         <div className="mx-auto max-w-2xl text-center">
           <Badge variant="secondary">
@@ -125,8 +128,8 @@ export function TryCheckup() {
           <h2 className="mt-3 text-3xl font-bold tracking-tight">
             粘贴一段经历，当场体检
           </h2>
-          <p className="mt-3 text-muted-foreground">
-            无需注册或配置密钥。本地规则引擎即时检查黑话套话、成果证据与段落可读性，数据不出你的浏览器。
+          <p className="mt-3 text-foreground/80">
+            无需注册或配置个人 API 密钥。本地规则引擎即时检查空泛套话、成果证据与段落可读性。
           </p>
         </div>
 
@@ -157,11 +160,19 @@ export function TryCheckup() {
               className="mt-3 min-h-40 flex-1 resize-none"
             />
             <div className="mt-3 flex items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground">
-                {text.trim().length > 0 && text.trim().length < 10
-                  ? "再写一点点（至少 10 字）"
-                  : "纯本地规则运行，不上传服务器"}
-              </p>
+              {text.trim().length > 0 && text.trim().length < 10 ? (
+                <p className="text-xs font-medium text-foreground/80">
+                  再写一点点（至少 10 字）
+                </p>
+              ) : (
+                <Link
+                  href="/privacy"
+                  className="inline-flex items-center gap-1 text-xs text-foreground/75 transition-colors hover:text-foreground"
+                >
+                  <Lock className="size-3.5" aria-hidden />
+                  本地规则运行 · 隐私说明
+                </Link>
+              )}
               <Button onClick={handleRun} disabled={!canRun || analyzing}>
                 {analyzing ? (
                   <>
@@ -185,10 +196,10 @@ export function TryCheckup() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="flex h-full min-h-64 flex-col items-center justify-center gap-3 text-muted-foreground"
+                  className="flex h-full min-h-64 flex-col items-center justify-center gap-3 text-foreground/85"
                 >
                   <Loader2 className="size-6 animate-spin text-primary" />
-                  <p className="text-sm">本地规则引擎逐条检测中…</p>
+                  <p className="text-sm font-medium">本地规则引擎逐条检测中…</p>
                 </motion.div>
               )}
 
@@ -198,11 +209,16 @@ export function TryCheckup() {
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
-                  className="flex h-full min-h-64 flex-col items-center justify-center gap-3 text-center text-muted-foreground"
+                  className="flex h-full min-h-64 flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-muted/30 px-6 py-8 text-center"
                 >
-                  <Activity className="size-8 text-muted-foreground/40" />
-                  <p className="max-w-56 text-sm">
-                    左边粘贴一段经历，或点「填入示例试测」立刻看效果
+                  <span className="flex size-11 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Activity className="size-5" aria-hidden />
+                  </span>
+                  <p className="max-w-64 text-sm font-medium text-foreground">
+                    在左侧粘贴一段经历，点击「立即体检」
+                  </p>
+                  <p className="max-w-64 text-xs text-foreground/80">
+                    也可点击「填入示例试测」立即查看检查效果
                   </p>
                 </motion.div>
               )}
@@ -270,8 +286,8 @@ export function TryCheckup() {
                             {issue.message}
                           </span>
                           {typeof issue.penalty === "number" && issue.penalty > 0 && (
-                            <span className="shrink-0 tabular-nums text-[10px] text-muted-foreground">
-                              -{issue.penalty} 分
+                            <span className="shrink-0 text-xs font-medium tabular-nums text-foreground/80">
+                              {formatTotalPenaltyLabel(issue.penalty)}
                             </span>
                           )}
                         </motion.div>
@@ -290,8 +306,8 @@ export function TryCheckup() {
                       带这段内容进编辑器，做完整七维体检
                       <ArrowRight className="size-4" />
                     </Button>
-                    <p className="mt-2 text-center text-[11px] text-muted-foreground">
-                      编辑、12 套模板、本地七维体检与 JD 匹配开箱免费 · 配置个人 API Key 后可解锁 5 种招聘视角首筛与 AI 深度改写
+                    <p className="mt-2 text-center text-xs text-foreground/75">
+                      编辑器、12 套模板与本地七维体检永久免费；配置个人 API 密钥可开启 5 种招聘视角首筛与深度体检。
                     </p>
                   </motion.div>
                 </motion.div>

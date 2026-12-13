@@ -1,15 +1,22 @@
-import type { ShareSnapshot } from "./types";
+import { createRequire } from "node:module";
+import type {
+  ExtendedShareSnapshot,
+  ShareKind,
+  ShareTtlDays,
+} from "./share-safety";
 
 /**
- * 分享快照存储（服务端唯一持久层，E4.3 / S1-4）。
+ * 分享快照与匿名事件计数存储（服务端唯一持久层，E4.3 / S1-4 / A2）。
  *
  * 生产为自建 VPS 单进程 Next standalone，使用 Node 内置 `node:sqlite`。公开 code
- * 仅用于读取；撤回使用只存哈希的独立高熵能力。创建始终 INSERT-only，绝不按 code
- * 覆盖。完整 payload 到期后会原子迁移为只含 code/时间的短期墓碑，以保留过期承接页。
+ * 仅用于读取；撤回使用只存哈希的独立高熵能力；可选访问密码使用 scrypt + 随机 salt
+ * 独立存储（绝不写入 payload 或回传客户端）。浏览次数与工作台匿名事件计数均仅存整数，
+ * 严禁记录 IP、UA 或个人数据。
  */
 
 const TABLE = "share_snapshots";
 const EXPIRED_TABLE = "share_expired_codes";
+const EVENTS_TABLE = "workspace_event_counts";
 const CREATE_ATTEMPTS = 8;
 const EXPIRED_TOMBSTONE_MS = 30 * 24 * 60 * 60 * 1000;
 const NEW_CODE_PATTERN = /^[A-Za-z0-9_-]{12}$/;
@@ -44,8 +51,6 @@ function resolveDbPath(): string {
  * 并在需要时回退到 ESM/CJS 均安全的 createRequire（避免纯 ESM 下 __filename ReferenceError，
  * 同时避免 Turbopack 对 createRequire(import.meta.url) 的动态模板静态解析报错）。
  */
-import { createRequire } from "node:module";
-
 function loadBuiltin<T>(name: string): T {
   const id = `node:${name}`;
   const getBuiltin = (
@@ -94,18 +99,34 @@ function getDb(): import("node:sqlite").DatabaseSync {
       code TEXT PRIMARY KEY,
       payload TEXT NOT NULL,
       expires_at INTEGER,
-      revoke_hash TEXT
+      revoke_hash TEXT,
+      password_hash TEXT,
+      view_count INTEGER NOT NULL DEFAULT 0
     )
   `);
   const columns = conn.prepare(`PRAGMA table_info(${TABLE})`).all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "revoke_hash")) {
     conn.exec(`ALTER TABLE ${TABLE} ADD COLUMN revoke_hash TEXT`);
   }
+  if (!columns.some((column) => column.name === "password_hash")) {
+    conn.exec(`ALTER TABLE ${TABLE} ADD COLUMN password_hash TEXT`);
+  }
+  if (!columns.some((column) => column.name === "view_count")) {
+    conn.exec(`ALTER TABLE ${TABLE} ADD COLUMN view_count INTEGER NOT NULL DEFAULT 0`);
+  }
   conn.exec(`
     CREATE TABLE IF NOT EXISTS ${EXPIRED_TABLE} (
       code TEXT PRIMARY KEY,
       expired_at INTEGER NOT NULL,
       delete_after INTEGER NOT NULL
+    )
+  `);
+  conn.exec(`
+    CREATE TABLE IF NOT EXISTS ${EVENTS_TABLE} (
+      day TEXT NOT NULL,
+      event TEXT NOT NULL,
+      count INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY(day, event)
     )
   `);
   conn.exec(`CREATE INDEX IF NOT EXISTS idx_${TABLE}_expires ON ${TABLE}(expires_at)`);
@@ -121,6 +142,57 @@ function getDb(): import("node:sqlite").DatabaseSync {
   db = conn;
   return conn;
 }
+
+// ---------------------------------------------------------------------------
+// 密码哈希与解锁令牌（scrypt + 随机 salt + timingSafeEqual）
+// ---------------------------------------------------------------------------
+
+export function hashSharePassword(password: string): string {
+  const crypto = loadBuiltin<typeof import("node:crypto")>("crypto");
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifySharePassword(password: string, storedHash: string | null | undefined): boolean {
+  if (!storedHash || typeof password !== "string" || password.length === 0) return false;
+  const parts = storedHash.split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !/^[0-9a-f]{128}$/i.test(expectedHex)) return false;
+  try {
+    const crypto = loadBuiltin<typeof import("node:crypto")>("crypto");
+    const derived = crypto.scryptSync(password, salt, 64);
+    const expected = Buffer.from(expectedHex, "hex");
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+export function deriveShareUnlockToken(code: string, passwordHash: string): string {
+  const crypto = loadBuiltin<typeof import("node:crypto")>("crypto");
+  return crypto
+    .createHmac("sha256", passwordHash)
+    .update(`easy-resume-unlock:${code}`)
+    .digest("base64url");
+}
+
+export function verifyShareUnlockToken(
+  code: string,
+  passwordHash: string | null | undefined,
+  candidateToken: string | null | undefined
+): boolean {
+  if (!passwordHash || !candidateToken) return false;
+  const crypto = loadBuiltin<typeof import("node:crypto")>("crypto");
+  const expected = Buffer.from(deriveShareUnlockToken(code, passwordHash), "utf8");
+  const actual = Buffer.from(candidateToken, "utf8");
+  return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
+}
+
+// ---------------------------------------------------------------------------
+// 过期清理
+// ---------------------------------------------------------------------------
 
 interface PruneResult {
   payloads: number;
@@ -201,8 +273,8 @@ function generateShareCode(): string {
 }
 
 /** Runtime projection also cleans pre-hardening rows that still contain suggestion. */
-function projectStoredSnapshot(snapshot: ShareSnapshot): ShareSnapshot {
-  const results = snapshot.results.map((result) => ({
+function projectStoredSnapshot(snapshot: ExtendedShareSnapshot): ExtendedShareSnapshot {
+  const results = (Array.isArray(snapshot.results) ? snapshot.results : []).map((result) => ({
     agentId: result.agentId,
     rememberedKeywords: result.rememberedKeywords,
     firstImpressionScore: result.firstImpressionScore,
@@ -216,18 +288,36 @@ function projectStoredSnapshot(snapshot: ShareSnapshot): ShareSnapshot {
     total: results.length,
     createdAt: snapshot.createdAt,
     expiresAt: snapshot.expiresAt,
+    ...(snapshot.shareKind ? { shareKind: snapshot.shareKind } : {}),
     ...(snapshot.isDemo === true ? { isDemo: true } : {}),
+    ...(snapshot.isPreview === true ? { isPreview: true } : {}),
+    ...(snapshot.roastLevel ? { roastLevel: snapshot.roastLevel } : {}),
+    ...(snapshot.hideContact !== undefined ? { hideContact: Boolean(snapshot.hideContact) } : {}),
+    ...(snapshot.ttlDays ? { ttlDays: snapshot.ttlDays } : {}),
+    ...(snapshot.checkupSummary ? { checkupSummary: snapshot.checkupSummary } : {}),
   };
 }
 
-export type NewShareSnapshot = Omit<ShareSnapshot, "code">;
+export type NewShareSnapshot = Omit<ExtendedShareSnapshot, "code">;
+
+export interface CreateShareOptions {
+  codeFactory?: () => string;
+  passwordHash?: string | null;
+}
 
 /** 服务端生成 code 并 INSERT-only；碰撞时换码重试，绝不覆盖已有分享。 */
 export function createShare(
   snapshot: NewShareSnapshot,
   revokeHash: string,
-  codeFactory: () => string = generateShareCode
-): ShareSnapshot {
+  codeFactoryOrOptions: (() => string) | CreateShareOptions = generateShareCode
+): ExtendedShareSnapshot {
+  const options: CreateShareOptions =
+    typeof codeFactoryOrOptions === "function"
+      ? { codeFactory: codeFactoryOrOptions }
+      : codeFactoryOrOptions;
+  const codeFactory = options.codeFactory ?? generateShareCode;
+  const passwordHash = options.passwordHash ?? null;
+
   const expiresAt = Date.parse(snapshot.expiresAt);
   if (!Number.isFinite(expiresAt) || !/^[a-f0-9]{64}$/.test(revokeHash)) {
     throw new Error("invalid server-generated share metadata");
@@ -248,23 +338,60 @@ export function createShare(
   }
 
   const insert = conn.prepare(
-    `INSERT OR IGNORE INTO ${TABLE} (code, payload, expires_at, revoke_hash)
-     VALUES (?, ?, ?, ?)`
+    `INSERT OR IGNORE INTO ${TABLE} (code, payload, expires_at, revoke_hash, password_hash, view_count)
+     VALUES (?, ?, ?, ?, ?, 0)`
   );
 
   for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt += 1) {
     const code = codeFactory();
     if (!NEW_CODE_PATTERN.test(code)) throw new Error("share code factory returned invalid code");
     const stored = projectStoredSnapshot({ ...snapshot, code });
-    const result = insert.run(code, JSON.stringify(stored), expiresAt, revokeHash);
-    if (Number(result.changes) === 1) return stored;
+    const result = insert.run(
+      code,
+      JSON.stringify(stored),
+      expiresAt,
+      revokeHash,
+      passwordHash
+    );
+    if (Number(result.changes) === 1) {
+      return {
+        ...stored,
+        viewCount: 0,
+        ...(passwordHash ? { passwordProtected: true } : {}),
+      };
+    }
   }
   throw new Error("unable to allocate a unique share code");
 }
 
 /** 读取结果：过期态只返回时间，不再返回已经删除的 payload。 */
 export type ShareLookup =
-  | { status: "ok"; snapshot: ShareSnapshot }
+  | {
+      status: "ok";
+      snapshot: ExtendedShareSnapshot;
+      passwordProtected: boolean;
+      viewCount: number;
+    }
+  | { status: "expired"; expiredAt: string }
+  | { status: "missing" };
+
+export interface LockedShareMeta {
+  code: string;
+  shareKind: ShareKind;
+  isDemo?: boolean;
+  isPreview?: boolean;
+  expiresAt: string;
+  ttlDays?: ShareTtlDays;
+  passwordProtected: true;
+}
+
+export type ClientShareLookup =
+  | {
+      status: "ok";
+      snapshot: ExtendedShareSnapshot;
+      unlockToken?: string;
+    }
+  | { status: "locked"; meta: LockedShareMeta }
   | { status: "expired"; expiredAt: string }
   | { status: "missing" };
 
@@ -272,7 +399,7 @@ function lookupTombstone(
   conn: import("node:sqlite").DatabaseSync,
   code: string,
   now: number
-): ShareLookup {
+): { status: "expired"; expiredAt: string } | { status: "missing" } {
   const row = conn
     .prepare(`SELECT expired_at, delete_after FROM ${EXPIRED_TABLE} WHERE code = ?`)
     .get(code) as { expired_at: number; delete_after: number } | undefined;
@@ -311,13 +438,25 @@ function deleteSnapshotInternal(code: string): void {
   getDb().prepare(`DELETE FROM ${TABLE} WHERE code = ?`).run(code);
 }
 
-export function lookupShare(code: string): ShareLookup {
-  const conn = getDb();
-  const now = Date.now();
+interface RawShareRow {
+  payload: string;
+  expires_at: number;
+  password_hash: string | null;
+  view_count: number | null;
+}
+
+function readProjectedRow(
+  conn: import("node:sqlite").DatabaseSync,
+  code: string,
+  now: number
+):
+  | { status: "ok"; snapshot: ExtendedShareSnapshot; passwordHash: string | null; viewCount: number }
+  | { status: "expired"; expiredAt: string }
+  | { status: "missing" } {
   maybePruneExpired(conn, now);
   const row = conn
-    .prepare(`SELECT payload, expires_at FROM ${TABLE} WHERE code = ?`)
-    .get(code) as { payload: string; expires_at: number } | undefined;
+    .prepare(`SELECT payload, expires_at, password_hash, view_count FROM ${TABLE} WHERE code = ?`)
+    .get(code) as RawShareRow | undefined;
   if (!row) return lookupTombstone(conn, code, now);
   if (row.expires_at <= now) {
     expireSnapshot(conn, code, row.expires_at, now);
@@ -325,25 +464,121 @@ export function lookupShare(code: string): ShareLookup {
   }
 
   try {
-    const snapshot = projectStoredSnapshot(JSON.parse(row.payload) as ShareSnapshot);
+    const snapshot = projectStoredSnapshot(JSON.parse(row.payload) as ExtendedShareSnapshot);
     const projectedPayload = JSON.stringify(snapshot);
     if (projectedPayload !== row.payload) {
       // One-way lazy migration: old rows may contain private suggestion fields.
-      // Rewrite only the payload; expiry and revoke capability stay untouched.
       conn
         .prepare(`UPDATE ${TABLE} SET payload = ? WHERE code = ?`)
         .run(projectedPayload, code);
     }
-    return { status: "ok", snapshot };
+    const viewCount = typeof row.view_count === "number" && Number.isFinite(row.view_count) ? row.view_count : 0;
+    return {
+      status: "ok",
+      snapshot,
+      passwordHash: row.password_hash ?? null,
+      viewCount,
+    };
   } catch {
     deleteSnapshotInternal(code);
     return { status: "missing" };
   }
 }
 
-/** 便捷读取：仅存在且未过期时返回快照。 */
-export function getShare(code: string): ShareSnapshot | undefined {
-  const result = lookupShare(code);
+/** 原子增加浏览次数（仅计数，不存 IP/UA） */
+export function recordShareView(code: string): number | null {
+  const conn = getDb();
+  const now = Date.now();
+  const updated = conn
+    .prepare(
+      `UPDATE ${TABLE} SET view_count = view_count + 1 WHERE code = ? AND expires_at > ?`
+    )
+    .run(code, now);
+  if (Number(updated.changes) !== 1) return null;
+  const row = conn
+    .prepare(`SELECT view_count FROM ${TABLE} WHERE code = ?`)
+    .get(code) as { view_count?: number } | undefined;
+  return typeof row?.view_count === "number" ? row.view_count : null;
+}
+
+export function lookupShare(code: string): ShareLookup {
+  const conn = getDb();
+  const raw = readProjectedRow(conn, code, Date.now());
+  if (raw.status !== "ok") return raw;
+  const passwordProtected = Boolean(raw.passwordHash);
+  return {
+    status: "ok",
+    snapshot: {
+      ...raw.snapshot,
+      viewCount: raw.viewCount,
+      ...(passwordProtected ? { passwordProtected: true } : {}),
+    },
+    passwordProtected,
+    viewCount: raw.viewCount,
+  };
+}
+
+/**
+ * 面向公开路由与页面的安全查询：
+ * - 若受密码保护且未通过密码或解锁 cookie 校验，只返回最小锁态元信息（绝不泄露正文/评语/哈希），也不累加浏览量；
+ * - 校验通过且 countView=true 时，原子累加浏览次数并返回完整脱敏快照。
+ */
+export function lookupShareForClient(
+  code: string,
+  options?: {
+    password?: string;
+    unlockToken?: string;
+    countView?: boolean;
+  }
+): ClientShareLookup {
+  const conn = getDb();
+  const now = Date.now();
+  const raw = readProjectedRow(conn, code, now);
+  if (raw.status !== "ok") return raw;
+
+  let grantedUnlockToken: string | undefined;
+  if (raw.passwordHash) {
+    const tokenOk = verifyShareUnlockToken(code, raw.passwordHash, options?.unlockToken);
+    const passwordOk = !tokenOk && Boolean(options?.password) && verifySharePassword(options!.password!, raw.passwordHash);
+    if (!tokenOk && !passwordOk) {
+      return {
+        status: "locked",
+        meta: {
+          code,
+          shareKind: raw.snapshot.shareKind ?? "screening",
+          ...(raw.snapshot.isDemo ? { isDemo: true } : {}),
+          ...(raw.snapshot.isPreview ? { isPreview: true } : {}),
+          expiresAt: raw.snapshot.expiresAt,
+          ...(raw.snapshot.ttlDays ? { ttlDays: raw.snapshot.ttlDays } : {}),
+          passwordProtected: true,
+        },
+      };
+    }
+    if (passwordOk) {
+      grantedUnlockToken = deriveShareUnlockToken(code, raw.passwordHash);
+    }
+  }
+
+  let viewCount = raw.viewCount;
+  if (options?.countView) {
+    const next = recordShareView(code);
+    if (next !== null) viewCount = next;
+  }
+
+  return {
+    status: "ok",
+    snapshot: {
+      ...raw.snapshot,
+      viewCount,
+      ...(raw.passwordHash ? { passwordProtected: true } : {}),
+    },
+    ...(grantedUnlockToken ? { unlockToken: grantedUnlockToken } : {}),
+  };
+}
+
+/** 便捷读取：仅存在、未过期且未加密时返回快照。 */
+export function getShare(code: string): ExtendedShareSnapshot | undefined {
+  const result = lookupShareForClient(code);
   return result.status === "ok" ? result.snapshot : undefined;
 }
 
@@ -360,8 +595,83 @@ export function deleteShareWithRevokeHash(code: string, revokeHash: string): Del
   return exists ? "forbidden" : "missing";
 }
 
-export function isExpired(snapshot: ShareSnapshot): boolean {
+export function isExpired(snapshot: Pick<ExtendedShareSnapshot, "expiresAt">): boolean {
   return Boolean(snapshot.expiresAt && Date.parse(snapshot.expiresAt) <= Date.now());
+}
+
+// ---------------------------------------------------------------------------
+// 工作台纯计数匿名事件统计（共享同一 SQLite DB，仅存 day + event + count）
+// ---------------------------------------------------------------------------
+
+export function incrementWorkspaceEventCount(
+  event: string,
+  day: string = new Date().toISOString().slice(0, 10)
+): { day: string; event: string; count: number } {
+  const conn = getDb();
+  let count = 1;
+  transaction(conn, () => {
+    conn
+      .prepare(
+        `INSERT INTO ${EVENTS_TABLE} (day, event, count) VALUES (?, ?, 1)
+         ON CONFLICT(day, event) DO UPDATE SET count = count + 1`
+      )
+      .run(day, event);
+    const row = conn
+      .prepare(`SELECT count FROM ${EVENTS_TABLE} WHERE day = ? AND event = ?`)
+      .get(day, event) as { count?: number } | undefined;
+    count = typeof row?.count === "number" ? row.count : 1;
+  });
+  return { day, event, count };
+}
+
+export interface WorkspaceEventSummary {
+  totals: Record<string, number>;
+  byDay: Array<{ day: string; counts: Record<string, number> }>;
+  totalCount: number;
+}
+
+export function getWorkspaceEventCounts(limitDays = 30): WorkspaceEventSummary {
+  const conn = getDb();
+  const safeDays = Math.max(1, Math.min(90, Math.floor(limitDays)));
+  const cutoffDate = new Date(Date.now() - (safeDays - 1) * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
+  const totalRows = conn
+    .prepare(`SELECT event, SUM(count) AS total FROM ${EVENTS_TABLE} GROUP BY event`)
+    .all() as Array<{ event: string; total: number }>;
+
+  const totals: Record<string, number> = {};
+  let totalCount = 0;
+  for (const row of totalRows) {
+    const value = Number(row.total) || 0;
+    totals[row.event] = value;
+    totalCount += value;
+  }
+
+  const dayRows = conn
+    .prepare(
+      `SELECT day, event, count FROM ${EVENTS_TABLE}
+       WHERE day >= ? ORDER BY day DESC, event ASC`
+    )
+    .all(cutoffDate) as Array<{ day: string; event: string; count: number }>;
+
+  const byDayMap = new Map<string, Record<string, number>>();
+  for (const row of dayRows) {
+    let bucket = byDayMap.get(row.day);
+    if (!bucket) {
+      bucket = {};
+      byDayMap.set(row.day, bucket);
+    }
+    bucket[row.event] = Number(row.count) || 0;
+  }
+
+  const byDay = Array.from(byDayMap.entries()).map(([day, counts]) => ({
+    day,
+    counts,
+  }));
+
+  return { totals, byDay, totalCount };
 }
 
 /** Health endpoint probe: initializes/migrates SQLite, then verifies a read query. */

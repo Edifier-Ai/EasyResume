@@ -9,7 +9,7 @@ import { useEditor } from "@/lib/store";
  * 三栏式编辑器 · 中栏（E① 升级）：只渲染当前选中模块的编辑内容。
  * - 未选中：引导占位（从左侧模块列表选择）。
  * - 选中但已折叠：提示已收起（再点模块块重新展开）。
- * - 展开：基本信息卡 / 分区编辑卡。
+ * - 展开：基本信息卡 / 模块编辑卡。
  */
 export function SelectedModulePane() {
   const selectedModule = useEditor((s) => s.selectedModule);

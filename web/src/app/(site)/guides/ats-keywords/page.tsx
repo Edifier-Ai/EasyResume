@@ -49,7 +49,7 @@ export default function AtsKeywordsGuidePage() {
       <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-5">
         <SubTitle><span className="inline-flex items-center gap-2"><Search className="size-4 text-primary" />投递前做一次文本检查</span></SubTitle>
         <ul className="space-y-2 text-sm text-muted-foreground">
-          {["从 PDF 中全选复制到纯文本，确认姓名、标题、日期和经历顺序没有错乱。", "检查核心关键词是否出现在有证据的句子里，而不只存在于技能列表。", "使用常见章节标题和真实文字层；图片里的文字可能无法被解析。", "文件名使用“姓名-目标岗位-简历”，不要使用最终版2或乱码。"].map(item => <li key={item} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />{item}</li>)}
+          {["从 PDF 中全选复制到纯文本，确认姓名、标题、日期和经历顺序没有错乱。", "检查核心关键词是否出现在有证据的句子里，而不只存在于技能列表。", "使用常见模块标题和真实文字层；图片里的文字可能无法被解析。", "文件名使用「姓名-目标岗位-简历」，避免使用「最终版2」或乱码。"].map(item => <li key={item} className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />{item}</li>)}
         </ul>
       </section>
 

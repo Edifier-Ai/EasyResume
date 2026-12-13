@@ -63,7 +63,14 @@ export default function AtsResumeCheckPage() {
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
           updated={updated}
-          method="风险分级来自 12 套模板 PDF 文本提取实测，方法见 /methodology/resume-checkup#ats-testing"
+          method={
+            <>
+              风险分级来自 12 套模板 PDF 文本提取实测，见{" "}
+              <Link href="/methodology/resume-checkup#ats-testing" className="text-primary hover:underline">
+                文本提取实测方法
+              </Link>
+            </>
+          }
           article={{ title: "ATS 简历检查：让机器先读懂，才轮到人", path: "/ats-resume-check" }}
         />
 
@@ -122,7 +129,7 @@ export default function AtsResumeCheckPage() {
               },
               {
                 t: "结构默认：标准模块命名",
-                d: "内置默认分区标题采用「工作经历 / 项目经历 / 教育经历 / 专业技能」等常规名称，方便招聘系统归类。",
+                d: "内置默认模块标题采用「工作经历 / 项目经历 / 教育经历 / 专业技能」等常规名称，方便招聘系统归类。",
               },
               {
                 t: "阅读效率与篇幅维度",
@@ -179,7 +186,7 @@ export default function AtsResumeCheckPage() {
 
         <ContentCta
           title="免费检查你的简历 ATS 兼容性"
-          desc="本地七维体检与 ATS 双栏检测开箱免费，无需注册；配置个人 API 密钥后还能接 5 种招聘视角的真实 AI 首筛。"
+          desc="本地七维体检、ATS 双栏检测与文字层预览永久免费，无需注册；配置个人 API 密钥（API Key）后可开启 5 种招聘视角首筛。"
         />
 
         <RelatedLinks

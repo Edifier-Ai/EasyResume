@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import config from "./config.json";
 import {
+  evaluateAts,
   evaluateCompleteness,
   evaluateReadability,
   type ObjectiveResumeFacts,
@@ -184,5 +185,49 @@ describe("evaluateReadability", () => {
     expect(longParagraph?.highlight).toBe(facts.items[0].text.slice(0, 60));
     expect(longParagraph).not.toHaveProperty("quickFix");
     expect(result.summary).not.toMatch(/性格|能力差|可靠性|人格/);
+  });
+});
+
+describe("evaluateAts", () => {
+  it("scores 100 for a clean linear single-column resume without non-text hazards", () => {
+    const result = evaluateAts({
+      templateId: "classic",
+      hasVisiblePhoto: false,
+      imageOnlyCertificateCount: 0,
+      decorativeSymbolSamples: [],
+    });
+    expect(result.score).toBe(100);
+    expect(result.issues.filter((issue) => (issue.penalty ?? 0) > 0)).toEqual([]);
+    expect(result.facets.map((f) => f.score)).toEqual([100, 100]);
+  });
+
+  it("always explains deductions whenever ATS score is below 100", () => {
+    const decorative = evaluateAts({
+      templateId: "banner-curve",
+      hasVisiblePhoto: false,
+      imageOnlyCertificateCount: 0,
+      decorativeSymbolSamples: [],
+    });
+    expect(decorative.score).toBe(95);
+    expect(decorative.issues.some((i) => (i.penalty ?? 0) === 5)).toBe(true);
+    expect(decorative.summary).not.toContain("未发现");
+
+    const withHazards = evaluateAts({
+      templateId: "classic",
+      hasVisiblePhoto: true,
+      imageOnlyCertificateCount: 1,
+      decorativeSymbolSamples: ["★"],
+    });
+    expect(withHazards.score).toBe(84);
+    expect(withHazards.issues.filter((i) => (i.penalty ?? 0) > 0)).toHaveLength(3);
+
+    const twoCol = evaluateAts({
+      templateId: "sidebar-left",
+      hasVisiblePhoto: false,
+      imageOnlyCertificateCount: 0,
+      decorativeSymbolSamples: [],
+    });
+    expect(twoCol.score).toBe(62);
+    expect(twoCol.issues.reduce((sum, item) => sum + (item.penalty ?? 0), 0)).toBe(38);
   });
 });

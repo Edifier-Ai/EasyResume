@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { runCheckup } from "./engine";
+import {
+  formatIssuePenaltyLabel,
+  isPositiveNote,
+  runCheckup,
+  toTotalScorePenalty,
+} from "./engine";
 import { createContentItem, createResume, createSampleResume, createSection } from "../schema";
 
 describe("local checkup engine rules", () => {
@@ -173,5 +178,56 @@ describe("local checkup engine rules", () => {
       "quantification",
       "readability",
     ]);
+  });
+
+  it("never returns a dimension score below 100 without an actionable penalty reason and formats penalty labels as 总分 -N", () => {
+    // 1) 经典单栏示例简历无图片/装饰符，ATS 应直接 100 分（不再无故扣 5 分却说未发现问题）
+    const classicSample = createSampleResume("classic");
+    const classicReport = runCheckup(classicSample);
+    const classicAts = classicReport.dimensions.find((d) => d.dimension === "ats")!;
+    expect(classicAts.score).toBe(100);
+
+    // 2) 带装饰页眉的模板（95 分）必须返回明确的扣分条目与「总分 -N」标签
+    const bannerSample = createSampleResume("banner-curve");
+    const bannerReport = runCheckup(bannerSample);
+    const bannerAts = bannerReport.dimensions.find((d) => d.dimension === "ats")!;
+    expect(bannerAts.score).toBe(95);
+    const bannerActionable = bannerAts.issues.filter((issue) => !isPositiveNote(issue));
+    expect(bannerActionable.length).toBeGreaterThan(0);
+    expect(bannerActionable[0].penaltyLabel).toBe("总分 -1");
+    expect(bannerAts.summary).not.toContain("未发现问题");
+
+    // 3) 单个形容词与 1.1 页篇幅均不应产生无解释的隐性扣分；缺失成果证据时必须给出明确条目
+    const mixed = createResume("modern");
+    mixed.basics.name = "周测试";
+    mixed.basics.label = "后端工程师";
+    mixed.basics.email = "zhou@example.com";
+    mixed.basics.photo = "data:image/png;base64,abc";
+    mixed.sections = [
+      createSection("work", {
+        items: [
+          createContentItem({
+            heading: "某公司",
+            subheading: "工程师",
+            dates: { start: "2023-01", end: "" },
+            text: "<p>编写优秀代码并维护订单接口与日常需求迭代。</p>",
+          }),
+        ],
+      }),
+    ];
+    const mixedReport = runCheckup(mixed);
+    for (const dim of mixedReport.dimensions) {
+      const actionable = dim.issues.filter((issue) => !isPositiveNote(issue));
+      if (dim.score < 100) {
+        expect(actionable.length).toBeGreaterThan(0);
+        for (const issue of actionable) {
+          expect(issue.penalty).toBeGreaterThan(0);
+          expect(issue.penaltyLabel).toMatch(/^总分 -\d+$/);
+          expect(formatIssuePenaltyLabel(issue)).toBe(issue.penaltyLabel);
+        }
+      }
+    }
+    expect(toTotalScorePenalty(30, 0.15)).toBe(5);
+    expect(toTotalScorePenalty(5, 0.15)).toBe(1);
   });
 });

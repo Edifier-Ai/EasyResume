@@ -6,7 +6,7 @@
  * - 用 `new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url)` 让
  *   Turbopack 把 worker 当作静态资源打包并发给 GlobalWorkerOptions.workerSrc，
  *   避免 CDN / 内联 worker 的 CSP 与版本错配问题。
- * - 动态 import() 保证 pdfjs 只在用户真的上传 PDF 时才加载（不进首屏 bundle）。
+ * - 动态 import() 保证 pdfjs 只在用户真的上传/解析 PDF 时才加载（不进首屏 bundle）。
  * - 提取失败（加密/损坏/扫描件无文本层）抛错，由调用侧提示。
  */
 
@@ -31,6 +31,12 @@ export interface PdfTextProgress {
   pageTexts?: readonly string[];
 }
 
+export interface PdfExtractedTextResult {
+  text: string;
+  pageCount: number;
+  pageTexts: string[];
+}
+
 let pdfJsPromise: Promise<PdfJsModule> | null = null;
 let workerReadyPromise: Promise<void> | null = null;
 
@@ -46,17 +52,19 @@ function loadPdfJs(): Promise<PdfJsModule> {
 
 async function ensureWorker(pdfjs: PdfJsModule): Promise<void> {
   if (!workerReadyPromise) {
-    workerReadyPromise = Promise.resolve().then(() => {
-      if (!pdfjs.GlobalWorkerOptions.workerSrc) {
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-          "pdfjs-dist/build/pdf.worker.min.mjs",
-          import.meta.url
-        ).toString();
-      }
-    }).catch((error) => {
-      workerReadyPromise = null;
-      throw error;
-    });
+    workerReadyPromise = Promise.resolve()
+      .then(() => {
+        if (!pdfjs.GlobalWorkerOptions.workerSrc) {
+          pdfjs.GlobalWorkerOptions.workerSrc = new URL(
+            "pdfjs-dist/build/pdf.worker.min.mjs",
+            import.meta.url
+          ).toString();
+        }
+      })
+      .catch((error) => {
+        workerReadyPromise = null;
+        throw error;
+      });
   }
   await workerReadyPromise;
 }
@@ -71,24 +79,21 @@ export async function preloadPdfTextExtractor(): Promise<void> {
 }
 
 /**
- * 提取 PDF 全文（按页拼接，保留换行以维持段落结构）。
- * 扫描件（无文本层）会得到近空结果——返回空串交由调用侧提示。
+ * 从二进制 PDF 缓冲区提取真实文字层阅读顺序（供上传 PDF 导入与 ATS 文字层预览共用）。
  */
-export async function extractPdfText(
-  file: File,
+export async function extractPdfTextFromData(
+  data: ArrayBuffer | Uint8Array,
   onProgress?: (progress: PdfTextProgress) => void,
   signal?: AbortSignal
-): Promise<string> {
-  assertPdfFileSize(file);
+): Promise<PdfExtractedTextResult> {
   throwIfAborted(signal);
   const pdfjs = await loadPdfJs();
   throwIfAborted(signal);
   await ensureWorker(pdfjs);
   throwIfAborted(signal);
 
-  const data = await file.arrayBuffer();
-  throwIfAborted(signal);
-  const task = pdfjs.getDocument({ data });
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const task = pdfjs.getDocument({ data: bytes });
   const destroyTask = onceAsyncCleanup(() => task.destroy());
   const unbindTaskAbort = bindAbortCleanup(signal, destroyTask);
 
@@ -135,8 +140,14 @@ export async function extractPdfText(
             if (!it.str) continue;
             const y = Math.round(it.transform[5]);
             const x = it.transform[4];
-            const fontSize = Math.max(6, Math.abs(it.transform[0]) || Math.abs(it.transform[3]) || 10);
-            const width = typeof it.width === "number" && it.width >= 0 ? it.width : it.str.length * fontSize * 0.5;
+            const fontSize = Math.max(
+              6,
+              Math.abs(it.transform[0]) || Math.abs(it.transform[3]) || 10
+            );
+            const width =
+              typeof it.width === "number" && it.width >= 0
+                ? it.width
+                : it.str.length * fontSize * 0.5;
             if (lastY !== null && Math.abs(y - lastY) > Math.max(2, fontSize * 0.35)) {
               if (line.trim()) lines.push(line.trim());
               line = "";
@@ -145,8 +156,10 @@ export async function extractPdfText(
               const gap = lastRightX !== null ? x - lastRightX : 0;
               const prevChar = line[line.length - 1] ?? "";
               const nextChar = it.str[0] ?? "";
-              const bothCjk = /[\u3400-\u9fff]/.test(prevChar) && /[\u3400-\u9fff]/.test(nextChar);
-              const bothWordAscii = /[A-Za-z0-9]/.test(prevChar) && /[A-Za-z0-9]/.test(nextChar);
+              const bothCjk =
+                /[\u3400-\u9fff]/.test(prevChar) && /[\u3400-\u9fff]/.test(nextChar);
+              const bothWordAscii =
+                /[A-Za-z0-9]/.test(prevChar) && /[A-Za-z0-9]/.test(nextChar);
               // 中文字符间只有出现明显列间距（> 0.65 字宽）才补空格；英文/数字词间 > 0.22 字宽补空格
               const spaceThreshold = bothCjk
                 ? fontSize * 0.65
@@ -177,8 +190,6 @@ export async function extractPdfText(
       }
     };
 
-    // 文本层提取主要受 PDF worker 调度影响；小型有界并发既避免逐页串行，
-    // 也避免超长 PDF 一次创建几十个 page/content 任务造成内存尖峰。
     const concurrency = Math.min(4, Math.max(1, doc.numPages));
     const settled = await waitForAbort(
       Promise.allSettled(Array.from({ length: concurrency }, () => readPages())),
@@ -190,13 +201,38 @@ export async function extractPdfText(
     );
     if (rejected) throw rejected.reason;
 
-    onProgress?.({ completedPages, totalPages: doc.numPages, progress: 1,
-      status: "提取 PDF 文字层", pageTexts: pages });
-    return pages.join("\n\n").trim();
+    onProgress?.({
+      completedPages,
+      totalPages: doc.numPages,
+      progress: 1,
+      status: "提取 PDF 文字层",
+      pageTexts: pages,
+    });
+    return {
+      text: pages.join("\n\n").trim(),
+      pageCount: doc.numPages,
+      pageTexts: pages,
+    };
   } finally {
     unbindTaskAbort();
     await destroyTask().catch((error) => {
       if (!signal?.aborted) throw error;
     });
   }
+}
+
+/**
+ * 提取 PDF 全文（按页拼接，保留换行以维持段落结构）。
+ * 扫描件（无文本层）会得到近空结果——返回空串交由调用侧提示。
+ */
+export async function extractPdfText(
+  file: File,
+  onProgress?: (progress: PdfTextProgress) => void,
+  signal?: AbortSignal
+): Promise<string> {
+  assertPdfFileSize(file);
+  throwIfAborted(signal);
+  const data = await file.arrayBuffer();
+  const result = await extractPdfTextFromData(data, onProgress, signal);
+  return result.text;
 }

@@ -49,7 +49,7 @@ function MiniResumeMock() {
                 <p className="text-[13px] font-semibold">
                   某互联网公司 <span className="font-normal text-neutral-500">· 高级前端工程师</span>
                 </p>
-                <p className="text-[10px] tabular-nums text-neutral-400">2022.03 – 至今</p>
+                <p className="text-[11px] tabular-nums text-neutral-500">2022.03 – 至今</p>
               </div>
               <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-neutral-600">
                 <li>主导核心订单页前端架构升级，首屏加载从 3.2s 降至 1.1s，下单转化率提升 18%</li>
@@ -62,7 +62,7 @@ function MiniResumeMock() {
                 <p className="text-[13px] font-semibold">
                   某科技公司 <span className="font-normal text-neutral-500">· 前端工程师</span>
                 </p>
-                <p className="text-[10px] tabular-nums text-neutral-400">2019.07 – 2022.02</p>
+                <p className="text-[11px] tabular-nums text-neutral-500">2019.07 – 2022.02</p>
               </div>
               <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-neutral-600">
                 <li>从 0 到 1 搭建 B 端 SaaS 管理后台与实时数据看板，稳定支撑 200+ 企业客户</li>
@@ -81,7 +81,7 @@ function MiniResumeMock() {
               <p className="text-[13px] font-semibold">
                 开源可视化组件库 <span className="font-normal text-neutral-500">· 作者 / 维护者</span>
               </p>
-              <p className="text-[10px] tabular-nums text-neutral-400">2021.01 – 至今</p>
+              <p className="text-[11px] tabular-nums text-neutral-500">2021.01 – 至今</p>
             </div>
             <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-neutral-600">
               <li>设计虚拟滚动与按需加载方案，GitHub 获得 2.3k stars，被 30+ 企业项目采用</li>
@@ -98,7 +98,7 @@ function MiniResumeMock() {
             <div className="mt-3 text-[11px]">
               <p className="text-[12px] font-semibold">某理工大学</p>
               <p className="text-neutral-600">计算机科学与技术 · 本科</p>
-              <p className="text-[10px] tabular-nums text-neutral-400">2015.09 – 2019.06</p>
+              <p className="text-[11px] tabular-nums text-neutral-500">2015.09 – 2019.06</p>
             </div>
           </div>
           <div>
@@ -170,7 +170,7 @@ export function HeroPreview() {
         <div className="absolute -left-3 top-6 flex items-center gap-2 rounded-full border border-border bg-background/95 py-1.5 pl-2 pr-3 shadow-lg backdrop-blur sm:-left-8">
           <AgentAvatarGroup active size={24} />
           <span className="text-xs font-medium text-muted-foreground">
-            5 种招聘视角六秒首筛
+            5 种招聘视角首筛
           </span>
         </div>
 
@@ -178,7 +178,7 @@ export function HeroPreview() {
         <div className="absolute -right-2 bottom-8 flex items-center gap-2 rounded-xl border border-border bg-background/95 px-3 py-2 shadow-lg backdrop-blur sm:-right-6">
           <CheckCircle2 className="size-4 text-success" />
           <div className="leading-tight">
-            <p className="text-sm font-semibold tabular-nums">4/5 通过初筛</p>
+            <p className="text-sm font-semibold tabular-nums">4/5 通过首筛</p>
             <p className="text-[11px] text-muted-foreground">ATS 低风险 · 第一印象均分 78</p>
           </div>
         </div>

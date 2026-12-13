@@ -15,6 +15,9 @@ import {
   RefreshCw,
   CheckCircle2,
   XCircle,
+  Lock,
+  ShieldCheck,
+  Clock,
 } from "lucide-react";
 import {
   Dialog,
@@ -22,39 +25,60 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
 import { useScreening } from "@/lib/screening";
+import { useSettings } from "@/lib/settings";
+import { PREVIEW_MODE_LABEL } from "@/lib/copy";
 import {
+  buildCheckupShareSnapshot,
   buildShareSnapshot,
-  publishShare,
-  revokeShare,
-  publishErrorMessage,
-  shareUrl,
+  CHECKUP_DIMENSION_LABELS,
   copyToClipboard,
   generateShareImage,
+  getShareToneCopy,
+  publishErrorMessage,
+  publishShare,
+  revokeShare,
+  shareUrl,
+  type ExtendedShareSnapshot,
+  type ShareKind,
+  type ShareRoastLevel,
+  type ShareTtlDays,
 } from "@/lib/share";
 import { AGENTS } from "@/lib/agents";
 import { HrAvatar } from "./HrAvatar";
 import {
-  saveLocalShare,
-  getLocalShares,
-  findLocalShare,
   deleteLocalShare,
+  findLocalShare,
+  getLocalShares,
+  saveLocalShare,
 } from "@/lib/db";
 import { cn } from "@/lib/utils";
 import { isLegacyShareCode } from "@/lib/share-request-security";
-import type { LocalShareRecord, Resume, ShareSnapshot } from "@/lib/types";
+import type { CheckupReport, LocalShareRecord, Resume } from "@/lib/types";
 
-/** S4-4：成功 toast 轻度人格调味，集中常量维护避免漂移 */
 const SHARE_TOASTS = {
-  publishOk: "分享链接已就绪，去晒一下",
-  imageOk: "战报已生成，去晒一下",
+  publishOk: "分享链接已生成",
+  imageOk: "分享图已生成并下载",
   copyOk: "链接已复制",
-  revoked: "已撤回，这条链接立刻失效",
+  revoked: "已撤回，该链接立即失效",
 } as const;
 
-const SHARE_IMAGE_FILENAME = "easy-resume-首筛战报.png";
+const TTL_OPTIONS: readonly { value: ShareTtlDays; label: string }[] = [
+  { value: 7, label: "7 天" },
+  { value: 30, label: "30 天（默认）" },
+  { value: 90, label: "90 天" },
+];
+
+const ROAST_LEVEL_OPTIONS: readonly { value: ShareRoastLevel; label: string }[] = [
+  { value: "mild", label: "温和建议" },
+  { value: "standard", label: "标准客观" },
+  { value: "sharp", label: "犀利点评" },
+];
 
 type Phase = "preview" | "publishing" | "published" | "error";
 
@@ -62,39 +86,71 @@ function daysLeft(expiresAt: string): number {
   return Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000);
 }
 
+export interface ShareDialogProps {
+  resume: Resume;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  /** 可选：本地七维体检报告（传入后可分享「本地体检分报告卡」，无需个人 API 密钥） */
+  checkupReport?: CheckupReport | null;
+  /** 初始分享类型：有首筛报告默认 screening，仅有体检报告则 checkup */
+  initialKind?: ShareKind;
+}
+
 export function ShareDialog({
   resume,
   open,
   onOpenChange,
-}: {
-  resume: Resume;
-  open: boolean;
-  onOpenChange: (v: boolean) => void;
-}) {
-  const report = useScreening((s) => s.report);
+  checkupReport,
+  initialKind,
+}: ShareDialogProps) {
+  const screeningReport = useScreening((s) => s.report);
   const storeIsDemo = useScreening((s) => s.isDemo);
-  // S3：报告持久化字段优先（历史报告），运行时状态兜底（S3-1 落地前的现状）
-  const isDemo = Boolean(report?.isDemo) || storeIsDemo;
+  const settingsRoast = useSettings((s) => s.roastLevel);
 
+  const hasScreening = Boolean(screeningReport && screeningReport.results.length > 0);
+  const hasCheckup = Boolean(checkupReport);
+  const resolvedDefaultKind: ShareKind =
+    initialKind === "checkup" && hasCheckup
+      ? "checkup"
+      : hasScreening
+        ? "screening"
+        : "checkup";
+
+  const [shareKind, setShareKind] = useState<ShareKind>(resolvedDefaultKind);
   const [phase, setPhase] = useState<Phase>("preview");
   const [hiddenAgentIds, setHiddenAgentIds] = useState<Set<string>>(new Set());
+  const [ttlDays, setTtlDays] = useState<ShareTtlDays>(30);
+  const [hideContact, setHideContact] = useState(true);
+  const [roastLevel, setRoastLevel] = useState<ShareRoastLevel>(
+    screeningReport?.roastLevel ?? settingsRoast ?? "standard"
+  );
+  const [passwordEnabled, setPasswordEnabled] = useState(false);
+  const [password, setPassword] = useState("");
   const [url, setUrl] = useState<string | null>(null);
-  // S2：发布成功的快照留在 state，生成分享图时复用，勿重造（重造会指向 404）
   const [publishedSnapshot, setPublishedSnapshot] =
-    useState<ShareSnapshot | null>(null);
+    useState<ExtendedShareSnapshot | null>(null);
   const [reused, setReused] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [generatingImg, setGeneratingImg] = useState(false);
   const [generatingCard, setGeneratingCard] = useState(false);
-  // S3-4：演示态发布前确认门——勾选知悉后才允许发布，避免演示结果以真实面貌外传
-  const [demoAcked, setDemoAcked] = useState(false);
+  const [previewAcked, setPreviewAcked] = useState(false);
 
-  // 「我的分享」本地记录（S1-4）
   const [shares, setShares] = useState<LocalShareRecord[]>([]);
   const [sharesLoadFailed, setSharesLoadFailed] = useState(false);
   const [revokingCode, setRevokingCode] = useState<string | null>(null);
   const [confirmCode, setConfirmCode] = useState<string | null>(null);
+
+  const isScreeningPreview =
+    shareKind === "screening" && (Boolean(screeningReport?.isDemo) || storeIsDemo);
+  const isCheckupPreview = shareKind === "checkup" && Boolean(resume.meta.isSample);
+  const isPreviewShare = isScreeningPreview || isCheckupPreview;
+
+  const toneCopy = getShareToneCopy({ roastLevel, shareKind });
+
+  const trimmedPassword = password.trim();
+  const passwordInvalid =
+    passwordEnabled && (trimmedPassword.length < 4 || trimmedPassword.length > 64);
 
   const loadShares = useCallback(async () => {
     try {
@@ -102,43 +158,45 @@ export function ShareDialog({
       setShares(all.filter((r) => r.resumeId === resume.id));
       setSharesLoadFailed(false);
     } catch (err) {
-      // 存储库不可用（F8-1 契约）：列表降级为空 + 提示，不阻塞发布流程
       console.warn("[ShareDialog] 本地分享记录读取失败", err);
       setShares([]);
       setSharesLoadFailed(true);
     }
   }, [resume.id]);
 
-  // 打开时回到「预览→勾选」状态（不再打开即自动发布，S1-3）。
-  // 用渲染期重置而非 effect：避免 setState-in-effect 的级联渲染。
+  // 每次打开弹窗时恢复到「预览并选择分享选项」状态
   const [wasOpen, setWasOpen] = useState(false);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open && report) {
+    if (open) {
+      setShareKind(resolvedDefaultKind);
       setPhase("preview");
       setHiddenAgentIds(new Set());
+      setTtlDays(30);
+      setHideContact(true);
+      setRoastLevel(screeningReport?.roastLevel ?? settingsRoast ?? "standard");
+      setPasswordEnabled(false);
+      setPassword("");
       setUrl(null);
       setPublishedSnapshot(null);
       setReused(false);
       setPublishError(null);
       setCopiedKey(null);
       setConfirmCode(null);
-      setDemoAcked(false);
+      setPreviewAcked(false);
     }
   }
 
   useEffect(() => {
-    if (!open || !report) return;
+    if (!open) return;
     let cancelled = false;
     (async () => {
-      // 「我的分享」列表：setState 均在 await 之后，随异步回调发生
       try {
         const all = await getLocalShares();
         if (cancelled) return;
         setShares(all.filter((r) => r.resumeId === resume.id));
         setSharesLoadFailed(false);
       } catch (err) {
-        // 存储库不可用（F8-1 契约）：列表降级为空 + 提示，不阻塞发布流程
         console.warn("[ShareDialog] 本地分享记录读取失败", err);
         if (!cancelled) {
           setShares([]);
@@ -149,7 +207,7 @@ export function ShareDialog({
     return () => {
       cancelled = true;
     };
-  }, [open, report, resume.id]);
+  }, [open, resume.id]);
 
   const toggleAgent = (agentId: string) => {
     setHiddenAgentIds((prev) => {
@@ -160,52 +218,95 @@ export function ShareDialog({
     });
   };
 
-  // Preview the exact minimized DTO used by publishShare, not the private
-  // ScreeningResult (which also contains suggestion/evidence fields).
-  const previewResults = report
-    ? buildShareSnapshot(report, resume, { isDemo }).results
-    : [];
+  const screeningPreviewSnapshot =
+    shareKind === "screening" && screeningReport
+      ? buildShareSnapshot(screeningReport, resume, {
+          isDemo: isScreeningPreview,
+          isPreview: isScreeningPreview,
+          roastLevel,
+          hideContact,
+          ttlDays,
+        })
+      : null;
+
+  const checkupPreviewSnapshot =
+    shareKind === "checkup" && checkupReport
+      ? buildCheckupShareSnapshot(checkupReport, resume, {
+          isPreview: isCheckupPreview,
+          hideContact,
+          ttlDays,
+        })
+      : null;
+
+  const previewResults = screeningPreviewSnapshot?.results ?? [];
   const visibleCount = previewResults.filter(
     (result) => !hiddenAgentIds.has(result.agentId)
   ).length;
 
+  const canPublish =
+    !passwordInvalid &&
+    (!isPreviewShare || previewAcked) &&
+    (shareKind === "checkup" ? Boolean(checkupReport) : Boolean(screeningReport && visibleCount > 0));
+
   const handlePublish = async () => {
-    if (!report || phase === "publishing") return;
-    // S3-4：演示态须先勾选知悉，双保险（按钮本身也已 disabled）
-    if (isDemo && !demoAcked) return;
-    // F8-6：离线先判，给出针对性提示
+    if (!canPublish || phase === "publishing") return;
     if (typeof navigator !== "undefined" && !navigator.onLine) {
       setPublishError(publishErrorMessage(new TypeError("offline")));
       setPhase("error");
       return;
     }
+
     setPhase("publishing");
     setPublishError(null);
     try {
-      const reportKey = report.id;
-      const exclude = [...hiddenAgentIds];
-      let existing: LocalShareRecord | undefined;
-      // S1-5：同一份报告复用已发布 code，避免孤儿快照。
-      // 有隐藏条目时不复用——隐藏组合改变了公开内容，需新快照。
-      if (exclude.length === 0) {
-        existing = await findLocalShare(resume.id, reportKey).catch(
-          () => undefined // 存储库不可用时放弃复用，正常发布
-        );
+      const effectivePassword = passwordEnabled ? trimmedPassword : undefined;
+      let snapshot: ExtendedShareSnapshot;
+      let reportKey: string;
+      let allowReuse = false;
+
+      if (shareKind === "checkup" && checkupReport) {
+        snapshot = buildCheckupShareSnapshot(checkupReport, resume, {
+          isPreview: isCheckupPreview,
+          hideContact,
+          ttlDays,
+        });
+        reportKey = `checkup:${checkupReport.computedAt}:${checkupReport.total}:${ttlDays}:${hideContact ? 1 : 0}`;
+        allowReuse = !effectivePassword;
+      } else if (screeningReport) {
+        const exclude = [...hiddenAgentIds];
+        snapshot = buildShareSnapshot(screeningReport, resume, {
+          excludeAgentIds: exclude,
+          isDemo: isScreeningPreview,
+          isPreview: isScreeningPreview,
+          roastLevel,
+          hideContact,
+          ttlDays,
+        });
+        reportKey = `${screeningReport.id}:${roastLevel}:${ttlDays}:${hideContact ? 1 : 0}`;
+        allowReuse = exclude.length === 0 && !effectivePassword;
+      } else {
+        setPhase("preview");
+        return;
       }
-      const snapshot = buildShareSnapshot(report, resume, {
-        excludeAgentIds: exclude,
-        isDemo,
-      });
+
+      const existing = allowReuse
+        ? await findLocalShare(resume.id, reportKey).catch(() => undefined)
+        : undefined;
+
       if (existing) {
         setPublishedSnapshot({ ...snapshot, code: existing.code });
         setUrl(shareUrl(existing.code));
         setReused(true);
       } else {
-        const code = await publishShare(snapshot);
+        // publishShare 内部会在成功后自动上报 trackWorkspaceEvent("share_created")
+        const code = await publishShare(snapshot, {
+          password: effectivePassword,
+          ttlDays,
+          hideContact,
+        });
         setPublishedSnapshot(snapshot);
         setUrl(shareUrl(code));
         setReused(false);
-        // S1-4：发布成功存本地记录；失败不影响链接可用，只损失「我的分享」管理能力
         try {
           await saveLocalShare({
             code,
@@ -219,11 +320,11 @@ export function ShareDialog({
         }
         toast.success(SHARE_TOASTS.publishOk);
       }
+
       setPhase("published");
       void loadShares();
     } catch (err) {
       console.error(err);
-      // S1-2/F8-6：失败文案内联渲染 +「重试」，不依赖 toast
       setPublishError(publishErrorMessage(err));
       setPhase("error");
     }
@@ -236,35 +337,36 @@ export function ShareDialog({
       toast.success(SHARE_TOASTS.copyOk);
       setTimeout(() => setCopiedKey((k) => (k === key ? null : k)), 1600);
     } else {
-      toast.error("复制失败，请手动长按复制");
+      toast.error("复制失败，请手动复制");
     }
   };
 
   const handleDownloadImage = async () => {
-    // S2：只用已发布快照 + 已发布 url，不重造快照
     if (!publishedSnapshot || !url || generatingImg) return;
     try {
       setGeneratingImg(true);
-      const blob = await generateShareImage(publishedSnapshot, url);
-      const file = new File([blob], SHARE_IMAGE_FILENAME, { type: "image/png" });
-      // 可选增强：系统级分享（移动端），不支持或失败则降级下载
+      const blob = await generateShareImage(publishedSnapshot, url, { roastLevel });
+      const filename =
+        shareKind === "checkup"
+          ? "easy-resume-本地体检报告卡.png"
+          : "easy-resume-首筛报告图.png";
+      const file = new File([blob], filename, { type: "image/png" });
       if (
         typeof navigator !== "undefined" &&
         typeof navigator.canShare === "function" &&
         navigator.canShare({ files: [file] })
       ) {
         try {
-          await navigator.share({ files: [file], title: "Easy Resume 首筛战报" });
+          await navigator.share({ files: [file], title: toneCopy.imageTitle });
           toast.success(SHARE_TOASTS.imageOk);
           return;
         } catch (err) {
-          if (err instanceof Error && err.name === "AbortError") return; // 用户取消
-          // 其他失败降级走下载
+          if (err instanceof Error && err.name === "AbortError") return;
         }
       }
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = SHARE_IMAGE_FILENAME;
+      a.download = filename;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       toast.success(SHARE_TOASTS.imageOk);
@@ -276,22 +378,27 @@ export function ShareDialog({
     }
   };
 
-  /** 竖版战报卡：复用已发布快照 + 真实 url（二维码指向分享页） */
   const handleDownloadCard = async () => {
     if (!publishedSnapshot || !url || generatingCard) return;
     try {
       setGeneratingCard(true);
       const { generateScreeningCard } = await import("@/lib/screening-card");
-      const blob = await generateScreeningCard(publishedSnapshot, { url });
+      const blob = await generateScreeningCard(publishedSnapshot, {
+        url,
+        roastLevel,
+      });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "easy-resume-首筛战报卡.png";
+      a.download =
+        shareKind === "checkup"
+          ? "easy-resume-体检分竖版卡.png"
+          : "easy-resume-首筛竖版卡.png";
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       toast.success(SHARE_TOASTS.imageOk);
     } catch (err) {
       console.error(err);
-      toast.error("生成战报卡失败，请稍后再试");
+      toast.error("生成竖版分享卡失败，请稍后再试");
     } finally {
       setGeneratingCard(false);
     }
@@ -299,7 +406,6 @@ export function ShareDialog({
 
   const handleRevoke = async (rec: LocalShareRecord) => {
     if (revokingCode) return;
-    // 轻量两步确认（弹窗内不嵌套第三层 Dialog）
     if (confirmCode !== rec.code) {
       setConfirmCode(rec.code);
       window.setTimeout(
@@ -311,12 +417,12 @@ export function ShareDialog({
     setConfirmCode(null);
     setRevokingCode(rec.code);
     try {
-      await revokeShare(rec.code); // DELETE /api/share/[code]，幂等
+      await revokeShare(rec.code);
     } catch (err) {
       console.error(err);
       toast.error(
         typeof navigator !== "undefined" && !navigator.onLine
-          ? "当前离线，服务端快照暂时撤不了，联网后再试"
+          ? "当前处于离线状态，联网后再撤回服务端链接"
           : "撤回失败，请稍后再试"
       );
       setRevokingCode(null);
@@ -329,7 +435,6 @@ export function ShareDialog({
     }
     setShares((prev) => prev.filter((r) => r.code !== rec.code));
     if (url === shareUrl(rec.code)) {
-      // 撤回的正是当前链接：退回预览，可重新发布
       setUrl(null);
       setPublishedSnapshot(null);
       setReused(false);
@@ -345,6 +450,7 @@ export function ShareDialog({
     generatingImg ||
     generatingCard ||
     revokingCode !== null;
+
   const handleOpenChange = (next: boolean) => {
     if (!next && busy) return;
     onOpenChange(next);
@@ -354,113 +460,297 @@ export function ShareDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent busy={busy} className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>分享首筛报告</DialogTitle>
+          <DialogTitle className="flex flex-wrap items-center gap-2">
+            {shareKind === "checkup" ? "分享本地体检报告卡" : "分享 5 种招聘视角首筛报告"}
+            {isPreviewShare && (
+              <Badge variant="outline" className="border-warning/45 text-[11px] text-warning">
+                {PREVIEW_MODE_LABEL} · 示例
+              </Badge>
+            )}
+          </DialogTitle>
         </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          分享页只含各 HR 的评语、关键词与分数，
-          <span className="text-warning">不含你的简历正文与姓名</span>。
+
+        {hasScreening && hasCheckup && inPreview && (
+          <div className="grid grid-cols-2 gap-1.5 rounded-lg bg-muted p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setShareKind("screening");
+                setPreviewAcked(false);
+              }}
+              className={cn(
+                "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                shareKind === "screening"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              5 种招聘视角首筛
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShareKind("checkup");
+                setPreviewAcked(false);
+              }}
+              className={cn(
+                "rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+                shareKind === "checkup"
+                  ? "bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              本地体检分报告卡
+            </button>
+          </div>
+        )}
+
+        <p className="text-xs leading-relaxed text-muted-foreground">
+          {shareKind === "checkup"
+            ? "分享页只包含本地七维体检汇总分与要点摘要，"
+            : "分享页只包含各招聘视角的评语、关键词与分数，"}
+          <span className="font-medium text-warning">不含你的简历正文与姓名</span>。
         </p>
 
-        {isDemo && report && inPreview && (
-          <div className="rounded-lg bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
+        {isPreviewShare && inPreview && (
+          <div className="rounded-lg border border-warning/35 bg-warning/10 px-3 py-2.5 text-xs leading-relaxed text-warning">
             <p>
-              当前为演示兜底结果，发布出去的分享页与分享图都会带「演示结果」标注。
+              {shareKind === "checkup"
+                ? "当前为官方示例简历的本地体检分，分享页与分享图均会醒目标注「效果预览（未调用模型）· 示例」。"
+                : "当前为未调用模型的效果预览结果，分享页与分享图均会醒目标注「效果预览（未调用模型）· 示例」，绝不冒充真实模型评估。"}
             </p>
-            {/* S3-4：发布前确认门——不勾选不发布 */}
-            <label className="mt-2 flex cursor-pointer items-start gap-2">
+            <label className="mt-2 flex cursor-pointer items-start gap-2 text-foreground">
               <input
                 type="checkbox"
-                checked={demoAcked}
-                onChange={(e) => setDemoAcked(e.target.checked)}
+                checked={previewAcked}
+                onChange={(e) => setPreviewAcked(e.target.checked)}
                 className="mt-0.5 size-3.5 shrink-0 cursor-pointer accent-warning"
               />
-              <span>我已知悉，分享出去的这份结果会标注「演示」</span>
+              <span>我已知悉，公开页面和分享图都会带有「效果预览 · 示例」标识</span>
             </label>
           </div>
         )}
 
-        {/* S1-3：发布前预览将公开内容，逐条可隐藏 */}
-        {report && inPreview && (
-          <div className="space-y-2">
-            <p className="text-xs font-medium text-muted-foreground">
-              即将公开的内容，不想露的条目点眼睛隐藏：
-            </p>
-            {previewResults.map((r) => {
-              const agent = AGENTS.find((a) => a.id === r.agentId);
-              if (!agent) return null;
-              const hidden = hiddenAgentIds.has(r.agentId);
-              return (
-                <div
-                  key={r.agentId}
-                  className={cn(
-                    "rounded-xl border border-border bg-card p-3",
-                    hidden && "opacity-55"
-                  )}
-                >
-                  <div className="flex items-center gap-2">
-                    <HrAvatar agentId={agent.id} size={32} className="shrink-0" />
-                    <p className="min-w-0 flex-1 truncate text-sm font-medium">
-                      {agent.displayName}
-                    </p>
-                    <span className="text-sm font-bold tabular-nums" style={{ color: agent.accentColor }}>
-                      {r.firstImpressionScore}
-                    </span>
-                    {r.passed ? (
-                      <span className="inline-flex items-center gap-1 text-xs text-success">
-                        <CheckCircle2 className="size-3.5" /> 过
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-xs text-destructive">
-                        <XCircle className="size-3.5" /> 未过
-                      </span>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      className="size-7"
-                      aria-label={hidden ? "恢复公开这条评语" : "隐藏这条评语"}
-                      onClick={() => toggleAgent(r.agentId)}
+        {inPreview && (
+          <div className="space-y-3">
+            {/* 分享设置：有效期、脱敏增强、可选访问密码与语气档位 */}
+            <div className="space-y-3 rounded-xl border border-border bg-muted/25 p-3">
+              <div className="space-y-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-medium">
+                  <Clock className="size-3.5 text-primary" /> 链接有效期
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {TTL_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => setTtlDays(opt.value)}
+                      className={cn(
+                        "rounded-md border px-2 py-1.5 text-xs font-medium transition-colors",
+                        ttlDays === opt.value
+                          ? "border-primary bg-primary/10 text-primary"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      )}
                     >
-                      {hidden ? (
-                        <EyeOff className="size-3.5" />
-                      ) : (
-                        <Eye className="size-3.5" />
-                      )}
-                    </Button>
-                  </div>
-                  {!hidden && (
-                    <>
-                      {r.rememberedKeywords.length > 0 && (
-                        <div className="mt-2 flex flex-wrap gap-1">
-                          {r.rememberedKeywords.map((k) => (
-                            <span
-                              key={k}
-                              className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground/80"
-                            >
-                              {k}
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                        “{r.roast}”
-                      </p>
-                    </>
-                  )}
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
-              );
-            })}
+              </div>
 
-            {/* S1-2/F8-6：失败文案内联渲染 + 弹窗内重试，不依赖 toast */}
+              {shareKind === "screening" && (
+                <div className="space-y-1.5">
+                  <span className="text-xs font-medium">分享页与分享图语气</span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ROAST_LEVEL_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setRoastLevel(opt.value)}
+                        className={cn(
+                          "rounded-md border px-2 py-1.5 text-xs font-medium transition-colors",
+                          roastLevel === opt.value
+                            ? "border-primary bg-primary/10 text-primary"
+                            : "border-border bg-background text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between gap-3">
+                <Label
+                  htmlFor="share-hide-contact"
+                  className="flex cursor-pointer items-center gap-1.5 text-xs font-medium"
+                >
+                  <ShieldCheck className="size-3.5 text-primary" />
+                  脱敏增强（隐藏联系方式与个人主页）
+                </Label>
+                <Switch
+                  id="share-hide-contact"
+                  checked={hideContact}
+                  onCheckedChange={setHideContact}
+                />
+              </div>
+
+              <div className="space-y-2 border-t border-border/60 pt-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <Label
+                    htmlFor="share-password-toggle"
+                    className="flex cursor-pointer items-center gap-1.5 text-xs font-medium"
+                  >
+                    <Lock className="size-3.5 text-primary" />
+                    设置访问密码（可选）
+                  </Label>
+                  <Switch
+                    id="share-password-toggle"
+                    checked={passwordEnabled}
+                    onCheckedChange={(checked) => {
+                      setPasswordEnabled(checked);
+                      if (!checked) setPassword("");
+                    }}
+                  />
+                </div>
+                {passwordEnabled && (
+                  <div className="space-y-1">
+                    <Input
+                      type="password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="输入 4–64 位访问密码，访问者需输入密码解锁"
+                      autoComplete="new-password"
+                      className="text-xs"
+                    />
+                    {passwordInvalid && (
+                      <p className="text-[11px] text-warning">
+                        访问密码长度需在 4 到 64 位之间。
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* 预览区：本地体检卡 vs 5 种招聘视角首筛 */}
+            {shareKind === "checkup" && checkupPreviewSnapshot?.checkupSummary ? (
+              <div className="space-y-2 rounded-xl border border-border bg-card p-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div>
+                    <p className="text-xs text-muted-foreground">本地七维体检综合分</p>
+                    <p className="text-2xl font-bold tabular-nums text-primary">
+                      {checkupPreviewSnapshot.checkupSummary.total}
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">/ 100</span>
+                    </p>
+                  </div>
+                  <div className="text-right text-xs text-muted-foreground">
+                    {typeof checkupPreviewSnapshot.checkupSummary.atsScore === "number" && (
+                      <p>ATS 兼容 {checkupPreviewSnapshot.checkupSummary.atsScore} 分</p>
+                    )}
+                    <p>待优化 {checkupPreviewSnapshot.checkupSummary.issueCount} 项</p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  {checkupPreviewSnapshot.checkupSummary.dimensions.map((dim) => (
+                    <div
+                      key={dim.dimension}
+                      className="flex items-center justify-between rounded-md bg-muted/50 px-2.5 py-1.5 text-xs"
+                    >
+                      <span className="text-muted-foreground">
+                        {dim.label || CHECKUP_DIMENSION_LABELS[dim.dimension]}
+                      </span>
+                      <span className="font-semibold tabular-nums">{dim.score}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : shareKind === "screening" && screeningReport ? (
+              <div className="space-y-2">
+                <p className="text-xs font-medium text-muted-foreground">
+                  即将公开的视角（点击眼睛可隐藏单条）：
+                </p>
+                {previewResults.map((r) => {
+                  const agent = AGENTS.find((a) => a.id === r.agentId);
+                  if (!agent) return null;
+                  const hidden = hiddenAgentIds.has(r.agentId);
+                  return (
+                    <div
+                      key={r.agentId}
+                      className={cn(
+                        "rounded-xl border border-border bg-card p-3",
+                        hidden && "opacity-55"
+                      )}
+                    >
+                      <div className="flex items-center gap-2">
+                        <HrAvatar agentId={agent.id} size={32} className="shrink-0" />
+                        <p className="min-w-0 flex-1 truncate text-sm font-medium">
+                          {agent.displayName}
+                        </p>
+                        <span
+                          className="text-sm font-bold tabular-nums"
+                          style={{ color: agent.accentColor }}
+                        >
+                          {r.firstImpressionScore}
+                        </span>
+                        {r.passed ? (
+                          <span className="inline-flex items-center gap-1 text-xs text-success">
+                            <CheckCircle2 className="size-3.5" /> 过
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs text-destructive">
+                            <XCircle className="size-3.5" /> 未过
+                          </span>
+                        )}
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="size-7"
+                          aria-label={hidden ? "恢复公开这条评语" : "隐藏这条评语"}
+                          onClick={() => toggleAgent(r.agentId)}
+                        >
+                          {hidden ? (
+                            <EyeOff className="size-3.5" />
+                          ) : (
+                            <Eye className="size-3.5" />
+                          )}
+                        </Button>
+                      </div>
+                      {!hidden && (
+                        <>
+                          {r.rememberedKeywords.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-1">
+                              {r.rememberedKeywords.map((k) => (
+                                <span
+                                  key={k}
+                                  className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-foreground/80"
+                                >
+                                  {k}
+                                </span>
+                              ))}
+                            </div>
+                          )}
+                          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                            “{r.roast}”
+                          </p>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            ) : null}
+
             {phase === "error" && publishError && (
-              <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              <div className="rounded-lg bg-destructive/10 p-3 text-xs text-destructive">
                 <p>{publishError}</p>
                 <Button
                   size="sm"
                   variant="outline"
                   className="mt-2"
-                  disabled={isDemo && !demoAcked}
-                  onClick={handlePublish}
+                  disabled={!canPublish}
+                  onClick={() => void handlePublish()}
                 >
                   <RefreshCw className="size-3.5" /> 重试
                 </Button>
@@ -468,46 +758,39 @@ export function ShareDialog({
             )}
 
             <Button
-              onClick={handlePublish}
-              disabled={visibleCount === 0 || (isDemo && !demoAcked)}
+              onClick={() => void handlePublish()}
+              disabled={!canPublish}
               className="w-full"
             >
-              <Share2 className="size-4" /> 发布分享链接（{visibleCount} 位 HR
-              可见）
+              <Share2 className="size-4" />
+              {shareKind === "checkup"
+                ? `发布本地体检分链接（${ttlDays} 天有效）`
+                : `发布分享链接（${visibleCount} 种视角 · ${ttlDays} 天有效）`}
             </Button>
-            {visibleCount === 0 && (
+            {shareKind === "screening" && visibleCount === 0 && (
               <p className="text-xs text-muted-foreground">
-                全隐藏就没得分享了——至少留一位 HR 的评语吧。
-              </p>
-            )}
-            {visibleCount > 0 && isDemo && !demoAcked && (
-              <p className="text-xs text-muted-foreground">
-                先在上面勾选「已知悉演示标注」，才能发布——演示结果不能冒充真实首筛。
+                请至少保留 1 种招聘视角的评语后再发布。
               </p>
             )}
             <p className="text-xs text-muted-foreground">
-              发布后链接 30 天有效，可随时在下方「我的分享」提前撤回。
+              发布后链接保留 {ttlDays} 天，可在下方「我的分享」查看有效期或随时提前撤回。
             </p>
           </div>
         )}
 
         {phase === "publishing" && (
           <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> 正在发布脱敏快照…
+            <Loader2 className="size-4 animate-spin" /> 正在生成脱敏分享链接…
           </div>
         )}
 
         {phase === "published" && url && (
           <div className="space-y-3">
-            {reused ? (
-              <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                这份报告之前发布过，直接复用原链接——不产生新的孤儿快照。
-              </p>
-            ) : (
-              <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-                快照已发布，30 天后自动删除。
-              </p>
-            )}
+            <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+              {reused
+                ? "这份报告此前已发布过，直接复用原链接。"
+                : `分享链接已生成，${publishedSnapshot?.ttlDays ?? ttlDays} 天后自动过期清理${publishedSnapshot?.passwordProtected ? "，已启用密码访问保护" : ""}。`}
+            </p>
             <div className="flex gap-2">
               <Input
                 value={url}
@@ -516,7 +799,7 @@ export function ShareDialog({
                 className="text-sm"
               />
               <Button
-                onClick={() => copyLink(url, "main")}
+                onClick={() => void copyLink(url, "main")}
                 variant="secondary"
                 size="icon"
                 aria-label="复制链接"
@@ -529,7 +812,7 @@ export function ShareDialog({
               </Button>
             </div>
             <Button
-              onClick={handleDownloadImage}
+              onClick={() => void handleDownloadImage()}
               variant="outline"
               className="w-full"
               disabled={generatingImg}
@@ -539,10 +822,10 @@ export function ShareDialog({
               ) : (
                 <ImageIcon className="size-4" />
               )}
-              生成分享图（带二维码，发朋友圈 / 社群）
+              生成分享长图（含二维码）
             </Button>
             <Button
-              onClick={handleDownloadCard}
+              onClick={() => void handleDownloadCard()}
               variant="outline"
               className="w-full"
               disabled={generatingCard}
@@ -552,7 +835,7 @@ export function ShareDialog({
               ) : (
                 <ImageIcon className="size-4" />
               )}
-              生成竖版战报卡（徽章横排 + 最毒点评）
+              生成竖版报告卡（{toneCopy.quoteLabel}）
             </Button>
             <Button
               variant="ghost"
@@ -565,23 +848,23 @@ export function ShareDialog({
                 setReused(false);
               }}
             >
-              返回调整公开内容
+              返回调整分享选项
             </Button>
           </div>
         )}
 
-        {/* S1-4：「我的分享」记录（复制 / 剩余有效期 / 提前撤回） */}
+        {/* 我的分享记录 */}
         <div className="border-t pt-3">
           <p className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
             <History className="size-3.5" /> 我的分享
           </p>
           {sharesLoadFailed ? (
             <p className="text-xs text-muted-foreground">
-              本地记录读取失败（浏览器存储暂不可用），不影响本次分享。
+              当前浏览器本地记录读取失败，不影响本次生成分享链接。
             </p>
           ) : shares.length === 0 ? (
             <p className="text-xs text-muted-foreground">
-              还没有已发布的分享链接。
+              暂无已发布的分享链接。首次发布后可在此复制链接或随时撤回。
             </p>
           ) : (
             <ul className="space-y-2">
@@ -603,7 +886,7 @@ export function ShareDialog({
                         size="icon"
                         className="size-7"
                         aria-label="复制这条链接"
-                        onClick={() => copyLink(shareUrl(rec.code), rec.code)}
+                        onClick={() => void copyLink(shareUrl(rec.code), rec.code)}
                       >
                         {copiedKey === rec.code ? (
                           <Check className="size-3.5 text-success" />
@@ -613,7 +896,7 @@ export function ShareDialog({
                       </Button>
                       {legacy ? (
                         <span className="shrink-0 text-[11px] text-muted-foreground">
-                          旧版·不可提前撤回
+                          早期链接 · 到期自动清理
                         </span>
                       ) : (
                         <Button
@@ -626,7 +909,7 @@ export function ShareDialog({
                               : "text-muted-foreground"
                           )}
                           disabled={revokingCode !== null}
-                          onClick={() => handleRevoke(rec)}
+                          onClick={() => void handleRevoke(rec)}
                         >
                           {revokingCode === rec.code ? (
                             <Loader2 className="size-3.5 animate-spin" />
@@ -639,15 +922,13 @@ export function ShareDialog({
                     </div>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {expired ? (
-                        <span>已过期 · 快照已按 30 天承诺清理</span>
+                        <span>已过期并按承诺自动清理</span>
                       ) : legacy ? (
-                        <span>
-                          历史 6 位链接未生成独立撤回凭证，只能等待 30 天到期删除
-                        </span>
+                        <span>早期短链接不支持手动撤回，到期后自动清理</span>
                       ) : (
                         <span>
                           {new Date(rec.createdAt).toLocaleDateString("zh-CN")}{" "}
-                          发布 · 剩 {left} 天
+                          发布 · 剩余 {left} 天
                         </span>
                       )}
                     </p>

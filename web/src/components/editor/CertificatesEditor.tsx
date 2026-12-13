@@ -33,6 +33,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
+import { ChineseDatePicker } from "./ChineseDatePicker";
 import { useEditor } from "@/lib/store";
 import { fileToPhotoDataUrl } from "@/lib/photo";
 import { useCoarsePointer } from "@/lib/use-media";
@@ -41,6 +42,7 @@ import type { ContentItem, Section } from "@/lib/types";
 
 /** 证书图片保留更高分辨率（1200px），避免打印或放大后发糊 */
 const CERT_IMAGE_MAX_DIM = 1200;
+const MAX_CERT_YEAR = new Date().getFullYear() + 1;
 
 function CertRow({
   sectionId,
@@ -89,7 +91,7 @@ function CertRow({
               size="icon-xs"
               disabled={index === 0}
               onClick={() => reorderItems(sectionId, index, index - 1)}
-              aria-label="上移证书"
+              aria-label="上移条目"
               title="上移"
             >
               <ArrowUp className="size-3.5" />
@@ -99,7 +101,7 @@ function CertRow({
               size="icon-xs"
               disabled={index === count - 1}
               onClick={() => reorderItems(sectionId, index, index + 1)}
-              aria-label="下移证书"
+              aria-label="下移条目"
               title="下移"
             >
               <ArrowDown className="size-3.5" />
@@ -128,7 +130,7 @@ function CertRow({
               <Input
                 value={item.heading ?? ""}
                 onChange={(e) => updateItem(sectionId, item.id, { heading: e.target.value })}
-                placeholder="证书/作品说明（选填）"
+                placeholder="证书与荣誉说明（选填）"
                 className="h-7 text-xs"
               />
               <div className="flex items-center gap-2">
@@ -151,23 +153,23 @@ function CertRow({
           </>
         ) : (
           <div className="min-w-0 flex-1 space-y-1.5">
-            <div className="flex flex-wrap gap-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               <Input
                 value={item.heading ?? ""}
                 onChange={(e) => updateItem(sectionId, item.id, { heading: e.target.value })}
-                placeholder="证书/奖项名称，如：全国大学生数学建模一等奖"
+                placeholder="证书或奖项名称，例：全国大学生数学建模一等奖"
                 className="h-8 min-w-[140px] flex-1 text-xs"
               />
-              <Input
-                type="month"
+              <ChineseDatePicker
                 value={item.dates?.start ?? ""}
-                onChange={(e) =>
+                onChange={(next) =>
                   updateItem(sectionId, item.id, {
-                    dates: { ...item.dates, start: e.target.value },
+                    dates: next ? { ...item.dates, start: next } : undefined,
                   })
                 }
-                aria-label="获得时间"
-                className="h-8 w-36 text-xs"
+                ariaLabel="获得时间"
+                minYear={1970}
+                maxYear={MAX_CERT_YEAR}
               />
             </div>
             <Input
@@ -195,7 +197,7 @@ function CertRow({
           variant="ghost"
           size="icon-xs"
           onClick={() => removeItem(sectionId, item.id)}
-          aria-label="删除证书"
+          aria-label="删除条目"
         >
           <Trash2 className="size-3.5 text-destructive" />
         </Button>
@@ -205,7 +207,7 @@ function CertRow({
 }
 
 /**
- * 证书/荣誉编辑器：同时支持文字证书/奖项条目与图片证书/作品，内置独立 DndContext 排序。
+ * 证书与荣誉编辑器：同时支持文字证书与荣誉条目及证书图片，内置独立 DndContext 排序。
  */
 export function CertificatesEditor({ section }: { section: Section }) {
   const addItem = useEditor((s) => s.addItem);
@@ -267,7 +269,7 @@ export function CertificatesEditor({ section }: { section: Section }) {
 
       {section.items.length === 0 && (
         <p className="rounded border border-dashed border-border p-3 text-center text-xs text-muted-foreground">
-          暂无内容，可添加文字荣誉/证书，或上传/粘贴证书图片
+          暂无内容，可添加文字证书与荣誉，或上传证书图片
         </p>
       )}
 
@@ -278,7 +280,7 @@ export function CertificatesEditor({ section }: { section: Section }) {
           className="flex-1 border-dashed"
           onClick={() => addItem(section.id)}
         >
-          <Award className="size-4" /> 添加文字证书/荣誉
+          <Award className="size-4" /> 添加文字证书与荣誉
         </Button>
         <Button
           variant="outline"
@@ -286,7 +288,7 @@ export function CertificatesEditor({ section }: { section: Section }) {
           className="flex-1 border-dashed"
           onClick={() => fileRef.current?.click()}
         >
-          <ImagePlus className="size-4" /> 添加图片/作品
+          <ImagePlus className="size-4" /> 添加证书图片
         </Button>
       </div>
 
@@ -302,8 +304,8 @@ export function CertificatesEditor({ section }: { section: Section }) {
           void addImages(files);
         }}
       />
-      <p className="text-[10px] text-muted-foreground">
-        图片证书支持点击上传或粘贴，拖动宽度滑块可横向并排；文字证书将同步参与预览与 PDF 导出。
+      <p className="text-[11px] text-muted-foreground">
+        支持上传或直接粘贴证书图片；拖动宽度滑块可横向并排。
       </p>
     </div>
   );

@@ -2,8 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Maximize2, Minimize2, X, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  FileSearch,
+  Maximize2,
+  Minimize2,
+  Scan,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
 import { ResumePreview } from "./ResumePreview";
+import { AtsTextPreviewDialog } from "./AtsTextPreviewDialog";
 import { Button } from "@/components/ui/button";
 import { useEditor } from "@/lib/store";
 import { locateResumeTarget } from "@/lib/locate";
@@ -12,10 +21,6 @@ import type { Resume } from "@/lib/types";
 
 const A4_WIDTH = A4_WIDTH_PX;
 const A4_HEIGHT = A4_HEIGHT_PX;
-
-// ---------------------------------------------------------------------------
-// 页数估算多订阅发布器（Set），避免顶栏 DesignPanel 开关覆盖左栏订阅
-// ---------------------------------------------------------------------------
 
 export interface PageEstimate {
   /** 按原始内容高度估算的页数（内容未超一页时为 1） */
@@ -39,7 +44,6 @@ export function subscribePageEstimate(listener: (info: PageEstimate) => void): (
 
 function PageGuides({ pages, pageMargin }: { pages: number; pageMargin: number }) {
   if (pages <= 1) return null;
-  // 按真实 PDF 每页有效内容高度估算页界位置，同时保证至少 600px/页
   const effectivePageStep = Math.max(600, A4_HEIGHT - Math.round(pageMargin * 0.5));
   return (
     <div className="pointer-events-none absolute inset-0 z-20" aria-hidden>
@@ -52,7 +56,7 @@ function PageGuides({ pages, pageMargin }: { pages: number; pageMargin: number }
             className="absolute inset-x-0 border-t border-dashed border-primary/40"
             style={{ top }}
           >
-            <span className="absolute right-2 top-1 rounded bg-background/95 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground shadow-sm">
+            <span className="absolute right-2 top-1 rounded bg-background/95 px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground shadow-sm">
               第 {nextPage} / {pages} 页（PDF 参考分页线）
             </span>
           </div>
@@ -62,20 +66,33 @@ function PageGuides({ pages, pageMargin }: { pages: number; pageMargin: number }
   );
 }
 
-/**
- * 预览面板：以 A4 比例渲染简历并缩放适配容器宽度。
- * - 工具栏（页数提示 + 放大预览按钮）置于纸张上方，不再遮挡头像或首条日期；
- * - 点击预览区块通过 locateResumeTarget 自动切换并展开对应模块；
- * - 自动一页纸触底 60% 仍超页时按实际页数展开，与 PDF 多页导出对齐且绝不截断。
- */
-export function PreviewPane({ resume }: { resume: Resume }) {
+interface PreviewPaneProps {
+  resume: Resume;
+  /** 整页适配首屏（桌面默认开启，确保 1280×712 首屏无滚动完整预览单页 A4） */
+  fitToViewport?: boolean;
+  /** 点击预览段落定位到编辑器后的额外回调（如关闭手机预览浮层） */
+  onLocated?: () => void;
+}
+
+export function PreviewPane({
+  resume,
+  fitToViewport = true,
+  onLocated,
+}: PreviewPaneProps) {
   const containerRef = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.6);
+  const paperSlotRef = useRef<HTMLDivElement>(null);
+  const [fitMode, setFitMode] = useState<"page" | "width">(
+    fitToViewport ? "page" : "width"
+  );
+  const [boxMetrics, setBoxMetrics] = useState({ width: 520, availHeight: 560 });
   const setLayout = useEditor((s) => s.setLayout);
 
-  const [focusTarget, setFocusTarget] = useState<{ sectionId?: string; itemId?: string } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ sectionId?: string; itemId?: string } | null>(
+    null
+  );
   const [measure, setMeasure] = useState<{ h: number; k: number } | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
+  const [atsOpen, setAtsOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
 
@@ -84,12 +101,25 @@ export function PreviewPane({ resume }: { resume: Resume }) {
     if (!el) return;
     const update = () => {
       const width = el.clientWidth;
-      if (width > 0) setScale(Math.min(1, (width - 8) / A4_WIDTH));
+      const slotTop = paperSlotRef.current?.getBoundingClientRect().top ?? 150;
+      const availHeight = Math.max(360, window.innerHeight - slotTop - 20);
+      if (width > 0) {
+        setBoxMetrics((prev) =>
+          Math.abs(prev.width - width) < 2 && Math.abs(prev.availHeight - availHeight) < 4
+            ? prev
+            : { width, availHeight }
+        );
+      }
     };
-    update();
+    const raf = window.requestAnimationFrame(update);
     const ro = new ResizeObserver(update);
     ro.observe(el);
-    return () => ro.disconnect();
+    window.addEventListener("resize", update);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro.disconnect();
+      window.removeEventListener("resize", update);
+    };
   }, []);
 
   useEffect(() => {
@@ -121,10 +151,14 @@ export function PreviewPane({ resume }: { resume: Resume }) {
     };
   }, []);
 
-  const handleLocate = useCallback((sectionId?: string, itemId?: string) => {
-    setZoomOpen(false);
-    locateResumeTarget(sectionId, itemId);
-  }, []);
+  const handleLocate = useCallback(
+    (sectionId?: string, itemId?: string) => {
+      setZoomOpen(false);
+      onLocated?.();
+      locateResumeTarget(sectionId, itemId);
+    },
+    [onLocated]
+  );
 
   const handleMeasure = useCallback((h: number, k: number) => {
     setMeasure((prev) =>
@@ -136,15 +170,24 @@ export function PreviewPane({ resume }: { resume: Resume }) {
   const pages = measure ? Math.max(1, Math.ceil(measure.h / A4_HEIGHT)) : 1;
   const multiPage = !autoOnePage && measure != null && measure.h > A4_HEIGHT + 1;
   const clamped =
-    autoOnePage && measure != null && measure.k <= 0.6 + 1e-6 && measure.h * measure.k > A4_HEIGHT + 1;
+    autoOnePage &&
+    measure != null &&
+    measure.k <= 0.6 + 1e-6 &&
+    measure.h * measure.k > A4_HEIGHT + 1;
   const compressed = autoOnePage && measure != null && pages > 1;
-  // 开启自动一页纸但触底 60% 仍超页时，同样展开完整页数避免 Web 截断与 PDF 行为不符
   const visiblePages = multiPage
     ? pages
     : clamped && measure
       ? Math.max(2, Math.ceil((measure.h * measure.k) / A4_HEIGHT))
       : 1;
   const previewHeight = visiblePages * A4_HEIGHT;
+
+  const widthScale = Math.min(1, Math.max(0.32, (boxMetrics.width - 8) / A4_WIDTH));
+  const pageFitScale = Math.min(
+    widthScale,
+    Math.max(0.4, (boxMetrics.availHeight - 4) / A4_HEIGHT)
+  );
+  const scale = fitMode === "page" && visiblePages === 1 ? pageFitScale : widthScale;
 
   useEffect(() => {
     if (!measure) return;
@@ -156,7 +199,7 @@ export function PreviewPane({ resume }: { resume: Resume }) {
   useEffect(() => {
     if (!zoomOpen) return;
     const update = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
-    update();
+    const raf = window.requestAnimationFrame(update);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setZoomOpen(false);
       else if (e.key === "+" || e.key === "=") setZoom((z) => Math.min(3, +(z + 0.15).toFixed(2)));
@@ -167,6 +210,7 @@ export function PreviewPane({ resume }: { resume: Resume }) {
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
+      window.cancelAnimationFrame(raf);
       window.removeEventListener("resize", update);
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prevOverflow;
@@ -174,17 +218,18 @@ export function PreviewPane({ resume }: { resume: Resume }) {
   }, [zoomOpen]);
 
   const fitScale =
-    viewport.w > 0 ? Math.min(1, (viewport.w - 32) / A4_WIDTH, (viewport.h - 120) / A4_HEIGHT) : 0.6;
+    viewport.w > 0
+      ? Math.min(1, (viewport.w - 32) / A4_WIDTH, (viewport.h - 120) / A4_HEIGHT)
+      : 0.6;
   const overlayScale = fitScale * zoom;
 
   return (
     <div ref={containerRef} className="w-full">
-      {/* 纸张外顶部预览工具条：页数/缩放状态 + 放大预览入口，绝不遮挡头像与日期 */}
-      <div className="mx-auto mb-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background/95 px-3 py-1.5 text-xs shadow-sm">
+      <div className="mx-auto mb-2 flex flex-wrap items-center justify-between gap-1.5 rounded-md border border-border bg-background/95 px-2.5 py-1.5 text-xs shadow-sm">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-muted-foreground">
           {multiPage ? (
             <>
-              <span className="text-foreground">内容共 {pages} 页，导出 PDF 将同步分为多页</span>
+              <span className="text-foreground">共 {pages} 页，导出 PDF 同步分页</span>
               <Button
                 size="sm"
                 variant="outline"
@@ -198,8 +243,8 @@ export function PreviewPane({ resume }: { resume: Resume }) {
             <>
               <span className="text-foreground">
                 {clamped
-                  ? `已缩至 60% 下限，仍有内容超出（已按 ${visiblePages} 页展示，与 PDF 一致）`
-                  : `自动一页纸已缩放至 ${Math.round((measure?.k ?? 1) * 100)}%（原内容约 ${pages} 页）`}
+                  ? `已缩至 60% 下限，按 ${visiblePages} 页完整展示`
+                  : `自动一页纸缩放 ${Math.round((measure?.k ?? 1) * 100)}%（原约 ${pages} 页）`}
               </span>
               <Button
                 size="sm"
@@ -211,50 +256,86 @@ export function PreviewPane({ resume }: { resume: Resume }) {
               </Button>
             </>
           ) : (
-            <span>实时预览 · 第 1 / 1 页（点击任意段落可定位编辑）</span>
+            <span className="truncate">第 1 / 1 页 · 点击简历段落可定位编辑</span>
           )}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-6 shrink-0 gap-1 px-2 text-xs"
-          onClick={() => {
-            setZoom(1);
-            setZoomOpen(true);
-          }}
-          aria-label="放大预览"
-          title="全屏放大预览"
-        >
-          <Maximize2 className="size-3.5" />
-          <span>放大</span>
-        </Button>
-      </div>
 
-      <div
-        key={resume.meta.templateId}
-        className="animate-enter-fade-up relative mx-auto"
-        style={{ width: A4_WIDTH * scale, height: previewHeight * scale }}
-      >
-        <div
-          className="resume-page absolute left-0 top-0 origin-top-left"
-          style={{
-            width: A4_WIDTH,
-            minHeight: previewHeight,
-            transform: `scale(${scale})`,
-          }}
-        >
-          <ResumePreview
-            resume={resume}
-            interactive
-            activeSectionId={focusTarget?.sectionId}
-            activeItemId={focusTarget?.itemId}
-            onLocate={handleLocate}
-            onMeasure={handleMeasure}
-            minSheetHeight={previewHeight}
-          />
-          <PageGuides pages={visiblePages} pageMargin={resume.meta.layout.pageMargin} />
+        <div className="flex shrink-0 items-center gap-1">
+          {fitToViewport && visiblePages === 1 && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-6 shrink-0 gap-1 px-2 text-xs"
+              onClick={() => setFitMode((m) => (m === "page" ? "width" : "page"))}
+              aria-label={fitMode === "page" ? "切换为按宽铺满" : "切换为整页适配首屏"}
+              title={fitMode === "page" ? "按宽度放大查看" : "整页适配首屏"}
+            >
+              <Scan className="size-3.5" aria-hidden />
+              <span className="hidden sm:inline">
+                {fitMode === "page" ? "按宽铺满" : "整页适配"}
+              </span>
+            </Button>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 shrink-0 gap-1 px-2 text-xs"
+            onClick={() => setAtsOpen(true)}
+            aria-label="HR / ATS 看到的内容"
+            title="查看 HR / ATS 提取的真实文字层"
+          >
+            <FileSearch className="size-3.5" aria-hidden />
+            <span>ATS 视角</span>
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 shrink-0 gap-1 px-2 text-xs"
+            onClick={() => {
+              setZoom(1);
+              setZoomOpen(true);
+            }}
+            aria-label="放大预览"
+            title="全屏放大预览"
+          >
+            <Maximize2 className="size-3.5" aria-hidden />
+            <span>放大</span>
+          </Button>
         </div>
       </div>
+
+      <div ref={paperSlotRef}>
+        <div
+          key={resume.meta.templateId}
+          className="animate-enter-fade-up relative mx-auto"
+          style={{ width: A4_WIDTH * scale, height: previewHeight * scale }}
+        >
+          <div
+            className="resume-page absolute left-0 top-0 origin-top-left"
+            style={{
+              width: A4_WIDTH,
+              minHeight: previewHeight,
+              transform: `scale(${scale})`,
+            }}
+          >
+            <ResumePreview
+              resume={resume}
+              interactive
+              activeSectionId={focusTarget?.sectionId}
+              activeItemId={focusTarget?.itemId}
+              onLocate={handleLocate}
+              onMeasure={handleMeasure}
+              minSheetHeight={previewHeight}
+            />
+            <PageGuides pages={visiblePages} pageMargin={resume.meta.layout.pageMargin} />
+          </div>
+        </div>
+      </div>
+
+      <AtsTextPreviewDialog open={atsOpen} onOpenChange={setAtsOpen} resume={resume} />
 
       {zoomOpen &&
         createPortal(

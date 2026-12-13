@@ -14,10 +14,13 @@ import { listReportsForResume, saveReport } from "./db";
 import { useSettings, type Provider } from "./settings";
 import { recordLastAiRequest } from "./privacy";
 import {
+  getScreeningConcurrency,
+  runWithConcurrency,
   ScreeningRunCoordinator,
   screeningReportMatchesResume,
   type ScreeningRunToken,
 } from "./screening-run";
+import { PREVIEW_MODE_LABEL } from "./copy";
 
 export type AgentSlot =
   | { state: "pending" }
@@ -132,13 +135,13 @@ export function isReportStale(
   );
 }
 
-/** S3-4：首筛入口小字预告当前模式（BYOK 真实评估 / 可能演示） */
+/** S3-4：首筛入口小字预告当前模式（个人 API 密钥真实评估 / 效果预览） */
 export function describeScreeningMode(): string {
   const s = useSettings.getState();
   const byok = s.byokEnabled && s.apiKey.trim().length > 0;
   return byok
     ? `真实模型评估 · ${s.model}`
-    : "未配置 API · 仅展示功能效果，不分析当前简历";
+    : `${PREVIEW_MODE_LABEL} · 仅展示示例效果，不分析当前简历`;
 }
 
 // ---------------------------------------------------------------------------
@@ -199,21 +202,21 @@ function humanizeError(
     if (err.kind === "http") {
       const s = err.status ?? 0;
       if ((s === 401 || s === 403) && useByok) {
-        return { message: "Key 无效或已过期，请到设置检查一下", needsSettings: true };
+        return { message: "个人 API 密钥无效或已过期，请到设置检查", needsSettings: true };
       }
       if ((s === 400 || s === 404) && useByok) {
         return {
-          message: `模型服务拒绝了请求（HTTP ${s}），多半是模型名称写错或该 Key 无权使用此模型，请到设置检查`,
+          message: "模型服务拒绝了请求，多半是模型名称填写有误或当前密钥无权调用该模型，请到设置检查",
           needsSettings: true,
         };
       }
       if (s === 429) {
-        return { message: "触发限流了，稍等一会儿再试", needsSettings: false };
+        return { message: "请求过于频繁或额度已用完，请稍后再试", needsSettings: false };
       }
       if (s >= 500) {
-        return { message: "服务暂时不可用，稍后再试", needsSettings: false };
+        return { message: "模型服务暂时不可用，请稍后再试", needsSettings: false };
       }
-      return { message: `请求被拒绝（HTTP ${s}），稍后再试`, needsSettings: false };
+      return { message: "请求被模型服务拒绝，请稍后再试", needsSettings: false };
     }
   }
   return { message: "这次调用失败了，请重试", needsSettings: false };
@@ -301,37 +304,16 @@ async function runAgentAt(
   }
 }
 
-/** 可审计：真实调用已由 provider.ts 逐次写入检查器，这里仅补记离线演示模式 */
+/** 可审计：真实调用已由 provider.ts 逐次写入检查器，这里仅补记离线预览模式 */
 function recordDemoAuditIfNeeded(ctx: RunCtx, agentCount: number) {
   if (ctx.useByok) return;
   recordLastAiRequest({
     at: new Date().toISOString(),
     mode: "demo",
-    purpose: "首筛效果预览（本地演示）",
+    purpose: `5 种招聘视角首筛 · ${PREVIEW_MODE_LABEL}`,
     agentCount,
-    sentContent: "（演示模式：未向任何模型服务发送简历内容）",
+    sentContent: "（效果预览：未向任何模型服务发送简历内容）",
   });
-}
-
-/** 受控并发执行器：真实首筛限制为 2 路并发，避免低配额 API Key 瞬间 5 路并发触发 429 限流 */
-async function runWithConcurrency<T, R>(
-  items: readonly T[],
-  limit: number,
-  worker: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const runWorker = async () => {
-    while (true) {
-      const idx = cursor;
-      cursor += 1;
-      if (idx >= items.length) return;
-      results[idx] = await worker(items[idx]);
-    }
-  };
-  const workers = Array.from({ length: Math.min(limit, items.length) }, () => runWorker());
-  await Promise.all(workers);
-  return results;
 }
 
 /** 从当前 slots 收集所有已完成结果（按 AGENTS 顺序） */
@@ -516,11 +498,14 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
     if (!isCurrentRun(ctx)) return;
     set({ previousReport: previous });
 
-    // 真实模式受控 2 路并发，演示模式全量按节拍逐个出场
+    // 真实个人 API 密钥模式 5 路并发（与 PRD 一致），保留超时、AbortSignal 取消与单角色异常隔离
     const runStartedAt = Date.now();
-    const concurrency = useByok ? 2 : AGENTS.length;
-    const results = await runWithConcurrency(AGENTS, concurrency, (a) =>
-      runAgentAt(ctx, a.id, runStartedAt)
+    const concurrency = getScreeningConcurrency(useByok, AGENTS.length);
+    const results = await runWithConcurrency(
+      AGENTS,
+      concurrency,
+      (a) => runAgentAt(ctx, a.id, runStartedAt),
+      { signal: ctx.token.controller.signal }
     );
     if (!isCurrentRun(ctx)) return;
     recordDemoAuditIfNeeded(ctx, AGENTS.length);
@@ -610,7 +595,7 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
       runCoordinator.finish(ctx.token);
       set({
         status: "error",
-        error: "重试也没连上——检查下网络或 API Key，再来一次",
+        error: "重试未能连通，请检查网络或个人 API 密钥后重试",
         errorAction: anySlotNeedsSettings(currentState.slots) ? "settings" : null,
         retryingAgentId: null,
       });

@@ -1,42 +1,60 @@
-# Easy Resume · AI简历大师
+# Easy Resume · AI 简历陪练
 
-> 写简历，本该这么简单——但过筛，需要真话。
+> 免费在线简历制作、本地七维体检与 5 种招聘视角首筛。
 
-隐私优先（Local First）的 AI 简历陪练：先体检，再让 5 位「大厂 HR」帮你挑刺。
+隐私优先（Local First）的 AI 简历陪练：编辑排版、12 套模板、本地七维体检与全格式无水印导出永久免费；按需配置个人 API 密钥（API Key）后可开启 5 种招聘视角首筛与深度陪练。
 
-**里程碑**：M1 / v0.1.0（自研编辑器 MVP + 简历体检 + 大厂 HR 六秒首筛）
+**里程碑**：M1.5（自研编辑器 + 本地七维体检 + 5 种招聘视角首筛 + 深度体检/对话改写/JD 语义分析 + 全格式导入导出 + 投递看板）
 
-**需求文档**：[`docs/PRD-M1.md`](docs/PRD-M1.md)
+**需求文档**：[`docs/PRD-M1.md`](docs/PRD-M1.md) · **统计基线**：[`docs/deploy/analytics-baseline-2026-11-13.md`](docs/deploy/analytics-baseline-2026-11-13.md)
 
 **生产地址**：<https://resume.esaylab.com>
 
-**公开内容**：[简历写作指南](https://resume.esaylab.com/guides) · [简历体检方法论](https://resume.esaylab.com/methodology/resume-checkup) · [六秒首筛方法论](https://resume.esaylab.com/methodology/six-second-screening) · [开发者项目实录](https://summer2077.com/projects/easy-resume/)
+**公开内容**：[简历制作](https://resume.esaylab.com/resume-builder) · [12 套简历模板](https://resume.esaylab.com/resume-templates) · [简历范文](https://resume.esaylab.com/resume-examples) · [写作指南](https://resume.esaylab.com/guides) · [简历体检方法论](https://resume.esaylab.com/methodology/resume-checkup) · [六秒首筛方法论](https://resume.esaylab.com/methodology/six-second-screening) · [项目故事与赞助支持](https://summer2077.com/projects/easy-resume/)
 
 ---
 
-## 编辑器能力
+## 永久免费承诺与开源赞助
 
-- 12 套模板（经典单栏/现代双栏/极简/典雅/弧形·平直·深色页眉/左·右侧边栏/时间线/紧凑商务/卡片分区），全部跟随强调色，一键切换不丢内容，Web 预览与 PDF 逐套对齐
-- 基本信息字段管理：拖拽排序 / 显隐 / 删除 / 每字段图标；生日、求职状态；自定义字段（图标+标签+值+显示标签）
-- 头像：上传（canvas 压缩，仅存本地）/ 在线链接 / 尺寸·宽高比·圆角设置 / 显隐；布局三选（头像居左/中/右）
-- GitHub 贡献图（token 仅存浏览器，直连 api.github.com）
-- 模块专属字段：教育 专业/学历/GPA、项目 链接/显示文字；条目与分区级显隐；删除确认
-- 模块库：工作/项目/教育/专业技能/自我评价/证书作品（图片上传·粘贴·宽度拼接）/自定义
-- 排版细调：基础/模块标题/条目标题字号、行高、页边距、模块/段落间距、侧栏宽、强调色、黑体·宋体
-- 模式：图标模式 / 副标题居中 / 长标题模式 / 自动一页纸（预览与 PDF 同步）
-- 富文本：加粗/斜体/下划线/字色/背景色/四对齐/列表/链接
-- 导出：PDF（ATS 友好）/ JSON / Markdown；导入 JSON；旧数据自动迁移
-- 编辑器三栏布局：模块导航 + 选中模块编辑 + 实时预览，分栏竖条可拖动调宽；移动端可编辑（编辑/体检/预览三页签）
-- 撤销重做、自动保存、深色模式、多份简历管理（`/dashboard` 列表 + 新建/重命名/删除/复制）
+- **核心功能与全部导出永久免费、无水印、永不自动续费**：在线编辑、12 套模板、本地七维体检、JD 关键词匹配、旧简历导入、按 JD 派生版本与对比、本地投递看板，以及 PDF / DOCX / JSON / Markdown 导出全部免费开放，无需注册账号。
+- **暂不提供平台托管免费 AI 额度**：大模型能力由用户自备个人 API 密钥（BYOK）直接驱动；无密钥时支持本地规则体检、明确标注的「效果预览（未调用模型）」、预览/体检分分享以及一键复制提示词到外部 AI 工具。
+- **个人 API 密钥免费额度指南**：首页与设置页内置主流服务商免费体验额度直达指引（如智谱清言 `glm-4-flash`、硅基流动新用户额度、Google AI Studio、DeepSeek 低价按量计费等）。
+- **开源共建与赞助**：项目说明、更新记录与开源赞助信息见 [项目故事与作者页](https://summer2077.com/projects/easy-resume/)。
 
-## 体检、AI 与导入能力
+---
 
-- 无需模型：7 维本地体检（表达可信度、成果证据、信息完整度、阅读效率、ATS 兼容、时间线、篇幅）、问题定位、JD 关键词匹配、确定性首筛演示，全程可离线运行
-- 配置 API Key 后：真实首筛、深度体检、对话式追问改写、JD 语义差距与针对性改写、HR 第二/第三轮追问
-- 所有模型改写先展示证据与风险；涉及经历、职责或数字时，必须由用户确认真实性后才能写回编辑器
-- 支持粘贴文本和 PDF 导入；PDF 优先提取文字，扫描件使用本地 Tesseract OCR 兜底
-- OCR 脚本、WASM 和中英文字库由本站提供；混合 PDF 保留文字页原文并识别扫描页。无 Key 导入、复查和 12 套模板 PDF 验收见 [第二周验收](docs/acceptance/week2-2026-11-14.md)。
-- 无 Key 时高级 AI 仅展示能力结构，不生成伪造的分数、诊断或改写
+## 编辑器与投递管理能力
+
+- **12 套模板与 ATS 风险标注**：经典单栏（应届生与通用网申首选）、极简、典雅、弧形/平直/深色页眉、紧凑商务、卡片模块（以上 8 套为 ATS 低风险·推荐）、现代双栏、时间线（中风险）、左/右侧边栏（高风险）。除极简为纯黑白无彩色外，其余 11 套均跟随强调色；一键切换保留全部内容，Web 预览与 PDF 逐套对齐。
+- **基本信息与证件照**：拖拽排序 / 显隐 / 删除 / 图标；全中文年/月日期选择器；纯前端 Canvas 证件照裁剪（1 寸 / 2 寸 / 1:1）与一键换底（白 / 蓝 / 红 / 浅灰 / 原图）；头像尺寸、宽高比、圆角与居左/中/右布局。
+- **GitHub 贡献图**：Token 仅存本地浏览器，直连 `api.github.com`。
+- **模块体系与证据链**：工作、项目、教育（含专业/学历/GPA）、专业技能、自我评价、证书与荣誉（支持图片上传与拼接）、自定义模块；支持模块与条目级显隐、可折叠的量化指标/证据来源/已核验备注。
+- **排版细调与自动一页纸**：基础/模块标题/条目标题字号、行高、页边距、模块/段落间距、侧栏宽、强调色、黑体/宋体；支持图标模式、副标题居中、长标题模式、自动一页纸（预览与 PDF 同步）。
+- **富文本编辑**：Tiptap v3（加粗、斜体、下划线、字色、背景色、四对齐、列表、链接）。
+- **导入与导出**：
+  - 导入：PDF（文字直提 + 扫描件本地 Tesseract OCR 兜底）、纯文本粘贴、JSON 备份、**JSON Resume 标准格式与 LinkedIn 导出文本/JSON**，支持新建 / 覆写 / 合并模式。
+  - 导出：**PDF**（真实可选中文字层）、**Word（DOCX）**、**JSON**、**Markdown**，全部无水印；导出前提供 **ATS 实际读取文字层预览**。
+- **版本派生与本地投递看板**：支持按目标岗位 JD 派生简历版本并进行结构化差异对比；内置本地投递看板（记录公司、岗位、关联简历、状态、薪资范围、链接与备注，全存本机 IndexedDB）。
+- **持久化与离线体验**：撤销历史本地持久化（每份简历最近 20 步）、体检分数变化趋势（最近 30 次）、自动保存、深色模式、三栏可拖宽布局、移动端三页签编辑、PWA 预缓存扩展（`/editor` 与核心静态资源离线可用，`/api/*` 永不缓存）。
+
+---
+
+## 体检与 AI 陪练能力
+
+- **无需密钥（开箱永久免费）**：
+  - 本地七维体检（表达可信度、成果证据、信息完整度、阅读效率、ATS 兼容、时间线、篇幅；规则与权重公开，ATS < 100 时明确给出扣分原因，扣分统一标示为 `总分 -N`）、问题定位到段落；
+  - JD 关键词匹配（中文词边界防子串误命中、同义词归一化、标注命中来源）；
+  - 5 种招聘视角首筛与高级 AI 的明确标注版「效果预览（未调用模型）」，以及一键复制提示词闭环。
+- **配置个人 API 密钥后可用（共 5 项大模型功能）**：
+  1. **深度体检**（语义级诊断与证据核查）
+  2. **对话改写**（追问真实事实，词/短语级差异对比，确认真实性后写回）
+  3. **JD 语义分析**（岗位要求差距拆解与针对性改写）
+  4. **5 种招聘视角首筛与追问**（5 路并发扫读、支持二/三轮面试式追问与留档）
+  5. **求职配套文案与双语翻译**（BOSS 打招呼、求职信、60 秒自我介绍、投递邮件正文与中英双语翻译）
+- **分享增强与预览闭环**：支持分享真实首筛报告、带明确「效果预览（未调用模型）」标注的预览报告以及本地体检分报告卡；支持可选访问密码（服务端 `scrypt` + 随机 salt 校验）、自定义有效期（7 / 30 / 90 天，默认 30 天）、隐藏联系方式脱敏增强与服务端匿名浏览计数。
+- **事实边界**：所有模型改写先展示差异、证据与风险；涉及经历、职责或数字时，必须由用户确认真实性后才能写回。无密钥时绝不把预览伪装成真实模型结果。
+
+---
 
 ## 技术栈
 
@@ -44,12 +62,14 @@
 |----|------|
 | 框架 | Next.js 16（App Router，Turbopack） |
 | 富文本 | Tiptap v3 |
-| 状态 | Zustand（+ idb-keyval IndexedDB 持久层） |
+| 状态与存储 | Zustand + idb-keyval（浏览器 IndexedDB） |
 | 样式 | Tailwind CSS v4 + shadcn/ui（radix-nova） |
-| PDF | @react-pdf/renderer（客户端，bundled Noto Sans SC + Noto Serif SC，ATS 友好文字层） |
-| 拖拽 | @dnd-kit |
-| 动画 | Motion |
-| 后端（生产） | 自建 VPS：systemd 守护 Next standalone（`server.js`，端口 3010）+ Nginx 反代 `resume.esaylab.com`；Next Route Handlers 提供无状态模型转发和分享 API，分享快照用 SQLite 保存 30 天 |
+| PDF / DOCX 导出 | `@react-pdf/renderer`（客户端，bundled Noto Sans/Serif SC）+ `docx`（无水印 OOXML 生成） |
+| 导入与 OCR | `pdfjs-dist` + 自托管 Tesseract OCR（WASM 与中英文字库随站托管） |
+| 拖拽与动画 | `@dnd-kit` · Motion |
+| 后端（生产） | 自建 VPS：systemd 守护 Next standalone（`server.js`，`127.0.0.1:3010`）+ Nginx 反代 `resume.esaylab.com`；Route Handlers 提供无状态模型转发、分享快照与匿名纯计数事件聚合（`node:sqlite`，`SHARE_DB_PATH` 位于 release 外） |
+
+---
 
 ## 本地运行
 
@@ -59,15 +79,35 @@ pnpm install
 pnpm dev        # http://localhost:3000
 ```
 
-或从仓库根目录（已配置 `.claude/launch.json`）：在 Claude Code 里用 preview 启动 `web`。
+门禁检查：
 
-## AI 模型配置（BYOK）
+```bash
+cd web
+pnpm lint && pnpm exec tsc --noEmit && pnpm test && CI=true pnpm build
+```
 
-服务端不保存、也不读取任何模型 Key；旧的服务端出钱首筛代理 `/api/screening` 已关闭（固定返回 410）。
+---
 
-在「设置 → AI 模型配置（BYOK）」填自己的 Key 即可启用真实首筛、深度体检、对话改写、JD 语义分析和 HR 追问：支持 Anthropic、DeepSeek、火山方舟 Coding Plan 和自定义 OpenAI 兼容接口。Key 只持久化在本机；预设模型因浏览器跨域限制，经 `/api/llm` 无状态转发（Key、简历与响应均不保存），自定义接口由浏览器直连。未配置 Key 时只展示明确标注的功能预览，不生成伪造的分数或改写。
+## AI 模型配置（BYOK，支持 10 家服务商）
 
-用自己的 Key 跑一遍真实模型验收：首筛 ×5、深度体检、JD 语义分析、对话改写和 HR 二/三轮追问（会产生少量费用，CI 中自动跳过）：
+服务端不保存、也不读取任何个人 API 密钥；旧的匿名服务端出钱代理 `/api/screening` 已永久关闭（固定返回 `410`）。
+
+在「设置 → AI 模型配置」填写个人 API 密钥即可启用 5 项大模型功能，内置 **10 家服务商与兼容入口**：
+
+1. **DeepSeek**
+2. **硅基流动（SiliconFlow）**
+3. **智谱清言（GLM）**
+4. **阿里云百炼（通义千问）**
+5. **Kimi（Moonshot）**
+6. **OpenAI（GPT）**
+7. **Google Gemini**
+8. **Anthropic（Claude）**
+9. **火山方舟 Coding Plan**
+10. **自定义 OpenAI 兼容接口**（如本机 Ollama / LM Studio / 自建网关）
+
+密钥仅保存在当前浏览器本机；预设服务商因浏览器跨域策略经 `/api/llm` 无状态转发（不保存密钥、简历与响应），自定义接口由浏览器直连。
+
+使用个人密钥运行端到端真实模型验收（会产生少量费用，CI 中自动跳过）：
 
 ```bash
 cd web
@@ -75,32 +115,43 @@ LLM_E2E_PROVIDER=deepseek LLM_E2E_API_KEY=sk-... pnpm test:llm
 # 可选：LLM_E2E_MODEL、LLM_E2E_BASE_URL（openai-compatible 必填）
 ```
 
-可选环境变量：`NEXT_PUBLIC_SITE_URL`（正式域名，默认 `https://resume.esaylab.com`）、`SHARE_DB_PATH`（分享快照 SQLite 路径）、`BAIDU_SITE_VERIFICATION`（覆盖百度站长验证值）。
+可选环境变量：`NEXT_PUBLIC_SITE_URL`（默认 `https://resume.esaylab.com`）、`SHARE_DB_PATH`（分享与匿名计数 SQLite 路径，须位于 release 目录外）、`BAIDU_SITE_VERIFICATION`（百度站长验证值）。
 
-## 架构速览
+---
 
-```
+## 路由与架构速览
+
+- **公开内容页**（`web/src/app/(site)`）：首页、`/resume-builder`、`/ai-resume-review`、`/ats-resume-check`、`/resume-templates/[slug]`、`/resume-examples/[role]`、`/guides/*`、`/methodology/*`。
+- **旧路径 308 永久重定向**（`web/next.config.ts`）：`/templates` 与 `/template` → `/resume-templates`、`/examples` 与 `/example` → `/resume-examples`、`/guide` → `/guides`。
+- **简历工作台与隐私**（`web/src/app/(workspace)`）：`/dashboard`（我的简历）、`/editor/[id]`、`/settings`、`/privacy`、`/r/[code]`（独立根文档，彻底卸载公开页第三方统计脚本）。
+
+```text
 浏览器（唯一数据权威）
-├── 编辑器（Next.js + Tiptap + Zustand）  web/src/components/editor
-├── IndexedDB（简历/首筛历史）            web/src/lib/db.ts
-├── 体检规则引擎（纯本地，零成本）        web/src/lib/checkup
-├── LLM 客户端（无 Key 预览 / BYOK 无状态转发或兼容接口直连） web/src/lib/llm
-├── PDF 导入（文字提取 + 扫描件本地 OCR）  web/src/lib/pdfOcr.ts
-├── HR Agent 人格（5 个，黑话代称）       web/src/lib/agents
-└── 分享快照 + Canvas 分享图              web/src/lib/share.ts
+├── 编辑器（Next.js + Tiptap + Zustand）          web/src/components/editor
+├── IndexedDB（简历/首筛历史/撤销栈/体检趋势/投递看板） web/src/lib/db.ts
+├── 体检与 JD 匹配引擎（纯本地，零成本）           web/src/lib/checkup
+├── LLM 客户端（效果预览 / 10 家 BYOK / 复制提示词） web/src/lib/llm
+├── 导入与导出（PDF/OCR/JSON Resume/LinkedIn/DOCX/ATS 预览） web/src/lib/{pdf,exportDocx,backup}.ts
+├── 5 种招聘视角人格（虚构黑话代称）               web/src/lib/agents
+└── 分享快照 + Canvas 分享图 + 隐私审计（20 条）    web/src/lib/{share,privacy,workspaceEvents}.ts
 
-后端（极薄）  web/src/app/api/{llm,share,health,page-view}（screening 已关闭，返回 410）
-└── 分享快照 SQLite（WAL，30 天 TTL）       web/src/lib/share-store.ts
+后端（极薄）  web/src/app/api/{llm,share,events,health,page-view}（screening 返回 410）
+└── SQLite WAL（SHARE_DB_PATH）                   web/src/lib/share-store.ts & api/events
+    ├── 脱敏分享快照（7/30/90 天 TTL，可选密码哈希与匿名浏览计数）
+    └── 匿名纯计数事件日汇总表 workspace_event_counts（零正文/PII/IP/UA）
 ```
 
-## 隐私三红线
+---
 
-1. **数据本地**：简历/首筛历史只存浏览器 IndexedDB，服务端零持久化（除主动分享的脱敏快照，30 天 TTL）。
-2. **无状态代理**：后端只转发模型请求，不持久化 Key、简历或响应；`/api/llm` 与 `/api/share` 有请求体上限、单 IP 与全局限流（单机进程内存计数，重启清零；水平扩容前需换共享存储）。真实 AI 可能发送完整简历。
-3. **BYOK 透明**：Key 只持久化在本机；预设模型经无状态代理，自定义兼容接口可由浏览器直连。实际目标端点与发送内容可在隐私检查器中查看。
+## 隐私边界与匿名纯计数统计
 
-隐私页内置「网络请求检查器」，可自行审计每次 AI 调用发送的内容。
+1. **数据本地**：简历、撤销栈、体检趋势、首筛历史与投递看板仅存浏览器 IndexedDB；服务端除用户主动发布的脱敏分享快照外不保存任何简历相关内容。
+2. **无状态转发与脱敏**：外发大模型前剥离隐藏项与联系方式；`/api/llm` 仅无状态中转并设请求体上限、超时与限流，不留存密钥、正文与响应。
+3. **匿名纯计数统计（可随时关闭）**：工作台默认通过 `/api/events` 累加固定白名单事件（如创建、导入、体检、首筛、分享、导出）的每日总次数，严禁采集简历文本、文档名、PII、IP、UA 或用户标识；遵循 DNT 与自动化浏览器过滤，可在「设置」与「隐私」页一键关闭。
+4. **可审计检查器**：隐私页内置「网络请求检查器」，保留最近 **20 条**外发大模型请求与匿名计数记录，供用户随时核对。
+
+---
 
 ## 合规声明
 
-所有 HR 形象为虚构人格（宇宙厂/企鹅厂/福报厂/外企/体制内），仅供娱乐与参考，与任何真实公司无关。
+所有 5 种招聘视角形象均为虚构模拟人格（宇宙厂 / 企鹅厂 / 福报厂 / 外企 / 体制内），仅供投递前自查参考，与任何真实公司或个人无关。
