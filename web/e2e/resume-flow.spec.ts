@@ -493,8 +493,8 @@ for (const mixed of [false, true]) {
     await producer.goto("/robots.txt");
     await producer.setContent(`<html><head><style>
     @font-face { font-family: Acceptance; src: url('${baseURL}/fonts/NotoSansSC-Regular.woff2'); }
-    body { margin:0; padding:32px; font:30px Acceptance, sans-serif; line-height:1.65; color:#000; background:#fff; }
-    p { margin:8px 0; }
+    body { margin:0; padding:35px; font:24px Acceptance, sans-serif; line-height:1.7; }
+    p { margin:10px 0; }
     </style></head><body><p>林知远</p><p>前端工程师</p><p>lin@example.com</p>
     <p>工作经历</p><p>2022.03 - 2024.12 星河科技</p><p>React and TypeScript</p>
     <p>Improved performance by 40 percent.</p><p>教育经历</p>
