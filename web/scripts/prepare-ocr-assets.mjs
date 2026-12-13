@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { createRequire } from "node:module";
-import { cp, mkdir, readdir } from "node:fs/promises";
+import { cp, mkdir, readdir, rm } from "node:fs/promises";
 import { dirname, resolve, join } from "node:path";
 
 // Copy from lockfile-pinned packages, never fetch executable code at runtime.
@@ -9,6 +9,7 @@ const tesseractRoot = dirname(require.resolve("tesseract.js/package.json"));
 const tesseractRequire = createRequire(join(tesseractRoot, "package.json"));
 const coreRoot = dirname(tesseractRequire.resolve("tesseract.js-core/package.json"));
 const output = resolve("public/ocr");
+await rm(output, { recursive: true, force: true });
 await mkdir(join(output, "core"), { recursive: true });
 await mkdir(join(output, "lang"), { recursive: true });
 await cp(join(tesseractRoot, "dist/worker.min.js"), join(output, "worker.min.js"));

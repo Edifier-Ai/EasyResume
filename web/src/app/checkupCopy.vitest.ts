@@ -9,6 +9,7 @@ const COMPONENTS_DIR = join(process.cwd(), "src/components");
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
+    if (name.startsWith("._")) return [];
     const path = join(dir, name);
     if (statSync(path).isDirectory()) return sourceFiles(path);
     return /\.(ts|tsx)$/.test(name) && !/\.vitest\.tsx?$/.test(name) ? [path] : [];
