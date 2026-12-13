@@ -24,6 +24,14 @@ export function webFontStack(family: FontFamilyId): string {
   return `'Noto Sans SC','PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif`;
 }
 
+// 缩略图与落地页示意图使用系统字体栈，避免首屏触发数 MB 中文字体下载。
+export function systemFontStack(family: FontFamilyId): string {
+  if (family === "serif") {
+    return `'Songti SC','STSong','SimSun','Noto Serif CJK SC',serif`;
+  }
+  return `'PingFang SC','Hiragino Sans GB','Microsoft YaHei',system-ui,sans-serif`;
+}
+
 /** PDF 注册的字体 family 名 */
 export function pdfFontFamily(family: FontFamilyId): string {
   return family === "serif" ? "NotoSerifSC" : "NotoSansSC";

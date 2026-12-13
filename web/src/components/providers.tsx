@@ -15,9 +15,38 @@ export function Providers({ children }: { children: React.ReactNode }) {
     ) {
       return;
     }
-    navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
-      // 忽略无痕/受限环境下的 Service Worker 注册失败
-    });
+
+    // 延后至页面 load 且主线程空闲后注册，避免首屏加载期与关键静态资源争抢连接带宽。
+    let idleId: number | null = null;
+    let timerId: number | null = null;
+    const registerSw = () => {
+      navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => {
+        // 忽略无痕/受限环境下的 Service Worker 注册失败
+      });
+    };
+    const scheduleRegister = () => {
+      if (typeof window.requestIdleCallback === "function") {
+        idleId = window.requestIdleCallback(registerSw, { timeout: 2500 });
+        return;
+      }
+      timerId = window.setTimeout(registerSw, 1500);
+    };
+
+    if (document.readyState === "complete") {
+      scheduleRegister();
+    } else {
+      window.addEventListener("load", scheduleRegister, { once: true });
+    }
+
+    return () => {
+      window.removeEventListener("load", scheduleRegister);
+      if (idleId !== null && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
   }, []);
 
   return (

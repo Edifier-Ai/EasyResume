@@ -19,9 +19,10 @@ export function Hero() {
   return (
     <section className="relative overflow-hidden">
       <div className="mx-auto max-w-5xl px-4 pb-6 pt-14 text-center sm:pt-20">
-        <div className="animate-enter-fade-up">
+        <div>
           <Link
             href="/privacy"
+            prefetch={false}
             className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground/80 transition-colors hover:border-primary/40 hover:text-foreground"
           >
             <Lock className="size-3.5 text-primary" aria-hidden />
@@ -29,7 +30,7 @@ export function Hero() {
           </Link>
         </div>
 
-        <div className="animate-enter-fade-up" style={{ animationDelay: "60ms" }}>
+        <div>
           <h1 className="mx-auto mt-5 max-w-3xl text-4xl font-bold tracking-tight sm:text-5xl">
             免费在线简历制作，
             <br className="sm:hidden" />
@@ -74,12 +75,12 @@ export function Hero() {
               </Link>
             </Button>
             <Button size="lg" variant="outline" asChild className="h-11 px-6 text-base">
-              <Link href="#free-promise">免费承诺与密钥领取</Link>
+              <Link href="#free-promise" prefetch={false}>免费承诺与密钥领取</Link>
             </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
             PDF / Word (DOCX) 无水印导出 ·{" "}
-            <Link href="/privacy" className="inline-flex items-center gap-1 hover:text-foreground hover:underline">
+            <Link href="/privacy" prefetch={false} className="inline-flex items-center gap-1 hover:text-foreground hover:underline">
               <Lock className="size-3" aria-hidden /> 隐私与请求自查
             </Link>
           </p>

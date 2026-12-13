@@ -12,7 +12,7 @@ import type {
   Resume,
   Section,
 } from "@/lib/types";
-import { itemGap, sectionGap, webFontStack, A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";
+import { itemGap, sectionGap, systemFontStack, webFontStack, A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";
 import { FieldIcon } from "@/lib/icons";
 import { sanitizeRichTextHtml } from "@/lib/sanitizeRichText";
 import { cn } from "@/lib/utils";
@@ -43,6 +43,7 @@ interface Sty {
   l: LayoutSettings;
   accent: string;
   font: string;
+  useSystemFonts: boolean;
   base: number;
   sGap: number;
   iGap: number;
@@ -150,12 +151,13 @@ export function darkHeaderBackground(accent: string): string {
     .join("")}`;
 }
 
-function useSty(resume: Resume): Sty {
+function useSty(resume: Resume, useSystemFonts: boolean): Sty {
   const l = resume.meta.layout;
   return {
     l,
     accent: resume.meta.theme.accentColor,
-    font: webFontStack(l.fontFamily),
+    font: useSystemFonts ? systemFontStack(l.fontFamily) : webFontStack(l.fontFamily),
+    useSystemFonts,
     base: l.fontSize,
     sGap: sectionGap(l),
     iGap: itemGap(l),
@@ -1293,7 +1295,7 @@ function MinimalTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
 // ---------------------------------------------------------------------------
 function ElegantTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
   const sections = resume.sections.filter((s) => s.visible ?? true);
-  const serifFont = webFontStack("serif");
+  const serifFont = sty.useSystemFonts ? systemFontStack("serif") : webFontStack("serif");
   const elegantSty: Sty = { ...sty, font: serifFont };
   return (
     <div style={{ padding: sty.l.pageMargin, fontFamily: serifFont }}>
@@ -1681,6 +1683,7 @@ export function ResumePreview({
   resume,
   interactive = false,
   disableLinks = false,
+  useSystemFonts = false,
   activeSectionId,
   activeItemId,
   activeBasicField,
@@ -1692,6 +1695,7 @@ export function ResumePreview({
   resume: Resume;
   interactive?: boolean;
   disableLinks?: boolean;
+  useSystemFonts?: boolean;
   activeSectionId?: string;
   activeItemId?: string;
   activeBasicField?: string;
@@ -1700,7 +1704,7 @@ export function ResumePreview({
   onMeasure?: (contentHeight: number, scaleK: number) => void;
   minSheetHeight?: number;
 }) {
-  const sty = useSty(resume);
+  const sty = useSty(resume, useSystemFonts);
   let body: React.ReactNode;
   switch (resume.meta.templateId) {
     case "modern":

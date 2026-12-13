@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { AGENTS, AGENT_DISCLAIMER } from "@/lib/agents";
 import { HrAvatar } from "@/components/screening/HrAvatar";
-import { BRAND_ICON_SRC } from "@/lib/brand-assets";
+import { BRAND_ICON_WEBP_SRC } from "@/lib/brand-assets";
 import {
   CHECKUP_DIMENSION_LABELS,
   getShareToneCopy,
@@ -48,7 +48,7 @@ export function ShareReportView({ snapshot }: { snapshot: ExtendedShareSnapshot 
         {/* Header */}
         <div className="mb-8 text-center">
           <Image
-            src={BRAND_ICON_SRC}
+            src={BRAND_ICON_WEBP_SRC}
             alt=""
             aria-hidden="true"
             width={48}

@@ -1,4 +1,5 @@
 export const BRAND_ICON_SRC = "/brand/easy-resume-icon.png";
+export const BRAND_ICON_WEBP_SRC = "/brand/easy-resume-icon-96.webp";
 
 export const HR_AVATAR_IDS = [
   "universe-factory",

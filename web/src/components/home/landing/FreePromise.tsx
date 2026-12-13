@@ -107,6 +107,7 @@ export function FreePromise() {
               </span>
               <Link
                 href="/settings"
+                prefetch={false}
                 className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
               >
                 前往设置配置 <ArrowRight className="size-3" />

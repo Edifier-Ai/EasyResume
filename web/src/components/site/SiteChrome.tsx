@@ -45,12 +45,12 @@ export function SiteHeader() {
                 asChild
                 className={cn(active && "bg-accent text-foreground")}
               >
-                <Link href={item.href}>{item.label}</Link>
+                <Link href={item.href} prefetch={false}>{item.label}</Link>
               </Button>
             );
           })}
           <Button variant="ghost" size="sm" asChild>
-            <Link href="/privacy">
+            <Link href="/privacy" prefetch={false}>
               <ShieldCheck className="size-4" /> 隐私
             </Link>
           </Button>
@@ -95,6 +95,7 @@ export function SiteHeader() {
                 <Link
                   key={item.href}
                   href={item.href}
+                  prefetch={false}
                   onClick={() => setMenuOpen(false)}
                   className={cn(
                     "rounded-md px-3 py-2 text-sm font-medium transition-colors hover:bg-accent",
@@ -107,6 +108,7 @@ export function SiteHeader() {
             })}
             <Link
               href="/privacy"
+              prefetch={false}
               onClick={() => setMenuOpen(false)}
               className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent"
             >

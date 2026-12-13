@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { AgentAvatarGroup } from "@/components/shared/Animated";
+import { systemFontStack } from "@/lib/layout";
 
 /**
  * Hero 客户端岛（P0 §性能基线）。
@@ -20,7 +21,7 @@ function MiniResumeMock() {
   return (
     <div
       className="flex h-full w-full flex-col bg-white text-neutral-800"
-      style={{ fontFamily: "'Noto Sans SC','PingFang SC','Microsoft YaHei',system-ui,sans-serif" }}
+      style={{ fontFamily: systemFontStack("sans") }}
     >
       {/* 真实支持的「平直页眉」单栏版式（ATS 低风险、无虚假技能进度条） */}
       <div className="bg-[#2563eb] px-10 py-7 text-white">

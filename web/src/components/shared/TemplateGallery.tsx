@@ -117,7 +117,7 @@ export const TemplateThumb = memo(function TemplateThumb({
             transform: `scale(${scale})`,
           }}
         >
-          <ResumePreview resume={sample} minSheetHeight={A4_HEIGHT_PX} disableLinks />
+          <ResumePreview resume={sample} minSheetHeight={A4_HEIGHT_PX} disableLinks useSystemFonts />
         </div>
       )}
     </div>

@@ -27,6 +27,7 @@ export function ClosingCta() {
             <span>永久免费无水印 · 无需注册</span>
             <Link
               href="/privacy"
+              prefetch={false}
               className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
             >
               <Lock className="size-3" aria-hidden /> 隐私与本地保存说明
@@ -46,13 +47,13 @@ export function SiteFooter() {
           {SITE_NAME} · {SITE_NAME_ZH}
         </p>
         <nav aria-label="页脚导航" className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <Link href="/resume-builder" className="hover:text-foreground">简历制作</Link>
-          <Link href="/ai-resume-review" className="hover:text-foreground">简历体检</Link>
-          <Link href="/ats-resume-check" className="hover:text-foreground">ATS 检查</Link>
-          <Link href="/resume-templates" className="hover:text-foreground">简历模板</Link>
-          <Link href="/resume-examples" className="hover:text-foreground">简历范文</Link>
-          <Link href="/guides" className="hover:text-foreground">写作指南</Link>
-          <Link href="/privacy" className="hover:text-foreground">隐私政策</Link>
+          <Link href="/resume-builder" prefetch={false} className="hover:text-foreground">简历制作</Link>
+          <Link href="/ai-resume-review" prefetch={false} className="hover:text-foreground">简历体检</Link>
+          <Link href="/ats-resume-check" prefetch={false} className="hover:text-foreground">ATS 检查</Link>
+          <Link href="/resume-templates" prefetch={false} className="hover:text-foreground">简历模板</Link>
+          <Link href="/resume-examples" prefetch={false} className="hover:text-foreground">简历范文</Link>
+          <Link href="/guides" prefetch={false} className="hover:text-foreground">写作指南</Link>
+          <Link href="/privacy" prefetch={false} className="hover:text-foreground">隐私政策</Link>
           <a
             href={SITE_PROJECT_STORY_URL}
             target="_blank"

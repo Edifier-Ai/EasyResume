@@ -310,7 +310,7 @@ export function Features() {
             <span className="inline-flex items-center gap-1.5">
               <FileDown className="size-3.5" /> PDF / Word / JSON / Markdown 免费无水印导出
             </span>
-            <Link href="/privacy" className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
+            <Link href="/privacy" prefetch={false} className="inline-flex items-center gap-1.5 font-medium text-primary hover:underline">
               <ScanLine className="size-3.5" /> 查看隐私政策与网络请求检查器 →
             </Link>
           </FadeIn>

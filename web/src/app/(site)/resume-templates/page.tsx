@@ -134,6 +134,7 @@ export default function ResumeTemplatesPage() {
               <div className="flex gap-4">
                 <Link
                   href={`/resume-templates/${t.id}`}
+                  prefetch={false}
                   aria-label={`查看 ${t.label} 模板详情`}
                   className="w-24 shrink-0 sm:w-28"
                 >
@@ -142,7 +143,7 @@ export default function ResumeTemplatesPage() {
                 <div className="flex min-w-0 flex-1 flex-col">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <Link href={`/resume-templates/${t.id}`}>
+                      <Link href={`/resume-templates/${t.id}`} prefetch={false}>
                         <h2 className="text-base font-bold group-hover:text-primary">{t.label}</h2>
                       </Link>
                       {t.recommendedBadge && (
@@ -163,12 +164,14 @@ export default function ResumeTemplatesPage() {
                   <div className="mt-auto flex flex-wrap items-center gap-3 pt-3 text-xs font-medium">
                     <Link
                       href={`/dashboard?template=${t.id}`}
+                      prefetch={false}
                       className="text-primary hover:underline"
                     >
                       直接套用 →
                     </Link>
                     <Link
                       href={`/resume-templates/${t.id}`}
+                      prefetch={false}
                       className="text-muted-foreground hover:text-foreground"
                     >
                       版式详情与实测

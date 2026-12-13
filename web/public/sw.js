@@ -1,20 +1,17 @@
 /* Easy Resume · Local-First Offline Shell Service Worker */
-const SHELL_CACHE = "easy-resume-shell-v2";
-const ASSET_CACHE = "easy-resume-assets-v2";
+const SHELL_CACHE = "easy-resume-shell-v3";
+const ASSET_CACHE = "easy-resume-assets-v3";
 const EDITOR_SHELL_KEY = "/editor";
+const NAV_NETWORK_TIMEOUT_MS = 2500;
 const CORE_SHELL_URLS = [
   "/",
   "/dashboard",
   "/editor/offline",
-  "/settings",
-  "/privacy",
-  "/manifest.webmanifest",
 ];
+// 仅预缓存小体积图标，大体积中文字体在进入编辑器后按需命中运行时缓存。
 const CORE_ASSET_URLS = [
-  "/icon.png",
+  "/brand/easy-resume-icon-96.webp",
   "/icon-192.png",
-  "/fonts/NotoSansSC-Regular.woff2",
-  "/fonts/NotoSansSC-Bold.woff2",
 ];
 
 function isCacheableStaticAsset(pathname) {
@@ -134,30 +131,14 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // 页面导航：网络优先；联网时更新对应页面与 /editor 壳缓存，断网时按路由回落
+  // 页面导航：网络优先并在弱网超时或断网时回退本地壳缓存，同时后台更新缓存。
   if (request.mode === "navigate") {
     const isEditorRoute =
       url.pathname === "/editor" || url.pathname.startsWith("/editor/");
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (response && response.ok) {
-            const copy = response.clone();
-            const editorCopy = isEditorRoute ? response.clone() : null;
-            caches
-              .open(SHELL_CACHE)
-              .then((cache) => {
-                cache.put(request, copy).catch(() => undefined);
-                if (editorCopy) {
-                  cache.put(EDITOR_SHELL_KEY, editorCopy).catch(() => undefined);
-                }
-              })
-              .catch(() => undefined);
-          }
-          return response;
-        })
-        .catch(async () => {
-          const cache = await caches.open(SHELL_CACHE);
+      (async () => {
+        const cache = await caches.open(SHELL_CACHE);
+        const cachedMatch = async () => {
           const exact = await cache.match(request, { ignoreSearch: true });
           if (exact) return exact;
           if (isEditorRoute) {
@@ -171,7 +152,41 @@ self.addEventListener("fetch", (event) => {
             (await cache.match("/")) ||
             offlineFallbackResponse()
           );
-        })
+        };
+
+        const networkPromise = fetch(request).then((response) => {
+          if (response && response.ok) {
+            const copy = response.clone();
+            const editorCopy = isEditorRoute ? response.clone() : null;
+            cache.put(request, copy).catch(() => undefined);
+            if (editorCopy) {
+              cache.put(EDITOR_SHELL_KEY, editorCopy).catch(() => undefined);
+            }
+          }
+          return response;
+        });
+
+        const exactCached = await cache.match(request, { ignoreSearch: true });
+        if (!exactCached) {
+          return networkPromise.catch(() => cachedMatch());
+        }
+
+        let timeoutId;
+        const timeoutPromise = new Promise((resolve) => {
+          timeoutId = setTimeout(() => resolve(null), NAV_NETWORK_TIMEOUT_MS);
+        });
+        try {
+          const raced = await Promise.race([
+            networkPromise.catch(() => null),
+            timeoutPromise,
+          ]);
+          clearTimeout(timeoutId);
+          return raced || exactCached;
+        } catch {
+          clearTimeout(timeoutId);
+          return exactCached;
+        }
+      })()
     );
   }
 });

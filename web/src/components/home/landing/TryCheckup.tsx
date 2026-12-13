@@ -167,6 +167,7 @@ export function TryCheckup() {
               ) : (
                 <Link
                   href="/privacy"
+                  prefetch={false}
                   className="inline-flex items-center gap-1 text-xs text-foreground/75 transition-colors hover:text-foreground"
                 >
                   <Lock className="size-3.5" aria-hidden />

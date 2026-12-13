@@ -1,7 +1,12 @@
 # Easy Resume · Nginx 反代（生产 https://resume.esaylab.com）
 
-# 本文件由 sites-enabled 在 http 上下文中 include，因此可在 server 外声明 map/format。
+# 本文件由 sites-enabled 在 http 上下文中 include，因此可在 server 外声明 map/format/upstream。
 # 仅固定公开页分类 beacon 写入最小 JSON 日志；不记录 URI、查询串或 Referer。
+upstream easy_resume_upstream {
+    server 127.0.0.1:3010;
+    keepalive 32;
+}
+
 map $uri $easy_resume_page_view_key {
     default "";
     /api/page-view/home home;
@@ -59,11 +64,47 @@ server {
     # PDF/OCR 均在浏览器本地完成；服务端 API 不接受大文件。
     client_max_body_size 1m;
 
+    # 由 Nginx 统一负责 Brotli + Gzip 压缩；反代到本机 Node 时清空 Accept-Encoding，
+    # 避免 Node 先做 gzip 导致 Nginx 无法输出 Brotli。
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types
+        text/plain
+        text/css
+        application/json
+        application/javascript
+        text/javascript
+        text/xml
+        application/xml
+        application/xml+rss
+        image/svg+xml
+        application/manifest+json;
+
+    brotli on;
+    brotli_comp_level 5;
+    brotli_min_length 256;
+    brotli_types
+        text/plain
+        text/css
+        application/json
+        application/javascript
+        text/javascript
+        text/xml
+        application/xml
+        application/xml+rss
+        image/svg+xml
+        application/manifest+json;
+
     location ^~ /api/page-view/ {
         access_log /var/log/nginx/easy-resume/public-access.log easy_resume_public
             if=$easy_resume_page_view_loggable;
-        proxy_pass http://127.0.0.1:3010;
+        proxy_pass http://easy_resume_upstream;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -73,8 +114,9 @@ server {
     }
 
     location ^~ /api/llm {
-        proxy_pass http://127.0.0.1:3010;
+        proxy_pass http://easy_resume_upstream;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -85,31 +127,42 @@ server {
     }
 
     location ^~ /fonts/ {
-        proxy_pass http://127.0.0.1:3010;
+        proxy_pass http://easy_resume_upstream;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
-        expires 365d;
+        proxy_hide_header Cache-Control;
         add_header Cache-Control "public, max-age=31536000, immutable" always;
     }
 
     location ^~ /ocr/ {
-        proxy_pass http://127.0.0.1:3010;
+        proxy_pass http://easy_resume_upstream;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
-        expires 365d;
+        proxy_hide_header Cache-Control;
         add_header Cache-Control "public, max-age=31536000, immutable" always;
     }
 
-    location / {
-        proxy_pass http://127.0.0.1:3010;
+    location ^~ /brand/ {
+        proxy_pass http://easy_resume_upstream;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_hide_header Cache-Control;
+        add_header Cache-Control "public, max-age=2592000, stale-while-revalidate=86400" always;
+    }
+
+    location / {
+        proxy_pass http://easy_resume_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_set_header X-Request-ID $request_id;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
         proxy_read_timeout 120s;
     }
 }
