@@ -1,5 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import packageJson from "../../../package.json";
 
 process.env.SHARE_DB_PATH = ":memory:";
 
@@ -49,9 +50,14 @@ describe("API Route Handlers", () => {
     const res = healthGet();
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("no-store");
-    const json = (await res.json()) as { status: string; shareStore: string };
+    const json = (await res.json()) as {
+      status: string;
+      shareStore: string;
+      release: { version: string };
+    };
     expect(json.status).toBe("ok");
     expect(json.shareStore).toBe("ok");
+    expect(json.release.version).toBe(packageJson.version);
   });
 
   it("POST /api/screening remains permanently disabled with 410", async () => {

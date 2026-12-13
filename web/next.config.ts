@@ -1,7 +1,24 @@
 import type { NextConfig } from "next";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const isDevelopment = process.env.NODE_ENV !== "production";
+
+function resolvePackageVersion(): string {
+  const configured = process.env.RELEASE_VERSION?.trim();
+  if (configured) return configured;
+  try {
+    const pkg = JSON.parse(
+      readFileSync(join(process.cwd(), "package.json"), "utf8")
+    ) as { version?: unknown };
+    return typeof pkg.version === "string" && pkg.version.trim()
+      ? pkg.version.trim()
+      : "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
 
 function resolveReleaseSha(): string {
   const configured = process.env.RELEASE_SHA ?? process.env.GITHUB_SHA;
@@ -42,6 +59,7 @@ function resolveReleaseDirty(): boolean {
   }
 }
 
+const releaseVersion = resolvePackageVersion();
 const releaseSha = resolveReleaseSha();
 const releaseDirty = resolveReleaseDirty();
 const releaseBuiltAt = (() => {
@@ -109,6 +127,7 @@ const nextConfig: NextConfig = {
   // the immutable standalone release read-only at runtime (no image cache writes).
   images: { unoptimized: true },
   env: {
+    EASY_RESUME_VERSION: releaseVersion,
     EASY_RESUME_RELEASE_SHA: releaseSha,
     EASY_RESUME_BUILT_AT: releaseBuiltAt,
     EASY_RESUME_RELEASE_DIRTY: String(releaseDirty),

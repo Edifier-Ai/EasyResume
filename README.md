@@ -4,9 +4,9 @@
 
 隐私优先（Local First）的 AI 简历陪练：编辑排版、12 套模板、本地七维体检与全格式无水印导出永久免费；按需配置个人 API 密钥（API Key）后可开启 5 种招聘视角首筛与深度陪练。
 
-**里程碑**：M1.5（自研编辑器 + 本地七维体检 + 5 种招聘视角首筛 + 深度体检/对话改写/JD 语义分析 + 全格式导入导出 + 投递看板）
+**当前版本**：`v0.2.0` · **里程碑**：M1.5（自研编辑器 + 本地七维体检 + 5 种招聘视角首筛 + 深度体检 / 对话改写 / JD 语义分析 + 全格式导入导出 + 投递看板）
 
-**需求文档**：[`docs/PRD-M1.md`](docs/PRD-M1.md) · **统计基线**：[`docs/deploy/analytics-baseline-2026-11-13.md`](docs/deploy/analytics-baseline-2026-11-13.md)
+**文档索引**：[需求文档](docs/PRD-M1.md) · [文案规范](docs/copy-style-guide.md) · [生产部署手册](docs/deploy/README.md) · [统计基线](docs/deploy/analytics-baseline-2026-11-13.md)
 
 **生产地址**：<https://resume.esaylab.com>
 
@@ -73,17 +73,20 @@
 
 ## 本地运行
 
+运行环境要求：Node.js 24（见 [`web/.node-version`](web/.node-version)）与 `pnpm@11.17.0`。
+
 ```bash
 cd web
 pnpm install
 pnpm dev        # http://localhost:3000
 ```
 
-门禁检查：
+门禁检查与独立产物流水线验证：
 
 ```bash
 cd web
-pnpm lint && pnpm exec tsc --noEmit && pnpm test && CI=true pnpm build
+pnpm lint && pnpm typecheck && pnpm test && CI=true pnpm build
+pnpm test:e2e:standalone   # 可选：启动 standalone 产物执行 Playwright 端到端测试
 ```
 
 ---
@@ -102,7 +105,7 @@ pnpm lint && pnpm exec tsc --noEmit && pnpm test && CI=true pnpm build
 6. **OpenAI（GPT）**
 7. **Google Gemini**
 8. **Anthropic（Claude）**
-9. **火山方舟 Coding Plan**
+9. **火山方舟（Coding Plan）**
 10. **自定义 OpenAI 兼容接口**（如本机 Ollama / LM Studio / 自建网关）
 
 密钥仅保存在当前浏览器本机；预设服务商因浏览器跨域策略经 `/api/llm` 无状态转发（不保存密钥、简历与响应），自定义接口由浏览器直连。
@@ -115,7 +118,7 @@ LLM_E2E_PROVIDER=deepseek LLM_E2E_API_KEY=sk-... pnpm test:llm
 # 可选：LLM_E2E_MODEL、LLM_E2E_BASE_URL（openai-compatible 必填）
 ```
 
-可选环境变量：`NEXT_PUBLIC_SITE_URL`（默认 `https://resume.esaylab.com`）、`SHARE_DB_PATH`（分享与匿名计数 SQLite 路径，须位于 release 目录外）、`BAIDU_SITE_VERIFICATION`（百度站长验证值）。
+可选环境变量：`NEXT_PUBLIC_SITE_URL`（默认 `https://resume.esaylab.com`）、`SHARE_DB_PATH`（分享与匿名计数 SQLite 路径，须位于 release 目录外）、`BAIDU_SITE_VERIFICATION`（百度站长验证值）。发布后可通过 `/release.json`（含 `version`、`sha`、`builtAt`、`dirty`）与 `/api/health` 核对当前运行版本及 SQLite 分享存储状态。
 
 ---
 
@@ -135,7 +138,7 @@ LLM_E2E_PROVIDER=deepseek LLM_E2E_API_KEY=sk-... pnpm test:llm
 ├── 5 种招聘视角人格（虚构黑话代称）               web/src/lib/agents
 └── 分享快照 + Canvas 分享图 + 隐私审计（20 条）    web/src/lib/{share,privacy,workspaceEvents}.ts
 
-后端（极薄）  web/src/app/api/{llm,share,events,health,page-view}（screening 返回 410）
+后端（极薄）  web/src/app/{release.json,api/{llm,share,events,health,page-view}}（screening 返回 410）
 └── SQLite WAL（SHARE_DB_PATH）                   web/src/lib/share-store.ts & api/events
     ├── 脱敏分享快照（7/30/90 天 TTL，可选密码哈希与匿名浏览计数）
     └── 匿名纯计数事件日汇总表 workspace_event_counts（零正文/PII/IP/UA）
@@ -149,6 +152,22 @@ LLM_E2E_PROVIDER=deepseek LLM_E2E_API_KEY=sk-... pnpm test:llm
 2. **无状态转发与脱敏**：外发大模型前剥离隐藏项与联系方式；`/api/llm` 仅无状态中转并设请求体上限、超时与限流，不留存密钥、正文与响应。
 3. **匿名纯计数统计（可随时关闭）**：工作台默认通过 `/api/events` 累加固定白名单事件（如创建、导入、体检、首筛、分享、导出）的每日总次数，严禁采集简历文本、文档名、PII、IP、UA 或用户标识；遵循 DNT 与自动化浏览器过滤，可在「设置」与「隐私」页一键关闭。
 4. **可审计检查器**：隐私页内置「网络请求检查器」，保留最近 **20 条**外发大模型请求与匿名计数记录，供用户随时核对。
+
+---
+
+## 版本记录
+
+### v0.2.0（2026-12）
+
+- **全格式导入导出与 ATS 校验**：新增无水印 Word（DOCX）导出、导出前 ATS 文字层预览、JSON Resume 与 LinkedIn 数据导入，完善 PDF 文本提取与自托管 Tesseract OCR 兜底。
+- **编辑器与投递工作流**：新增全中文年/月日期选择器、纯前端 Canvas 证件照裁剪与一键换底、按 JD 派生简历版本与结构化差异对比、本地投递看板、撤销历史（20 步）与体检趋势（30 次）本地持久化，以及 PWA 离线壳升级（v2）。
+- **AI 陪练与多服务商接入**：支持 10 家自备个人 API 密钥服务商（含火山方舟 Coding Plan 与自定义兼容接口）及免费额度指引，新增求职配套文案与双语翻译，统一无密钥「效果预览（未调用模型）」标识与真实性确认流程。
+- **分享、隐私与运维观测**：分享链接支持预览报告与体检分报告卡、可选访问密码（`scrypt` 加盐校验）、7 / 30 / 90 天自定义有效期与匿名浏览计数；新增可关闭的工作台白名单匿名纯计数事件接口（`/api/events`）、隐私检查器扩容至 20 条，并在 `/release.json` 与 `/api/health` 暴露语义化版本号。
+- **模板分级与文案治理**：全部 12 套模板标注 ATS 风险等级（8 套低风险推荐、2 套中风险、2 套高风险），统一全站七维体检口径与文案规范（[`docs/copy-style-guide.md`](docs/copy-style-guide.md)），配置短链 308 永久重定向。
+
+### v0.1.0（2026-08）
+
+- 完成 M1 本地优先简历编辑器、12 套模板、PDF / JSON / Markdown 导出、本地体检、5 种招聘视角首筛、脱敏分享与自建 VPS + SQLite 生产架构落地。
 
 ---
 

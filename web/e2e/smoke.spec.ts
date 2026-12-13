@@ -15,9 +15,11 @@ test("public landing keeps the private app reachable under security headers", as
   expect(health.status()).toBe(200);
   expect(await health.json()).toMatchObject({ status: "ok", shareStore: "ok" });
   const release = (await (await page.request.get("/release.json")).json()) as {
+    version: string;
     sha: string;
     dirty: boolean;
   };
+  expect(release.version).toMatch(/^\d+\.\d+\.\d+$/);
   const expectedSha = process.env.EXPECT_RELEASE_SHA;
   if (expectedSha) expect(release.sha).toBe(expectedSha);
   else expect(release.sha).toMatch(/^(unknown|[0-9a-f]{40})$/);
