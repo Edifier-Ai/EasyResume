@@ -72,10 +72,12 @@ test("SEO discovery surfaces stay canonical, crawlable and enforce 308 alias red
   }
 
   await page.goto("/guides");
-  await expect(page.getByRole("heading", { level: 1, name: "简历写作指南" })).toBeVisible();
-  await page.getByRole("link", { name: /ATS 简历关键词怎么写/ }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "简历怎么写：7 个高频难题实操拆解" })
+  ).toBeVisible();
+  await page.getByRole("link", { name: /简历关键词怎么匹配 JD/ }).click();
   await expect(page).toHaveURL(/\/guides\/ats-keywords$/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("ATS 简历关键词");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("简历关键词怎么匹配 JD");
 
   const trailingSlash = await page.request.get("/resume-builder/", { maxRedirects: 0 });
   expect(trailingSlash.status()).toBe(308);
@@ -184,7 +186,7 @@ test("settings and privacy disclose 11 anonymous events, toggle controls, and al
   await expect(page.getByRole("heading", { level: 1, name: "设置" })).toBeVisible();
 
   // All 10 providers including 火山方舟
-  await expect(page.getByText(/全部 10 家/).first()).toBeVisible();
+  await expect(page.getByText(/10 家服务商/).first()).toBeVisible();
   await expect(page.getByText(/火山方舟/).first()).toBeVisible();
 
   const byok = page.getByRole("switch", { name: "启用个人 API 密钥" });
@@ -204,10 +206,10 @@ test("settings and privacy disclose 11 anonymous events, toggle controls, and al
 
   // Privacy page discloses all 11 events, reflects toggle state, and states 20-record cap
   await page.goto("/privacy");
-  await expect(page.getByText("工作台匿名次数统计公示（共 11 项）")).toBeVisible();
+  await expect(page.getByText("匿名功能使用次数统计（共 11 项）")).toBeVisible();
   await expect(page.getByText("export_docx")).toBeVisible();
   await expect(page.getByText("returning_day_active")).toBeVisible();
-  await expect(page.getByText(/固定保留最近 20 条/)).toBeVisible();
+  await expect(page.getByText(/保留最近 20 条/).first()).toBeVisible();
 
   const privacySwitch = page.locator("#privacy-analytics-switch");
   await expect(privacySwitch).toHaveAttribute("aria-checked", "false");
