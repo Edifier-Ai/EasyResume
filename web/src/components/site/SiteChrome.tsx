@@ -15,6 +15,7 @@ const NAV_LINKS = [
   { href: "/resume-examples", label: "简历范文" },
   { href: "/guides", label: "写作指南" },
   { href: "/ai-resume-review", label: "简历体检" },
+  { href: "/ats-resume-check", label: "ATS 检查" },
 ] as const;
 
 /**
@@ -63,7 +64,7 @@ export function SiteHeader() {
         <div className="flex items-center gap-1 md:hidden">
           <ThemeToggle />
           <Button size="sm" asChild>
-            <Link href="/dashboard">开始制作</Link>
+            <Link href="/dashboard">我的简历</Link>
           </Button>
           <Button
             type="button"
@@ -104,13 +105,6 @@ export function SiteHeader() {
                 </Link>
               );
             })}
-            <Link
-              href="/ats-resume-check"
-              onClick={() => setMenuOpen(false)}
-              className="rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent"
-            >
-              ATS 简历检查
-            </Link>
             <Link
               href="/privacy"
               onClick={() => setMenuOpen(false)}

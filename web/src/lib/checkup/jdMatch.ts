@@ -681,7 +681,7 @@ function resumeEvidenceUnits(resume: Resume): EvidenceUnit[] {
   if (summaryText) {
     for (const sentence of splitSentences(summaryText)) {
       units.push({
-        text: `基本信息：${sentence}`,
+        text: sentence,
         sourceLabel: "来源：基本信息",
       });
     }
@@ -692,19 +692,19 @@ function resumeEvidenceUnits(resume: Resume): EvidenceUnit[] {
     const sourceLabel = `来源：${sourceSection}`;
     for (const item of section.items) {
       if (item.visible === false) continue;
-      const prefix = [sourceSection, item.heading, item.subheading].filter(Boolean).join(" · ");
+      const prefix = [item.heading, item.subheading].filter(Boolean).join(" · ");
       const structuredLine = [item.major, item.degree, item.gpa ? `GPA ${item.gpa}` : ""]
         .filter(Boolean)
         .join(" · ");
       if (structuredLine) {
         units.push({
-          text: `${prefix}：${structuredLine}`,
+          text: prefix ? `${prefix}：${structuredLine}` : structuredLine,
           sourceLabel,
         });
       }
       for (const sentence of splitSentences(htmlToText(item.text || ""))) {
         units.push({
-          text: `${prefix}：${sentence}`,
+          text: prefix ? `${prefix}：${sentence}` : sentence,
           sourceLabel,
         });
       }

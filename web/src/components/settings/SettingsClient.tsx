@@ -30,7 +30,6 @@ import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -424,15 +423,12 @@ export function SettingsClient() {
           </div>
         </div>
 
-        {/* 个人 API 密钥配置（全部 10 家服务商含火山方舟 + 免费额度指南） */}
+        {/* 个人 API 密钥配置 */}
         <Card id="ai-config" className="scroll-mt-20">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <KeyRound className="size-4 text-primary" /> {API_KEY_FIRST_MENTION}配置
             </CardTitle>
-            <CardDescription>
-              完整支持全部 {PROVIDER_ORDER.length} 家主流模型服务商（含火山方舟 Coding Plan 与本机兼容接口）。
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="flex items-center justify-between">
@@ -499,8 +495,8 @@ export function SettingsClient() {
                     />
                     <p className="text-xs text-muted-foreground">
                       {provider === "openai-compatible"
-                        ? "由浏览器直接发起请求；如接入远程中转站，目标服务需允许浏览器直接访问。"
-                        : "预设服务商使用官方固定接口，经本站临时转发不留存；自定义服务请切换至「自定义兼容接口」。"}
+                        ? "浏览器直接请求你填写的地址；远程中转服务需支持浏览器直连。"
+                        : "使用官方接口，经本站中转且不保存记录；本机模型或中转站请切换至「自定义接口」。"}
                     </p>
                     {lanWarning && (
                       <p className="flex items-start gap-1 text-xs text-warning">
@@ -668,7 +664,7 @@ export function SettingsClient() {
                 className="flex w-full items-center justify-between text-left text-xs font-semibold text-foreground"
               >
                 <span>
-                  全部 {BYOK_FREE_QUOTA_GUIDES.length} 家支持服务商与免费额度领取指引（含火山方舟）
+                  {BYOK_FREE_QUOTA_GUIDES.length} 家服务商免费额度与获取指引
                 </span>
                 {showAllGuides ? (
                   <ChevronUp className="size-4 text-muted-foreground" />
@@ -737,9 +733,8 @@ export function SettingsClient() {
             <CardTitle className="flex items-center gap-2 text-base">
               <Gauge className="size-4 text-warning" /> 点评犀利度
             </CardTitle>
-            <CardDescription>点评只针对简历写法、结构与信息完整性，不评价个人能力。</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="space-y-2">
             <Select
               value={roastLevel}
               onValueChange={(v) => setRoastLevel(v as "mild" | "sharp")}
@@ -752,6 +747,9 @@ export function SettingsClient() {
                 <SelectItem value="sharp">犀利 · 直指问题（默认）</SelectItem>
               </SelectContent>
             </Select>
+            <p className="text-xs text-muted-foreground">
+              仅针对简历写法与结构提建议，不评价个人能力。
+            </p>
           </CardContent>
         </Card>
 
@@ -759,9 +757,6 @@ export function SettingsClient() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base">大模型功能状态</CardTitle>
-            <CardDescription>
-              基础编辑、12 套模板、本地七维体检、JD 关键词匹配与全部格式导出永久免费。
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {byokValid ? (
@@ -798,15 +793,12 @@ export function SettingsClient() {
           </CardContent>
         </Card>
 
-        {/* 匿名事件计数统计开关 */}
+        {/* 匿名功能次数统计开关 */}
         <Card id="analytics-setting" className="scroll-mt-20">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
-              <BarChart3 className="size-4 text-primary" /> 匿名事件计数统计
+              <BarChart3 className="size-4 text-primary" /> 匿名功能次数统计
             </CardTitle>
-            <CardDescription>
-              仅统计 11 项基础功能使用次数（如新建、体检、导出、分享），绝不采集简历正文、文档名或任何个人敏感信息。
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex items-center justify-between gap-4">
@@ -819,18 +811,18 @@ export function SettingsClient() {
                 onCheckedChange={(checked) => {
                   setAnalyticsEnabled(checked);
                   toast.success(
-                    checked ? "已开启匿名事件计数统计" : "已关闭匿名事件计数统计，后续不再发送计数请求"
+                    checked ? "已开启匿名次数统计" : "已关闭匿名次数统计，后续不再发送统计请求"
                   );
                 }}
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              关闭后立即生效，且同样遵循浏览器「请勿追踪」偏好。{" "}
+              仅记录 11 项基础操作次数，不含简历内容与个人信息；关闭后立即生效，且遵循浏览器「请勿追踪」设置。{" "}
               <Link
                 href="/privacy#analytics-catalog"
                 className="inline-flex items-center gap-1 text-primary hover:underline"
               >
-                <Lock className="size-3" aria-hidden /> 查看全部 11 项公示事件与发送记录
+                <Lock className="size-3" aria-hidden /> 查看 11 项统计明细与记录
               </Link>
             </p>
           </CardContent>
@@ -842,9 +834,6 @@ export function SettingsClient() {
             <CardTitle className="flex items-center gap-2 text-base">
               <DatabaseBackup className="size-4 text-primary" /> 数据备份与导入
             </CardTitle>
-            <CardDescription>
-              换设备或清理浏览器前可一键导出完整 JSON 备份；导入时支持自由选择新建、覆盖或合并模式。
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             <div className="flex flex-wrap gap-2">
@@ -878,7 +867,7 @@ export function SettingsClient() {
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              支持 Easy Resume 备份、标准 JSON Resume 与 LinkedIn JSON；导出文件不包含个人 API 密钥、当前浏览器的撤回权限和系统设置。
+              支持本工具备份文件、标准 JSON Resume 与 LinkedIn 导出文件；备份不含个人 API 密钥、分享撤回权限与界面偏好。
             </p>
           </CardContent>
         </Card>
@@ -889,7 +878,6 @@ export function SettingsClient() {
             <CardTitle className="flex items-center gap-2 text-base">
               <HeartHandshake className="size-4 text-success" /> {SPONSOR_INFO.freePromiseTitle}
             </CardTitle>
-            <CardDescription>{SPONSOR_INFO.freePromiseDescription}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3 text-xs leading-relaxed text-foreground/85">
             <ul className="space-y-1.5">
@@ -973,7 +961,7 @@ export function SettingsClient() {
                   pendingImport.reports.length > 0
                     ? `、${pendingImport.reports.length} 份首筛报告`
                     : ""
-                }。请选择如何写入本机：`}
+                }`}
             </DialogDescription>
           </DialogHeader>
 
@@ -984,17 +972,17 @@ export function SettingsClient() {
                   {
                     value: "create" as const,
                     title: "新建为独立简历",
-                    desc: "生成全新简历条目，完全保留本机已有简历不变。",
+                    desc: "作为新简历保存，不改动现有简历。",
                   },
                   {
                     value: "merge" as const,
                     title: "合并到已有简历（推荐）",
-                    desc: "保留现有非空字段与条目，仅补齐空白并增量合并去重后的新条目。",
+                    desc: "保留你已经填好的内容，只把空缺项和新经历补进去。",
                   },
                   {
                     value: "overwrite" as const,
                     title: "覆盖已有简历",
-                    desc: "用导入内容覆盖同编号或选定目标简历的正文，保留原有排版样式。",
+                    desc: "替换选定简历的正文内容，保留原有模板与排版。",
                   },
                 ] as const
               ).map((opt) => (

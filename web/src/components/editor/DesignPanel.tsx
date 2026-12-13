@@ -1,8 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { ChevronDown, Palette, RotateCcw, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ChevronDown, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -68,10 +67,10 @@ const DENSITY_PRESETS: Array<{
 ];
 
 const MODES = [
-  ["useIconMode", "图标模式", "基础信息以图标展示"],
-  ["centerSubtitle", "副标题居中", "角色与专业并排在标题行"],
-  ["flexibleHeaderLayout", "长标题模式", "标题取自然宽度，日期右对齐"],
-  ["autoOnePage", "自动一页纸", "整体缩放至单页（预览 / PDF）"],
+  ["useIconMode", "联系方式显示图标"],
+  ["centerSubtitle", "职位 / 专业与主标题同行"],
+  ["flexibleHeaderLayout", "长公司 / 学校名防折行"],
+  ["autoOnePage", "自动缩放为一页纸"],
 ] as const;
 
 /**
@@ -193,7 +192,7 @@ function AccentColorField() {
 
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs text-muted-foreground">强调色</Label>
+      <Label className="text-xs text-muted-foreground">主题色</Label>
       <div className="flex flex-wrap items-center gap-2">
         {ACCENT_PRESETS.map((c) => (
           <button
@@ -205,7 +204,7 @@ function AccentColorField() {
             }}
             className={cnRing(accent === c)}
             style={{ backgroundColor: c }}
-            aria-label={`强调色 ${c}`}
+            aria-label={`主题色 ${c}`}
           />
         ))}
         <input
@@ -214,7 +213,7 @@ function AccentColorField() {
           onChange={(e) => handleChange(e.target.value)}
           onBlur={flush}
           className="size-7 cursor-pointer rounded border border-border bg-transparent"
-          aria-label="自定义强调色"
+          aria-label="自定义主题色"
         />
       </div>
     </div>
@@ -248,8 +247,8 @@ function DesignControls() {
   let autoOnePageHint: string | null = null;
   if (pageInfo && pageInfo.pages > 1) {
     if (!l.autoOnePage) autoOnePageHint = `当前内容约 ${pageInfo.pages} 页`;
-    else if (pageInfo.clamped) autoOnePageHint = "缩放已达 60% 下限，仍有内容超出";
-    else autoOnePageHint = "已压缩至一页";
+    else if (pageInfo.clamped) autoOnePageHint = "已缩至最小可读比例，内容仍超出一页";
+    else autoOnePageHint = "已缩放为一页";
   }
 
   const currentTemplate = TEMPLATES.find((t) => t.id === resume.meta.templateId);
@@ -300,7 +299,7 @@ function DesignControls() {
       {/* 密度预设与一键恢复默认 */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <Label className="text-xs text-muted-foreground">排版密度预设</Label>
+          <Label className="text-xs text-muted-foreground">排版疏密</Label>
           <Button
             type="button"
             variant="ghost"
@@ -308,7 +307,7 @@ function DesignControls() {
             className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
             onClick={() => {
               setLayout({ ...DEFAULT_LAYOUT });
-              toast.success("已恢复默认排版参数");
+              toast.success("已恢复默认排版");
             }}
           >
             <RotateCcw className="size-3" /> 恢复默认
@@ -425,15 +424,12 @@ function DesignControls() {
           />
         )}
 
-        <div className="space-y-2 rounded-lg border border-border/60 p-2">
-          <Label className="text-xs font-medium">模式</Label>
-          {MODES.map(([key, label, hint]) => (
+        <div className="space-y-2.5 rounded-lg border border-border/60 p-2.5">
+          <Label className="text-xs font-medium">版式选项</Label>
+          {MODES.map(([key, label]) => (
             <div key={key} className="space-y-1">
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs">{label}</p>
-                  <p className="text-[11px] text-muted-foreground">{hint}</p>
-                </div>
+                <p className="text-xs text-foreground">{label}</p>
                 <Switch
                   checked={l[key]}
                   onCheckedChange={(v) => setLayout({ [key]: v })}
@@ -455,73 +451,4 @@ function DesignControls() {
 
 export function DesignSidebarControls() {
   return <DesignControls />;
-}
-
-export function DesignPanel({
-  open: openProp,
-  onOpenChange,
-}: {
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
-}) {
-  const [openState, setOpenState] = useState(false);
-  const open = openProp ?? openState;
-  const setOpen = useCallback(
-    (v: boolean | ((o: boolean) => boolean)) => {
-      const next = typeof v === "function" ? v(open) : v;
-      if (openProp === undefined) setOpenState(next);
-      onOpenChange?.(next);
-    },
-    [onOpenChange, open, openProp]
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, setOpen]);
-
-  return (
-    <>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={() => setOpen((o) => !o)}
-        aria-label="排版与模板设计"
-        title="模板与排版设计"
-        aria-expanded={open}
-        aria-controls="design-panel"
-        className="size-7 shrink-0 px-0 sm:h-8 sm:w-auto sm:px-2.5"
-      >
-        <Palette className="size-4" />
-        <span className="hidden sm:inline">设计</span>
-      </Button>
-
-      {open &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <aside
-            id="design-panel"
-            role="dialog"
-            aria-label="模板与排版"
-            className="animate-enter-slide-x fixed inset-x-0 top-14 z-40 h-[calc(100dvh-3.5rem)] w-full overflow-y-auto border-l border-border bg-background shadow-xl sm:left-auto sm:right-0 sm:max-w-[400px]"
-          >
-            <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-background/95 px-4 py-3 backdrop-blur">
-              <h2 className="text-sm font-semibold">模板与排版</h2>
-              <Button variant="ghost" size="icon" onClick={() => setOpen(false)} aria-label="关闭设计面板">
-                <X className="size-4" />
-              </Button>
-            </div>
-
-            <div className="p-4">
-              <DesignControls />
-            </div>
-          </aside>,
-          document.body
-        )}
-    </>
-  );
 }

@@ -20,7 +20,7 @@ export default function GlobalError({
 
   return (
     <html lang="zh-CN" style={{ colorScheme: "light dark" }}>
-      <title>出了点问题 · Easy Resume</title>
+      <title>页面加载异常 · Easy Resume</title>
       <body
         style={{
           margin: 0,
@@ -37,21 +37,9 @@ export default function GlobalError({
         }}
       >
         <main style={{ maxWidth: 420 }}>
-          <p style={{ fontSize: 40, lineHeight: 1, margin: 0 }}>😵</p>
-          <h1 style={{ fontSize: 20, marginTop: 16, marginBottom: 8 }}>
-            出了点问题
+          <h1 style={{ fontSize: 20, margin: 0 }}>
+            页面加载异常，本地简历数据未丢失
           </h1>
-          <p
-            style={{
-              fontSize: 14,
-              lineHeight: 1.7,
-              opacity: 0.75,
-              margin: 0,
-            }}
-          >
-            别慌——你的简历数据都保存在浏览器本地，不会因为这个错误丢一个字。
-            先重试一次，多半就能缓过来。
-          </p>
           <div
             style={{
               marginTop: 24,
@@ -86,7 +74,7 @@ export default function GlobalError({
                 textDecoration: "none",
               }}
             >
-              回我的简历
+              返回我的简历
             </a>
           </div>
         </main>

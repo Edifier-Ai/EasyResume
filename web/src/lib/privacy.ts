@@ -71,13 +71,13 @@ function endpointFor(
   if (mode === "demo") return "仅在当前浏览器运行（未发送网络请求）";
   if (mode === "analytics") {
     return skipped
-      ? "未发送网络请求（本次匿名计数已跳过）"
-      : "/api/events（仅累计事件次数，不含简历与个人信息）";
+      ? "未发送网络请求（本次匿名统计已跳过）"
+      : "/api/events（仅记录功能使用次数，不含简历与个人信息）";
   }
   if (mode === "proxy") return "旧版接口（已停用）";
   return provider === "openai-compatible"
-    ? "自定义兼容接口（浏览器直连）"
-    : `/api/llm → ${provider ?? "模型服务商"}（仅临时转发，不留存）`;
+    ? "自定义接口（浏览器直连）"
+    : `/api/llm → ${provider ?? "模型服务商"}（官方接口中转，不保存记录）`;
 }
 
 /** 面向用户的记录类型中文标签（去除技术黑话） */
@@ -131,13 +131,13 @@ export interface WorkspaceEventAuditInput {
   reason?: string;
 }
 
-/** 记录工作台纯计数匿名事件的上报或跳过留痕，供隐私检查器透明展示 */
+/** 记录工作台匿名功能次数统计的上报或跳过记录，供隐私检查器展示 */
 export function recordWorkspaceEventAudit(input: WorkspaceEventAuditInput): void {
   const skipped = input.status === "skipped";
   const payloadText = JSON.stringify({ event: input.event });
   const sentContent = skipped
-    ? `未发送任何数据（${input.reason ?? "已跳过"}）。原待计数事件：${payloadText}`
-    : `实际发送内容：${payloadText}（仅计白名单事件次数，不含简历正文、文档名、联系方式或个人标识）`;
+    ? `未发送任何数据（${input.reason ?? "已跳过"}）。跳过的统计项：${payloadText}`
+    : `实际发送内容：${payloadText}（仅记录基础功能使用次数，不含简历正文、文档名、联系方式或个人信息）`;
 
   recordLastAiRequest({
     at: new Date().toISOString(),

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, CalendarDays, ExternalLink, Lock, UserRound, FlaskConical, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { JsonLd, articleJsonLd } from "@/lib/jsonld";
+import { JsonLd, articleJsonLd, breadcrumbJsonLd } from "@/lib/jsonld";
 import { SITE_PROJECT_STORY_URL } from "@/lib/site";
 
 /**
@@ -20,7 +20,7 @@ export function ContentHero({
 }: {
   badge: string;
   title: string;
-  desc: string;
+  desc?: string;
   back?: { href: string; label: string };
 }) {
   return (
@@ -34,7 +34,7 @@ export function ContentHero({
         </Link>
         <Badge variant="secondary" className="mt-4">{badge}</Badge>
         <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
-        <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{desc}</p>
+        {desc ? <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{desc}</p> : null}
       </div>
     </div>
   );
@@ -56,11 +56,11 @@ export function SectionTitle({ children }: { children: React.ReactNode }) {
 export function Tldr({ children }: { children: React.ReactNode }) {
   return (
     <aside
-      aria-label="直接回答"
+      aria-label="核心结论"
       className="rounded-xl border border-primary/25 border-l-4 border-l-primary bg-primary/5 px-5 py-4"
     >
       <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-primary">
-        <Zap className="size-3.5" /> 直接回答
+        <Zap className="size-3.5" /> 核心结论
       </p>
       <p className="mt-2 leading-relaxed text-foreground/90">{children}</p>
     </aside>
@@ -77,7 +77,20 @@ export function Prose({ children }: { children: React.ReactNode }) {
   return <div className="space-y-4 leading-relaxed text-foreground/90">{children}</div>;
 }
 
-/** GEO 署名条：作者 / 更新时间 / 测试方法（E-E-A-T 信号） */
+function resolveBreadcrumbs(path: string, title: string): { name: string; path: string }[] {
+  const items: { name: string; path: string }[] = [{ name: "首页", path: "/" }];
+  if (path.startsWith("/guides/")) {
+    items.push({ name: "写作指南", path: "/guides" });
+  } else if (path.startsWith("/resume-templates/")) {
+    items.push({ name: "简历模板", path: "/resume-templates" });
+  } else if (path.startsWith("/resume-examples/")) {
+    items.push({ name: "简历范文", path: "/resume-examples" });
+  }
+  items.push({ name: title, path });
+  return items;
+}
+
+/** GEO 署名条：作者 / 更新时间 / 测试方法（E-E-A-T 信号 + Article & BreadcrumbList JSON-LD） */
 export function Byline({
   updated,
   method,
@@ -90,7 +103,7 @@ export function Byline({
   method?: React.ReactNode;
   author?: string;
   /**
-   * 传入即在署名条旁注入 Article JSON-LD（结构化数据统一出口）。
+   * 传入即在署名条旁注入 Article 与 BreadcrumbList JSON-LD（结构化数据统一出口）。
    * headline/path 与页面 H1、canonical 一致；datePublished/dateModified 用 updated。
    */
   article?: { title: string; path: string; desc?: string };
@@ -99,13 +112,18 @@ export function Byline({
     <>
       {article ? (
         <JsonLd
-          data={articleJsonLd({
-            headline: article.title,
-            description: article.desc,
-            author,
-            date: updated,
-            path: article.path,
-          })}
+          data={{
+            "@graph": [
+              articleJsonLd({
+                headline: article.title,
+                description: article.desc,
+                author,
+                date: updated,
+                path: article.path,
+              }),
+              breadcrumbJsonLd(resolveBreadcrumbs(article.path, article.title)),
+            ],
+          }}
         />
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 rounded-lg border border-border bg-muted/40 px-4 py-3 text-xs text-muted-foreground">
@@ -118,7 +136,7 @@ export function Byline({
           rel="author noopener noreferrer"
           className="inline-flex items-center gap-1.5 hover:text-foreground"
         >
-          <ExternalLink className="size-3.5" /> 项目与作者
+          <ExternalLink className="size-3.5" /> 开源与作者说明
         </a>
         <span className="inline-flex items-center gap-1.5">
           <CalendarDays className="size-3.5" /> 更新于 {updated}
@@ -136,8 +154,8 @@ export function Byline({
 
 /** 页底 CTA：导流到我的简历（支持携带 ?template= / ?example= 上下文） */
 export function ContentCta({
-  title = "现在，免费做一份能过筛的简历",
-  desc = "编辑器、12 套模板、本地七维体检与 PDF / DOCX / JSON / Markdown 导出永久免费；配置个人 API 密钥后可开启 5 种招聘视角首筛。",
+  title = "打开浏览器，免费制作简历",
+  desc,
   href = "/dashboard",
   buttonLabel = "免费制作简历",
 }: {
@@ -149,7 +167,7 @@ export function ContentCta({
   return (
     <div className="rounded-2xl border border-border bg-gradient-to-b from-muted/50 to-muted/20 p-8 text-center">
       <h2 className="text-2xl font-bold tracking-tight">{title}</h2>
-      <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">{desc}</p>
+      {desc ? <p className="mx-auto mt-2 max-w-xl text-sm text-muted-foreground">{desc}</p> : null}
       <Button size="lg" asChild className="mt-6 h-11 px-7 text-base">
         <Link href={href}>
           {buttonLabel} <ArrowRight className="size-4" />

@@ -23,6 +23,7 @@ export function PublicTemplatePreview({
 
   return (
     <div
+      aria-hidden="true"
       className={cn(
         "overflow-hidden rounded-lg border border-border/80 bg-muted/30 p-2",
         size === "detail" && "mx-auto max-w-[260px] shadow-md sm:mx-0",

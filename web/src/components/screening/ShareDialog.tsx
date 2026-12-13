@@ -458,7 +458,11 @@ export function ShareDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent busy={busy} className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        aria-describedby={undefined}
+        busy={busy}
+        className="max-h-[85vh] overflow-y-auto sm:max-w-lg"
+      >
         <DialogHeader>
           <DialogTitle className="flex flex-wrap items-center gap-2">
             {shareKind === "checkup" ? "分享本地体检报告卡" : "分享 5 种招聘视角首筛报告"}
@@ -587,7 +591,7 @@ export function ShareDialog({
                   className="flex cursor-pointer items-center gap-1.5 text-xs font-medium"
                 >
                   <ShieldCheck className="size-3.5 text-primary" />
-                  脱敏增强（隐藏联系方式与个人主页）
+                  隐藏联系方式与个人主页
                 </Label>
                 <Switch
                   id="share-hide-contact"
@@ -732,7 +736,7 @@ export function ShareDialog({
                             </div>
                           )}
                           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-                            “{r.roast}”
+                            「{r.roast}」
                           </p>
                         </>
                       )}
@@ -780,7 +784,7 @@ export function ShareDialog({
 
         {phase === "publishing" && (
           <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
-            <Loader2 className="size-4 animate-spin" /> 正在生成脱敏分享链接…
+            <Loader2 className="size-4 animate-spin" /> 正在生成分享链接…
           </div>
         )}
 
@@ -922,9 +926,9 @@ export function ShareDialog({
                     </div>
                     <p className="mt-1 text-[11px] text-muted-foreground">
                       {expired ? (
-                        <span>已过期并按承诺自动清理</span>
+                        <span>已到期自动删除</span>
                       ) : legacy ? (
-                        <span>早期短链接不支持手动撤回，到期后自动清理</span>
+                        <span>早期链接不支持手动撤回，到期自动删除</span>
                       ) : (
                         <span>
                           {new Date(rec.createdAt).toLocaleDateString("zh-CN")}{" "}

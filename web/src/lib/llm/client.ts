@@ -59,8 +59,8 @@ export function resumeToPromptText(resume: Resume): string {
  * BYOK 与代理两条路径同时生效（代理收到的 prompt 已在客户端组装）。
  */
 const TONE_INSTRUCTIONS: Record<RoastLevel, string> = {
-  mild: "语气要求（温和模式）：措辞克制，先肯定再建议，不使用嘲讽、挖苦或攻击性表达；只指出简历写法与信息缺失层面的问题。输出 JSON 的字段与格式保持不变。",
-  sharp: "语气要求（犀利模式）：犀利直接、一针见血，但只攻击简历写法，绝不攻击人。输出 JSON 的字段与格式保持不变。",
+  mild: "语气要求（温和模式）：措辞克制，既指出已有亮点也给出修改建议，不使用嘲讽、挖苦或攻击性表达；只指出简历写法与信息缺失层面的问题。输出 JSON 的字段与格式保持不变。",
+  sharp: "语气要求（犀利模式）：直指问题要害，不绕弯子，但只点评简历写法，绝不评价候选人个人。输出 JSON 的字段与格式保持不变。",
 };
 
 const SCREENING_PASS_SCORE = 70;
@@ -169,12 +169,12 @@ export function parseScreeningResult(
   try {
     obj = JSON.parse(text) as Partial<ScreeningResult>;
   } catch (err) {
-    throw new LlmError("parse", "模型返回的内容无法解析", { cause: err });
+    throw new LlmError("parse", "模型返回格式异常，请重试", { cause: err });
   }
   const rawScore = Number(obj.firstImpressionScore);
   if (obj.firstImpressionScore === undefined || obj.firstImpressionScore === null || !Number.isFinite(rawScore)) {
     // 缺分数时不能默默记成 0 分“未通过”，交给上层带纠错提示重试。
-    throw new LlmError("parse", "模型输出缺少第一印象分");
+    throw new LlmError("parse", "模型未返回完整评分，请重试");
   }
   const score = Math.max(0, Math.min(100, Math.round(rawScore)));
   const sections = validSectionIds(resumeText);
@@ -222,7 +222,7 @@ export function parseScreeningResult(
     (!hasVerifiableEvidence(roast, resumeText) ||
       !hasVerifiableEvidence(suggestionText, resumeText))
   ) {
-    throw new LlmError("parse", "模型点评包含无法在简历中核对的引用");
+    throw new LlmError("parse", "模型点评引用了简历之外的内容，请重试");
   }
 
   return {
@@ -290,7 +290,7 @@ export async function callByok(
         throw error;
       }
     }
-    throw new LlmError("parse", "模型输出连续两次未通过校验");
+    throw new LlmError("parse", "模型返回内容格式异常，请重试");
   } catch (error) {
     if (error instanceof ModelError) throw toLlmError(error);
     throw error;

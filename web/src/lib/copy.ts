@@ -36,27 +36,27 @@ export const KEY_REQUIRED_FEATURES: readonly KeyRequiredFeature[] = [
   {
     id: "deep-checkup",
     name: "深度体检",
-    summary: "结合简历逐字原文，补充岗位定位、经历叙事与招聘风险诊断",
+    summary: "通读整份简历，检查岗位方向是否匹配、经历写得有没有说服力",
   },
   {
     id: "coach-chat",
     name: "对话改写",
-    summary: "先通过多轮追问补齐事实细节，再输出可逐条审阅对比的改写建议",
+    summary: "一问一答补齐项目细节，生成修改前后对比清晰的改写稿",
   },
   {
     id: "jd-semantic",
     name: "JD 语义分析",
-    summary: "区分目标岗位必须项与加分项，识别语义差距并给出针对性改写",
+    summary: "拆解岗位硬性要求与加分项，找出简历漏写的能力点并给出改法",
   },
   {
     id: "hr-screening",
     name: "5 种招聘视角首筛与追问",
-    summary: "模拟 5 种招聘视角快速首筛，并展开二、三轮深度追问演练",
+    summary: "模拟 5 类招聘视角给简历打分点评，支持二、三轮面试追问",
   },
   {
     id: "application-kit",
     name: "求职配套文案与双语翻译",
-    summary: "生成打招呼、求职信、自我介绍、投递邮件及中英双语简历译本",
+    summary: "生成求职打招呼、求职信、自我介绍、投递邮件与中英双语译本",
   },
 ] as const;
 
@@ -77,7 +77,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "deepseek",
     name: "DeepSeek（深度求索）",
-    freeQuotaSummary: "按量计费价格低廉，注册充值 ¥1 即可完成数十次 5 视角首筛",
+    freeQuotaSummary: "按量计费，注册充值 ¥1 够跑几十次 5 视角首筛",
     estimatedCostPerScreening: "约 ¥0.01–0.03 / 次",
     recommendedModel: "deepseek-chat",
     docsUrl: "https://platform.deepseek.com/api_keys",
@@ -92,7 +92,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "siliconflow",
     name: "硅基流动（SiliconFlow）",
-    freeQuotaSummary: "新用户注册赠送体验额度，多款开源模型长期提供免费调用档位",
+    freeQuotaSummary: "新用户注册送体验额度，多款开源模型可免费调用",
     estimatedCostPerScreening: "免费额度内 ¥0，超额约 ¥0.01–0.03 / 次",
     recommendedModel: "Qwen/Qwen2.5-72B-Instruct",
     docsUrl: "https://cloud.siliconflow.cn/account/ak",
@@ -107,7 +107,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "zhipu",
     name: "智谱清言（GLM）",
-    freeQuotaSummary: "glm-4-flash 模型提供免费调用额度，零成本即可先试跑",
+    freeQuotaSummary: "glm-4-flash 模型免费开放，不用充值就能试跑",
     estimatedCostPerScreening: "glm-4-flash 免费，高阶模型约 ¥0.02–0.05 / 次",
     recommendedModel: "glm-4-flash",
     docsUrl: "https://open.bigmodel.cn/usercenter/apikeys",
@@ -122,7 +122,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "dashscope",
     name: "阿里云百炼（通义千问）",
-    freeQuotaSummary: "新开通百炼服务可领取各主力模型百万级免费 Token 体验包",
+    freeQuotaSummary: "新开通百炼服务可领百万 Token 免费体验额度",
     estimatedCostPerScreening: "体验包内 ¥0，超额约 ¥0.01–0.04 / 次",
     recommendedModel: "qwen-plus",
     docsUrl: "https://bailian.console.aliyun.com/",
@@ -136,7 +136,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "moonshot",
     name: "Kimi（Moonshot）",
-    freeQuotaSummary: "新注册账号赠送体验代金券，适合长简历与整段 JD 分析",
+    freeQuotaSummary: "新注册账号送体验额度，适合长简历与整篇岗位要求分析",
     estimatedCostPerScreening: "体验金内 ¥0，常规约 ¥0.02–0.06 / 次",
     recommendedModel: "moonshot-v1-8k",
     docsUrl: "https://platform.moonshot.cn/console/api-keys",
@@ -150,7 +150,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "openai",
     name: "OpenAI（GPT）",
-    freeQuotaSummary: "需在官方账户充值后按量计费，英文与双语简历改写表现稳定",
+    freeQuotaSummary: "官方账户充值后按量计费，英文与双语简历改写稳定",
     estimatedCostPerScreening: "约 $0.005–0.02 / 次（gpt-4.1-mini）",
     recommendedModel: "gpt-4.1-mini",
     docsUrl: "https://platform.openai.com/api-keys",
@@ -164,7 +164,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "gemini",
     name: "Google Gemini",
-    freeQuotaSummary: "Google AI Studio 提供免费调用层（带速率限制），适合快速试用",
+    freeQuotaSummary: "Google AI Studio 提供免费调用额度（有频率限制），适合日常自查",
     estimatedCostPerScreening: "免费层 $0，付费层约 $0.003–0.015 / 次",
     recommendedModel: "gemini-2.5-flash",
     docsUrl: "https://aistudio.google.com/apikey",
@@ -179,7 +179,7 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   {
     provider: "anthropic",
     name: "Anthropic（Claude）",
-    freeQuotaSummary: "按量计费，在复杂经历推理与细粒度文字改写上表现突出",
+    freeQuotaSummary: "按量计费，梳理复杂项目经历与逐句文字润色效果扎实",
     estimatedCostPerScreening: "约 $0.02–0.08 / 次",
     recommendedModel: "claude-opus-5-5",
     docsUrl: "https://console.anthropic.com/settings/keys",
@@ -206,16 +206,16 @@ export const BYOK_FREE_QUOTA_GUIDES: readonly ByokFreeQuotaGuide[] = [
   },
   {
     provider: "openai-compatible",
-    name: "自定义兼容接口（本机 Ollama / 中转服务）",
-    freeQuotaSummary: "接入本机 Ollama 或 LM Studio 完全免费，数据全程不离开个人电脑",
+    name: "自定义接口（本机 Ollama / 第三方中转）",
+    freeQuotaSummary: "连接电脑本机 Ollama 或 LM Studio 完全免费，数据不出本机",
     estimatedCostPerScreening: "本机模型 ¥0（仅消耗本地算力）",
     recommendedModel: "qwen2.5:14b",
     docsUrl: "https://ollama.com",
     guideUrl: "https://ollama.com",
     steps: [
-      "在本机安装 Ollama 或准备兼容 OpenAI 对话协议的接口地址",
-      "接口地址填写如 http://localhost:11434/v1，模型填写已拉取的模型名",
-      "本机模型密钥栏可填写任意非空占位字符，直接测试连接",
+      "在电脑上安装 Ollama，或准备好第三方中转接口地址",
+      "接口地址填如 http://localhost:11434/v1，模型名填已下载的模型",
+      "本机模型无需密钥，在密钥栏随便填几个字母即可测试连接",
     ],
   },
 ] as const;
@@ -244,18 +244,18 @@ export interface SponsorInfo {
 export const SPONSOR_INFO: SponsorInfo = {
   freePromiseTitle: "核心功能与全部导出永久免费",
   freePromiseDescription:
-    "Easy Resume 不设会员墙、不加水印、不自动续费。基础编辑、体检、匹配、投递管理与全部导出格式长期免费开放；模型能力采用自备个人 API 密钥模式，费用直接透明结算给所选模型服务商。",
+    "Easy Resume 不设会员墙、不加水印、不自动续费。在线编辑、体检、岗位匹配、投递看板与全部导出格式长期免费；AI 功能使用你自己的 API 密钥，按量直接与模型服务商结算。",
   freeCapabilities: [
-    "在线简历编辑与 12 套原创模板一键切换",
-    "本地七维简历体检与 JD 关键词覆盖分析",
+    "在线简历编辑，12 套原创模板随时切换",
+    "本地七维简历体检与岗位 JD 关键词匹配",
     "无水印导出 PDF、Word（DOCX）、JSON 与 Markdown",
-    "多版本管理、按 JD 派生对比与本地投递看板",
-    "PDF / 粘贴文本导入与扫描件本地识别",
+    "多版本管理、岗位定制版对比与本地投递看板",
+    "旧 PDF（含扫描件识别）与纯文本一键导入",
   ],
   supportTitle: "开源项目与社区支持",
   supportDescription:
-    "如果 Easy Resume 帮你拿到了面试，欢迎把工具分享给正在求职的朋友、反馈使用问题，或通过项目主页了解后续开发计划与赞助方式。",
+    "如果这份工具帮到了你的求职，欢迎分享给正在找工作的朋友、反馈使用问题，或在项目主页查看开发计划与赞助方式。",
   projectStoryUrl: "https://summer2077.com/projects/easy-resume/",
   sponsorNote:
-    "所有赞助均用于承担公开站点服务器与域名维护成本，绝不向基础功能或导出格式加锁。",
+    "赞助仅用于承担服务器与域名费用，基础功能与导出格式永久免费。",
 };

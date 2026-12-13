@@ -376,7 +376,7 @@ export function HomeClient() {
         if (cancelled) return;
         setError(
           isDbUnavailable(err)
-            ? "浏览器本地存储暂不可用（可能是无痕模式或存储限制）。数据未丢失，恢复后请点击重试。"
+            ? "当前浏览器无法读取本地存储，请退出无痕模式后重试。"
             : "简历列表读取失败，请重试。"
         );
         setLoading(false);
@@ -474,15 +474,15 @@ export function HomeClient() {
       });
       void trackWorkspaceEvent("resume_created");
       setForkTarget(null);
-      toast.success(`已派生岗位定制版「${resumeDisplayName(forked)}」`);
+      toast.success(`已创建岗位定制版「${resumeDisplayName(forked)}」`);
       if (openAfterFork) {
         openResume(forked, true);
       } else {
         bumpReload();
       }
     } catch (err) {
-      console.warn("[dashboard] 按 JD 派生版本失败", err);
-      toast.error("派生版本失败，请稍后重试");
+      console.warn("[dashboard] 创建岗位定制版失败", err);
+      toast.error("创建定制版失败，请稍后重试");
     } finally {
       setForking(false);
     }
@@ -597,7 +597,7 @@ export function HomeClient() {
       }, UNDO_WINDOW_MS);
       pendingDeletes.set(target.id, { resume: snapshot, timer });
       const tid = toast.success(`已删除「${target.name}」`, {
-        description: "6 秒内可撤销，窗口结束才彻底删除",
+        description: "6 秒内可点击撤销恢复",
         duration: UNDO_WINDOW_MS,
         action: {
           label: "撤销",
@@ -724,12 +724,6 @@ export function HomeClient() {
         {/* Hero */}
         <FadeIn className="mb-8 text-center">
           <h1 className="text-3xl font-bold tracking-tight">我的简历</h1>
-          <p className="mt-2 text-sm text-foreground/80">
-            编辑排版、12 套模板、本地七维体检与全格式导出永久免费。
-          </p>
-          <p className="mt-1 text-sm text-foreground/80">
-            配置个人 API 密钥（API Key）后，可开启 5 种招聘视角首筛、深度体检与对话改写。
-          </p>
           {activeTab === "resumes" && summaries.length > 0 && (
             <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
               <Button size="lg" onClick={(e) => openCreateDialog(e, "blank")}>
@@ -743,7 +737,7 @@ export function HomeClient() {
                   setImportOpen(true);
                 }}
               >
-                <FileUp className="size-4" /> 导入旧简历 / JSON
+                <FileUp className="size-4" /> 导入旧简历
               </Button>
               <Button size="lg" variant="outline" onClick={handleSample}>
                 <Sparkles className="size-4" /> 用示例体验
@@ -821,9 +815,9 @@ export function HomeClient() {
             className="mb-6 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
             role="status"
           >
-            <p className="font-medium text-warning-foreground">当前为临时体验模式</p>
+            <p className="font-medium text-warning-foreground">当前浏览器无法持久保存数据</p>
             <p className="mt-1 text-foreground/80">
-              当前浏览器限制了本地保存功能，刷新或关闭页面后修改会丢失；请换用常规窗口或导出 JSON 备份。
+              刷新或关闭页面后修改会丢失，请退出无痕模式或及时导出备份文件。
             </p>
           </div>
         )}
@@ -906,10 +900,7 @@ export function HomeClient() {
           </div>
         ) : summaries.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-border bg-muted/20 p-12 text-center">
-            <p className="font-medium text-foreground">还没有简历，选一种方式立即开始</p>
-            <p className="mt-1 text-sm text-foreground/80">
-              支持从空白新建、导入已有 PDF / 文本 / JSON，或先载入官方范文体验体检流程。
-            </p>
+            <p className="font-medium text-foreground">还没有简历，选择一种方式开始</p>
             <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
               <Button onClick={(e) => openCreateDialog(e, "blank")}>
                 <Plus className="size-4" /> 新建简历
@@ -921,7 +912,7 @@ export function HomeClient() {
                   setImportOpen(true);
                 }}
               >
-                <FileUp className="size-4" /> 导入旧简历 / JSON
+                <FileUp className="size-4" /> 导入旧简历
               </Button>
               <Button variant="outline" onClick={handleSample}>
                 <Sparkles className="size-4" /> 用示例体验
@@ -992,7 +983,7 @@ export function HomeClient() {
                               <MoreHorizontal className="size-4" />
                             </Button>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end">
+                          <DropdownMenuContent align="end" className="w-44">
                             <DropdownMenuItem onClick={() => router.push(`/editor/${s.id}`)}>
                               <FileText className="size-4" /> 打开编辑
                             </DropdownMenuItem>
@@ -1016,7 +1007,7 @@ export function HomeClient() {
                               <Copy className="size-4" /> 复制副本
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => openForkDialog(s)}>
-                              <GitBranchPlus className="size-4" /> 按 JD 派生版本
+                              <GitBranchPlus className="size-4" /> 创建岗位定制版
                             </DropdownMenuItem>
                             {summaries.length > 1 && (
                               <DropdownMenuItem
@@ -1036,7 +1027,7 @@ export function HomeClient() {
                               <FileDown className="size-4" /> 导出 PDF
                             </DropdownMenuItem>
                             <DropdownMenuItem onClick={() => void exportBackup(s.id)}>
-                              <FileJson className="size-4" /> 导出 JSON
+                              <FileJson className="size-4" /> 导出备份文件
                             </DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem
@@ -1134,7 +1125,7 @@ export function HomeClient() {
         openerRef={createOpenerRef}
       />
 
-      {/* 按 JD 派生定制版本 */}
+      {/* 创建岗位定制版简历 */}
       <Dialog
         open={Boolean(forkTarget)}
         onOpenChange={(v) => {
@@ -1145,10 +1136,10 @@ export function HomeClient() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <GitBranchPlus className="size-4 text-primary" />
-              按 JD 派生定制版本
+              创建岗位定制版简历
             </DialogTitle>
             <DialogDescription>
-              基于「{forkTarget?.name}」生成独立副本，保留原简历不变；后续可随时对比版本差异。
+              独立新副本，不改动原简历
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -1168,18 +1159,18 @@ export function HomeClient() {
                   id="fork-role"
                   value={forkRole}
                   onChange={(e) => setForkRole(e.target.value)}
-                  placeholder="例：2026 届前端工程师"
+                  placeholder="例：2026 届产品运营 / 前端开发"
                 />
               </div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="fork-jd">目标岗位 JD（选填，将同步到新简历的 JD 匹配面板）</Label>
+              <Label htmlFor="fork-jd">目标岗位要求（选填）</Label>
               <Textarea
                 id="fork-jd"
                 rows={4}
                 value={forkJdText}
                 onChange={(e) => setForkJdText(e.target.value)}
-                placeholder="粘贴目标岗位职责与任职要求，派生后进入编辑器可直接核对关键词匹配…"
+                placeholder="粘贴岗位职责与任职要求，进入编辑器可直接核对关键词匹配…"
               />
             </div>
           </div>
@@ -1188,10 +1179,10 @@ export function HomeClient() {
               取消
             </Button>
             <Button variant="outline" disabled={forking} onClick={() => void submitFork(false)}>
-              仅派生到列表
+              仅创建
             </Button>
             <Button disabled={forking} onClick={() => void submitFork(true)}>
-              派生并打开编辑
+              创建并编辑
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1222,13 +1213,10 @@ export function HomeClient() {
       >
         <DialogContent busy={deleting} className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>删除这份简历？</DialogTitle>
-            <DialogDescription>
-              {deleteTarget
-                ? `「${deleteTarget.name}」· 更新于 ${timeAgo(deleteTarget.updatedAt)}。`
-                : ""}
-              删除后 6 秒内可撤销，窗口结束将彻底删除。也可先导出 JSON 备份。
-            </DialogDescription>
+            <DialogTitle>
+              删除{deleteTarget ? `「${deleteTarget.name}」` : "这份简历"}？
+            </DialogTitle>
+            <DialogDescription>删除后 6 秒内可撤销</DialogDescription>
           </DialogHeader>
           <div className="-mt-2">
             <Button
@@ -1237,7 +1225,7 @@ export function HomeClient() {
               disabled={deleting}
               onClick={() => deleteTarget && void exportBackup(deleteTarget.id)}
             >
-              <Download className="size-4" /> 导出 JSON 备份
+              <Download className="size-4" /> 导出备份文件
             </Button>
           </div>
           <DialogFooter>
@@ -1256,9 +1244,7 @@ export function HomeClient() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>修改文档名</DialogTitle>
-            <DialogDescription>
-              仅用于我的简历列表识别，不会改动简历正文或导出文件里的个人姓名。
-            </DialogDescription>
+            <DialogDescription>不影响简历正文中的姓名</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="resume-rename">文档名</Label>
@@ -1267,7 +1253,7 @@ export function HomeClient() {
               value={renameValue}
               onChange={(e) => setRenameValue(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void submitRename()}
-              placeholder="例：2026 届前端应届生-秋招投递版"
+              placeholder="例：2026 届秋招通用版 / 产品运营版"
               autoFocus
             />
           </div>
@@ -1285,9 +1271,7 @@ export function HomeClient() {
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>管理投递标签</DialogTitle>
-            <DialogDescription>
-              用逗号或空格分隔多个标签（最多 6 个），便于按岗位或投递批次筛选。
-            </DialogDescription>
+            <DialogDescription>顿号或空格分隔，最多 6 个</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <Label htmlFor="resume-tags">标签</Label>
@@ -1296,7 +1280,7 @@ export function HomeClient() {
               value={tagInput}
               onChange={(e) => setTagInput(e.target.value)}
               onKeyDown={(e) => e.key === "Enter" && void submitTags()}
-              placeholder="例：前端、秋招、应届生"
+              placeholder="例：秋招、运营、互联网"
               autoFocus
             />
           </div>

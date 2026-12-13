@@ -13,14 +13,14 @@ const PHONE_RE = /^(\+?[\d][\d\s-]{5,14}[\d])$/;
 export function validateEmail(value: string): string | null {
   const v = value.trim();
   if (!v) return null;
-  if (!EMAIL_RE.test(v)) return "邮箱格式看起来不对，例：name@example.com";
+  if (!EMAIL_RE.test(v)) return "邮箱格式有误，例：name@example.com";
   return null;
 }
 
 export function validatePhone(value: string): string | null {
   const v = value.trim();
   if (!v) return null;
-  if (!PHONE_RE.test(v)) return "电话格式看起来不对，例：138 0000 0000";
+  if (!PHONE_RE.test(v)) return "电话号码格式有误，例：138 0000 0000";
   return null;
 }
 
@@ -34,6 +34,6 @@ export function validateDateRange(start?: string, end?: string): string | null {
   if (!s || !e) return null;
   // 只接受 YYYY-MM（month input 的标准输出），宽松放行其余格式
   if (!/^\d{4}-\d{2}$/.test(s) || !/^\d{4}-\d{2}$/.test(e)) return null;
-  if (e < s) return "结束时间早于开始时间，检查一下";
+  if (e < s) return "结束时间早于开始时间，请核对";
   return null;
 }

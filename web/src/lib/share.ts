@@ -89,10 +89,10 @@ export function getShareToneCopy(options?: {
   const level = options?.roastLevel ?? "standard";
   if (level === "mild") {
     return {
-      pageHeading: "这份简历，收获了 5 种招聘视角的温和建议",
+      pageHeading: "这份简历的 5 种招聘视角温和建议",
       subtitle: "Easy Resume · 5 种招聘视角首筛",
-      imageTitle: "我的简历，收获了 5 种招聘视角的温和建议",
-      cardTitle: "5 种招聘视角 · 温和复盘报告",
+      imageTitle: "我的简历 · 5 种招聘视角温和建议",
+      cardTitle: "5 种招聘视角 · 温和建议报告",
       quoteLabel: "代表建议摘录",
       previewBadge,
       ctaLabel,
@@ -100,9 +100,9 @@ export function getShareToneCopy(options?: {
   }
   if (level === "sharp") {
     return {
-      pageHeading: "这份简历，接受了 5 种招聘视角的犀利点评",
+      pageHeading: "这份简历的 5 种招聘视角犀利点评",
       subtitle: "Easy Resume · 5 种招聘视角首筛",
-      imageTitle: "我的简历，接受了 5 种招聘视角的犀利点评",
+      imageTitle: "我的简历 · 5 种招聘视角犀利点评",
       cardTitle: "5 种招聘视角 · 犀利首筛报告",
       quoteLabel: "犀利点评摘录",
       previewBadge,
@@ -110,9 +110,9 @@ export function getShareToneCopy(options?: {
     };
   }
   return {
-    pageHeading: "这份简历，完成了 5 种招聘视角首筛评估",
+    pageHeading: "这份简历的 5 种招聘视角首筛报告",
     subtitle: "Easy Resume · 5 种招聘视角首筛",
-    imageTitle: "我的简历，完成了 5 种招聘视角首筛评估",
+    imageTitle: "我的简历 · 5 种招聘视角首筛报告",
     cardTitle: "5 种招聘视角 · 首筛评估报告",
     quoteLabel: "重点点评摘录",
     previewBadge,
@@ -336,13 +336,13 @@ export async function revokeShare(code: string, signal?: AbortSignal): Promise<v
 
 export function publishErrorMessage(err: unknown): string {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
-    return "当前离线。分享需要联网发布快照，连上网络后点“重试”。";
+    return "当前网络未连接。公开分享需联网生成链接，恢复网络后请点击「重试」。";
   }
   const msg = err instanceof Error ? err.message : "";
   if (err instanceof TypeError || /fetch|network|load failed/i.test(msg)) {
-    return "网络不通，检查一下连接后点“重试”。";
+    return "网络连接失败，请检查网络后点击「重试」。";
   }
-  return "发布失败（服务暂时不可用），点“重试”再试一次。";
+  return "分享服务暂时不可用，请点击「重试」再试一次。";
 }
 
 export function shareUrl(code: string): string {
@@ -564,7 +564,7 @@ export async function generateShareImage(
       ctx.font = `26px ${FONT}`;
       ctx.fillStyle = "#94a3b8";
       const maxRoastWidth = W - 90 - 130 - 184;
-      const roast = truncateToWidth(ctx, `“${r.roast}”`, maxRoastWidth);
+      const roast = truncateToWidth(ctx, `「${r.roast}」`, maxRoastWidth);
       ctx.fillText(roast, 184, y + 100);
 
       ctx.font = "bold 44px sans-serif";
@@ -615,7 +615,7 @@ export async function generateShareImage(
       : "Easy Resume";
   ctx.font = `22px ${FONT}`;
   ctx.fillStyle = "rgba(255,255,255,0.35)";
-  ctx.fillText(`${origin} · 本地优先 · 模拟视角仅供参考`, 60, H - 14);
+  ctx.fillText(`${origin} · 数据仅存本地浏览器 · 模拟视角仅供参考`, 60, H - 14);
 
   if (isPreview) {
     ctx.save();

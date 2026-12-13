@@ -141,13 +141,13 @@ export function evaluateCompleteness(
       ok: Boolean(clean(facts.basics.name)),
       points: 35,
       severity: "error" as const,
-      message: "姓名为空；投递前请补充用于识别候选人的姓名",
+      message: "尚未填写姓名，投递前请补齐",
     },
     {
       ok: Boolean(clean(facts.basics.label)),
       points: 35,
       severity: "warn" as const,
-      message: "求职目标/职位为空；招聘方无法快速判断投递方向",
+      message: "尚未填写求职意向，建议写明应聘岗位",
     },
     {
       ok: Boolean(
@@ -156,7 +156,7 @@ export function evaluateCompleteness(
       ),
       points: 30,
       severity: "error" as const,
-      message: "缺少可见的邮箱或电话；至少保留一种招聘方可联系的方式",
+      message: "未显示邮箱或电话，请至少保留一种常用联系方式",
     },
   ];
   const basicScore = basicRequirements.reduce(
@@ -187,7 +187,7 @@ export function evaluateCompleteness(
   if (!hasCoreContent) {
     issues.push({
       severity: "error",
-      message: "未发现可投递的教育、工作或项目条目；至少补充一类真实经历",
+      message: "尚未填写教育、工作或项目经历，请至少补充一段经历",
       penalty: contributionPenalty(
         100,
         config.coreWeight + config.itemWeight,
@@ -200,7 +200,7 @@ export function evaluateCompleteness(
         ok: Boolean(clean(section.title)),
         issue: {
           severity: "warn",
-          message: "有一个核心模块缺少标题，请补充明确的模块名称",
+          message: "有模块未填写标题，请补上模块名称",
           targetSectionId: section.id,
         },
       });
@@ -208,7 +208,7 @@ export function evaluateCompleteness(
         ok: section.visibleItemCount > 0,
         issue: {
           severity: "warn",
-          message: `「${clean(section.title) || "核心模块"}」当前可见但没有可展示条目`,
+          message: `「${clean(section.title) || "该模块"}」下还没有内容，可补充经历或隐藏该模块`,
           targetSectionId: section.id,
         },
       });
@@ -224,7 +224,7 @@ export function evaluateCompleteness(
         ok: Boolean(clean(item.heading)),
         issue: {
           severity: "error",
-          message: `「${clean(item.sectionTitle) || "核心模块"}」中有条目缺少名称`,
+          message: `「${clean(item.sectionTitle) || "该模块"}」中有经历未填写公司、学校或项目名称`,
           highlight: evidenceAnchor(item.text),
           ...target,
         },
@@ -235,7 +235,7 @@ export function evaluateCompleteness(
           ok: Boolean(clean(item.subheading)),
           issue: {
             severity: "warn",
-            message: `「${label}」缺少职位/角色，招聘方无法确认这段经历中的身份`,
+            message: `「${label}」未填写职位/角色，建议补上当时担任的岗位`,
             highlight: evidenceAnchor(item.text),
             ...target,
           },
@@ -244,7 +244,7 @@ export function evaluateCompleteness(
           ok: Boolean(clean(item.start)),
           issue: {
             severity: "warn",
-            message: `「${label}」缺少开始时间，时间线信息不完整`,
+            message: `「${label}」未填写开始时间`,
             highlight: evidenceAnchor(item.text),
             ...target,
           },
@@ -253,7 +253,7 @@ export function evaluateCompleteness(
           ok: Boolean(clean(item.text)),
           issue: {
             severity: "error",
-            message: `「${label}」缺少工作内容，无法了解具体动作与产出`,
+            message: `「${label}」尚未填写工作内容`,
             ...target,
           },
         });
@@ -264,7 +264,7 @@ export function evaluateCompleteness(
           ok: Boolean(clean(item.text)),
           issue: {
             severity: "error",
-            message: `「${label}」缺少项目正文，无法了解任务、动作与结果`,
+            message: `「${label}」尚未填写项目内容`,
             ...target,
           },
         });
@@ -275,7 +275,7 @@ export function evaluateCompleteness(
           ok: Boolean(clean(item.major)),
           issue: {
             severity: "warn",
-            message: `「${label}」缺少专业信息`,
+            message: `「${label}」未填写专业名称`,
             highlight: evidenceAnchor(item.text),
             ...target,
           },
@@ -284,7 +284,7 @@ export function evaluateCompleteness(
           ok: Boolean(clean(item.degree)),
           issue: {
             severity: "warn",
-            message: `「${label}」缺少学历/学位信息`,
+            message: `「${label}」未填写学历（如本科、硕士）`,
             highlight: evidenceAnchor(item.text),
             ...target,
           },
@@ -293,7 +293,7 @@ export function evaluateCompleteness(
           ok: Boolean(clean(item.start)),
           issue: {
             severity: "warn",
-            message: `「${label}」缺少入学时间，教育时间线不完整`,
+            message: `「${label}」未填写起止时间`,
             highlight: evidenceAnchor(item.text),
             ...target,
           },
@@ -328,12 +328,12 @@ export function evaluateCompleteness(
   ]);
   const summary =
     issues.length === 0
-      ? "姓名、求职目标、联系方式与核心条目字段齐全"
+      ? "姓名、求职意向、联系方式与主要经历要素均已填齐"
       : score >= 75
-        ? `基础结构较完整，仍有 ${issues.length} 项客观字段待补`
+        ? `主要信息已具备，还有 ${issues.length} 项基础字段待补齐`
         : score >= 50
-          ? `有 ${issues.length} 项关键信息缺失，建议投递前补齐`
-          : "核心投递信息不完整，先补齐真实字段再做表达优化";
+          ? `有 ${issues.length} 项基础信息未填，建议投递前补齐`
+          : "姓名、联系方式或主要经历尚未填完，建议补齐后再润色措辞";
 
   return {
     score,
@@ -371,7 +371,7 @@ export function evaluateReadability(
       localPenalty,
       issue: {
         severity: facts.layout.fontSize < 10 ? "error" : "warn",
-        message: `正文字号为 ${facts.layout.fontSize}px，低于 ${config.minFontSize}px 的可读下限`,
+        message: `正文字号为 ${facts.layout.fontSize}px，小于推荐的 ${config.minFontSize}px，阅读偏费力`,
         quickFix: {
           kind: "layout",
           label: `调大正文字号至 ${config.minFontSize}px`,
@@ -387,7 +387,7 @@ export function evaluateReadability(
       localPenalty,
       issue: {
         severity: "warn",
-        message: `行高为 ${facts.layout.lineHeight.toFixed(2)}，文字行距过密`,
+        message: `行高为 ${facts.layout.lineHeight.toFixed(2)}，上下行贴得太近`,
         quickFix: {
           kind: "layout",
           label: `放宽行高至 ${config.minLineHeight.toFixed(2)}`,
@@ -403,7 +403,7 @@ export function evaluateReadability(
       localPenalty,
       issue: {
         severity: "warn",
-        message: `页边距为 ${facts.layout.pageMargin}px，正文离页面边缘过近`,
+        message: `页边距为 ${facts.layout.pageMargin}px，文字太贴近纸张边缘`,
         quickFix: {
           kind: "layout",
           label: `增大页边距至 ${config.minPageMargin}px`,
@@ -438,7 +438,7 @@ export function evaluateReadability(
       localPenalty,
       issue: {
         severity: "warn",
-        message: "模块标题字号小于正文字号，信息层级不易扫描",
+        message: "模块标题字号小于正文，分块不明显",
         quickFix: {
           kind: "layout",
           label: `调整模块标题字号至 ${targetHeaderSize}px`,
@@ -458,7 +458,7 @@ export function evaluateReadability(
       localPenalty,
       issue: {
         severity: "warn",
-        message: "模块标题字号小于条目标题字号，主次层级不清晰",
+        message: "模块标题字号小于条目标题，主次不够分明",
         quickFix: {
           kind: "layout",
           label: `调整模块标题字号至 ${targetHeaderSize}px`,
@@ -475,7 +475,7 @@ export function evaluateReadability(
       localPenalty,
       issue: {
         severity: "warn",
-        message: "条目标题字号小于正文字号，经历名称不易被快速识别",
+        message: "条目标题字号小于正文，公司或项目名不够醒目",
         quickFix: {
           kind: "layout",
           label: `调整条目标题字号至 ${targetSubheaderSize}px`,
@@ -499,7 +499,7 @@ export function evaluateReadability(
       localPenalty,
       issue: {
         severity: "warn",
-        message: "模块间距不大于段落间距，不同模块之间缺少清晰分隔",
+        message: "模块间距不大于段落间距，不同模块容易连成一片",
         quickFix: {
           kind: "layout",
           label:
@@ -562,7 +562,7 @@ export function evaluateReadability(
         localPenalty,
         issue: {
           severity: "error",
-          message: `「${label}」存在 ${longestLength} 字的超长单段，建议按动作或结果拆分`,
+          message: `「${label}」有 ${longestLength} 字的超长单段，建议分点列出`,
           ...target,
         },
       });
@@ -573,7 +573,7 @@ export function evaluateReadability(
         localPenalty,
         issue: {
           severity: "warn",
-          message: `「${label}」单段达到 ${longestLength} 字，重点不易快速扫描`,
+          message: `「${label}」单段有 ${longestLength} 字，拆成 2–3 条要点会更易读`,
           ...target,
         },
       });
@@ -586,7 +586,7 @@ export function evaluateReadability(
         localPenalty,
         issue: {
           severity: "error",
-          message: `「${label}」单条正文约 ${compactLength} 字，信息密度过高`,
+          message: `「${label}」单段经历约 ${compactLength} 字，篇幅偏长，建议删减次要细节`,
           ...target,
         },
       });
@@ -597,7 +597,7 @@ export function evaluateReadability(
         localPenalty,
         issue: {
           severity: "warn",
-          message: `「${label}」内容集中在少量段落中，建议按动作与结果分层`,
+          message: `「${label}」大段文字挤在一起，建议按职责与成果分点书写`,
           ...target,
         },
       });
@@ -610,7 +610,7 @@ export function evaluateReadability(
         localPenalty,
         issue: {
           severity: "warn",
-          message: `「${label}」包含 ${lines.length} 个信息点，单条重点过多`,
+          message: `「${label}」列了 ${lines.length} 条要点，建议合并相近项，保留 3–5 条重点`,
           ...target,
         },
       });
@@ -639,12 +639,12 @@ export function evaluateReadability(
   ]);
   const summary =
     issues.length === 0
-      ? "字号、留白、标题层级与段落密度均处于易读范围"
+      ? "字号、间距与段落长度适中，方便快速浏览"
       : score >= 75
-        ? `整体可读，仍有 ${issues.length} 处密度或层级可优化`
+        ? `版面整体易读，还有 ${issues.length} 处字距或段落长度可微调`
         : score >= 50
-          ? `有 ${issues.length} 处阅读阻力，建议先拆长段并恢复层级`
-          : "字号、层级或正文密度明显影响快速扫描";
+          ? `有 ${issues.length} 处字太密或段落太长，建议拆短段落、拉开间距`
+          : "字号偏小或大段文字扎堆，影响快速抓重点";
 
   return {
     score,
@@ -694,26 +694,26 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
     layoutPenalty += 38;
     issues.push({
       severity: "warn",
-      message: "双栏排版：部分简历自动筛选系统（ATS）会错乱解析左右栏顺序，网申建议切换经典单栏",
+      message: "双栏排版在部分简历自动筛选系统（ATS）中容易左右栏文字串行，网申投递建议改用经典单栏",
       penalty: 30,
     });
     issues.push({
       severity: "info",
-      message: "联系方式位于侧栏：个别 ATS 可能漏读侧栏信息，建议网申使用经典单栏模板",
+      message: "联系方式放在侧栏时个别网申系统可能漏读，网申建议改用经典单栏模板",
       penalty: 8,
     });
   } else if (facts.templateId === "timeline") {
     layoutPenalty += 12;
     issues.push({
       severity: "warn",
-      message: "时间线模板：日期列与正文在部分 ATS 中可能出现对应错位，网申建议切换经典单栏",
+      message: "时间线模板的日期列与正文在部分网申系统中可能错位，网申建议改用经典单栏",
       penalty: 12,
     });
   } else if (DECORATIVE_SINGLE_COLUMN_TEMPLATES.has(facts.templateId)) {
     layoutPenalty += 5;
     issues.push({
       severity: "info",
-      message: "页眉色块或卡片容器属于轻度装饰：正文仍为单栏线性结构，少数老旧 ATS 导出时可能产生多余换行，追求最高兼容可切换经典单栏",
+      message: "页眉色块或卡片边框属于轻度装饰，正文仍是自上而下单栏排版；若投递严格的大厂网申，可切换经典单栏",
       penalty: 5,
     });
   }
@@ -723,7 +723,7 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
     contentPenalty += 5;
     issues.push({
       severity: "info",
-      message: "包含可见证件照：部分严格网申系统（尤其是外企 ATS）不解析图片区域，投递此类岗位可先隐藏头像",
+      message: "简历带有照片；外企等网申系统通常不读取图片，投递外企时可隐藏照片",
       penalty: 5,
     });
   }
@@ -731,7 +731,7 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
     contentPenalty += 6;
     issues.push({
       severity: "warn",
-      message: `证书与荣誉模块存在 ${facts.imageOnlyCertificateCount} 项纯图片条目：ATS 无法读取图片内文字，请补充证书名称与文字说明`,
+      message: `证书与荣誉模块有 ${facts.imageOnlyCertificateCount} 项只传了图片，网申系统读不出图内文字，请补上证书名称`,
       penalty: 6,
     });
   }
@@ -739,7 +739,7 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
     contentPenalty += 5;
     issues.push({
       severity: "warn",
-      message: `正文包含特殊装饰符号（如「${facts.decorativeSymbolSamples.slice(0, 3).join("、")}」）：部分 ATS 可能解析为乱码，建议改用标准中文标点或列表`,
+      message: `正文含有特殊装饰符号（如「${facts.decorativeSymbolSamples.slice(0, 3).join("、")}」），部分网申系统会识别成乱码，建议改用普通标点或圆点列表`,
       penalty: 5,
     });
   }
@@ -751,17 +751,17 @@ export function evaluateAts(facts: ObjectiveAtsFacts): ObjectiveDimensionResult 
   if (issues.length === 0) {
     issues.push({
       severity: "info",
-      message: "单栏线性结构且未发现图片或特殊符号干扰，ATS 解析兼容性良好",
+      message: "自上而下单栏排版，无图片或特殊符号干扰，网申系统识别顺畅",
     });
   }
 
   const penalizedCount = issues.filter((item) => typeof item.penalty === "number" && item.penalty > 0).length;
   const summary =
     score === 100
-      ? "单栏线性结构，未发现影响 ATS 解析的版式或非文本元素"
+      ? "自上而下单栏排版，无影响网申系统识别的版式或特殊符号"
       : score >= 85
-        ? `主体结构对 ATS 友好，仍有 ${penalizedCount} 项轻度扣分因素可继续优化`
-        : `存在 ${penalizedCount} 项 ATS 解析风险，网申投递前建议切换经典单栏模板`;
+        ? `单栏主体排版，有 ${penalizedCount} 项轻度装饰或图片提醒，网申前可按需微调`
+        : `有 ${penalizedCount} 项版式或符号可能影响网申系统识别，网申建议切换经典单栏模板`;
 
   return {
     score,

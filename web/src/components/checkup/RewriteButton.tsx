@@ -139,7 +139,7 @@ export function RewriteButton({
     });
     setOpen(false);
     setResult(null);
-    toast.success("已应用改写，正在重新体检…", {
+    toast.success("已替换原文，正在更新体检分…", {
       action: {
         label: "撤销",
         onClick: () => useEditor.getState().undo(),
@@ -173,8 +173,8 @@ export function RewriteButton({
           onClick={(e) => e.stopPropagation()}
           title={
             targetHidden
-              ? "该条目当前隐藏，仍可改写；查看前请在编辑器中开启显示"
-              : "审阅或生成改写建议"
+              ? "该段内容当前隐藏，替换后开启显示即可查看"
+              : "查看改写建议"
           }
           className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
         >
@@ -196,7 +196,7 @@ export function RewriteButton({
         <div className="flex items-center justify-between gap-2">
           <p className="flex items-center gap-1.5 text-xs font-semibold">
             <Sparkles className="size-3.5 text-primary" />
-            审阅改写
+            改写对比
           </p>
           <button
             type="button"
@@ -210,7 +210,7 @@ export function RewriteButton({
 
         {targetHidden && (
           <p className="mb-2 rounded-md bg-warning/10 px-2.5 py-1.5 text-[11px] text-warning">
-            该条目当前隐藏，应用后会先写入数据，请在编辑器中开启显示后查看。
+            该段内容当前已隐藏，替换后开启模块显示即可查看。
           </p>
         )}
 
@@ -234,7 +234,7 @@ export function RewriteButton({
         {failed && !loading && (
           <div className="space-y-2">
             <p className="rounded-md bg-destructive/10 px-2.5 py-2 text-xs text-destructive">
-              真实改写失败，请检查网络连接、模型名称或个人 API 密钥；原文未作改动。
+              改写请求未成功，请检查网络、模型名称或个人 API 密钥；原文未改动。
             </p>
             <div className="flex gap-2">
               <Button

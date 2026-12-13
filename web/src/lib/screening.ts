@@ -106,7 +106,7 @@ export function isResumeReadyForScreening(resume: Resume): {
   reason?: string;
 } {
   if (!resume.basics.name?.trim()) {
-    return { ready: false, reason: "HR 们连你名字都还没看到——先填上姓名" };
+    return { ready: false, reason: "请先在基本信息中填写姓名" };
   }
   const hasExperience = resume.sections.some(
     (s) =>
@@ -116,7 +116,7 @@ export function isResumeReadyForScreening(resume: Resume): {
   if (!hasExperience) {
     return {
       ready: false,
-      reason: "再给一段经历（工作 / 项目 / 教育），他们就有得看了",
+      reason: "请至少填写一段工作、项目或教育经历后再开始首筛",
     };
   }
   return { ready: true };
@@ -185,16 +185,16 @@ function humanizeError(
 ): { message: string; needsSettings: boolean } {
   if (typeof navigator !== "undefined" && !navigator.onLine) {
     return {
-      message: "网络好像断了——编辑和体检照常，首筛需要联网，连上后再试",
+      message: "当前网络未连接。在线编辑与本地体检仍可正常使用，联网后即可运行首筛",
       needsSettings: false,
     };
   }
   if (err instanceof LlmError) {
     if (err.kind === "network") {
-      return { message: "网络不通，请求没发出去，检查连接后重试", needsSettings: false };
+      return { message: "网络连接失败，请检查网络或接口地址后重试", needsSettings: false };
     }
     if (err.kind === "parse") {
-      return { message: "模型输出没通过校验（格式或引用对不上原文），请重试", needsSettings: false };
+      return { message: "模型返回格式异常或引用与原文不符，请重试", needsSettings: false };
     }
     if (err.kind === "refusal") {
       return { message: "模型拒绝回答这次请求，可换个模型再试", needsSettings: false };
@@ -202,16 +202,16 @@ function humanizeError(
     if (err.kind === "http") {
       const s = err.status ?? 0;
       if ((s === 401 || s === 403) && useByok) {
-        return { message: "个人 API 密钥无效或已过期，请到设置检查", needsSettings: true };
+        return { message: "个人 API 密钥无效、已过期或缺少权限，请在设置中核对", needsSettings: true };
       }
       if ((s === 400 || s === 404) && useByok) {
         return {
-          message: "模型服务拒绝了请求，多半是模型名称填写有误或当前密钥无权调用该模型，请到设置检查",
+          message: "模型名称填写有误，或当前密钥无权调用该模型，请在设置中核对",
           needsSettings: true,
         };
       }
       if (s === 429) {
-        return { message: "请求过于频繁或额度已用完，请稍后再试", needsSettings: false };
+        return { message: "请求过于频繁或模型额度已用完，请稍后再试", needsSettings: false };
       }
       if (s >= 500) {
         return { message: "模型服务暂时不可用，请稍后再试", needsSettings: false };
@@ -219,7 +219,7 @@ function humanizeError(
       return { message: "请求被模型服务拒绝，请稍后再试", needsSettings: false };
     }
   }
-  return { message: "这次调用失败了，请重试", needsSettings: false };
+  return { message: "请求未成功，请重试", needsSettings: false };
 }
 
 /**
@@ -360,7 +360,7 @@ async function persistReport(
     } catch (err) {
       if (!isCurrentRun(ctx)) return null;
       console.warn("[screening] 报告本地保存失败", err);
-      toast.error("评估已生成，但本地存储失败——本次结果不会进入历史记录");
+      toast.error("评估已生成，但浏览器本地存储受限，本次结果未写入历史记录");
     }
   }
   return isCurrentRun(ctx) ? report : null;
@@ -524,8 +524,8 @@ export const useScreening = create<ScreeningState>()((set, get) => ({
       set({
         status: "error",
         error: offline
-          ? "网络好像断了——编辑和体检照常，首筛需要联网，连上后再试"
-          : `5 位招聘视角都没连上。${firstError ?? "请检查网络或 API 配置后重试"}`,
+          ? "当前网络未连接。在线编辑与本地体检仍可正常使用，联网后即可运行首筛"
+          : `5 种招聘视角均未连通。${firstError ?? "请检查网络或个人 API 密钥配置后重试"}`,
         errorAction: anySlotNeedsSettings(currentSlots) ? "settings" : null,
       });
       return;

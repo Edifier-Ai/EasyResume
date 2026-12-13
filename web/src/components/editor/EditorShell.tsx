@@ -11,6 +11,7 @@ import {
   GitCompareArrows,
   HardDrive,
   Lock,
+  Palette,
   PencilLine,
   RefreshCw,
   ShieldCheck,
@@ -19,9 +20,8 @@ import {
 import { toast } from "sonner";
 import { TopBar } from "./TopBar";
 import { EditorOnboarding, isResumeBlank } from "./EditorOnboarding";
-import { EditorSidePanel } from "./EditorSidePanel";
-import { SelectedModulePane } from "./SelectedModulePane";
-import { SectionList } from "./SectionList";
+import { EditorPanel, MobileEditorContent } from "./EditorPanel";
+import { DesignSidebarControls } from "./DesignPanel";
 import { ColumnDivider } from "./ColumnDivider";
 import { CheckupPanel } from "@/components/checkup/CheckupPanel";
 import { PreviewPane } from "@/components/preview/PreviewPane";
@@ -32,12 +32,13 @@ import { getStorageMode, subscribeStorageMode } from "@/lib/db";
 import { exportResumeJSON } from "@/lib/export";
 import { isPositiveNote, runCheckup } from "@/lib/checkup/engine";
 import { useSettings } from "@/lib/settings";
-import { useEditor, type MobileView } from "@/lib/store";
+import { DEFAULT_EDITOR_PANEL_W, useEditor, type MobileView } from "@/lib/store";
 import { useIsDesktop } from "@/lib/use-media";
 import { cn } from "@/lib/utils";
 
 const MOBILE_TABS: { id: MobileView; label: string; icon: React.ReactNode }[] = [
   { id: "edit", label: "编辑", icon: <PencilLine className="size-4" /> },
+  { id: "design", label: "设计", icon: <Palette className="size-4" /> },
   { id: "checkup", label: "体检", icon: <ShieldCheck className="size-4" /> },
   { id: "preview", label: "预览", icon: <Eye className="size-4" /> },
 ];
@@ -69,10 +70,8 @@ export function EditorShell() {
   const resume = useEditor((s) => s.resume);
   const mobileView = useEditor((s) => s.mobileView);
   const setMobileView = useEditor((s) => s.setMobileView);
-  const sideW = useEditor((s) => s.sidePanelW);
-  const centerW = useEditor((s) => s.centerPanelW);
-  const setSidePanelW = useEditor((s) => s.setSidePanelW);
-  const setCenterPanelW = useEditor((s) => s.setCenterPanelW);
+  const editorPanelW = useEditor((s) => s.editorPanelW);
+  const setEditorPanelW = useEditor((s) => s.setEditorPanelW);
   const saveErrorReason = useEditor((s) => s.saveErrorReason);
   const remoteConflictVersion = useEditor((s) => s.remoteConflictVersion);
   const reloadFromRemote = useEditor((s) => s.reloadFromRemote);
@@ -96,13 +95,11 @@ export function EditorShell() {
   const [sessionDismissed, setSessionDismissed] = useState<string[]>([]);
   const [mobilePreviewOpen, setMobilePreviewOpen] = useState(false);
 
-  const dragBase = useRef({ side: sideW, center: centerW });
+  const dragBase = useRef(editorPanelW);
   const dragging = useRef(false);
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-  const sideRange = { lo: 200, hi: 460 };
-  const centerRange = { lo: 300, hi: 720 };
-  const baseSide = () => (dragging.current ? dragBase.current.side : sideW);
-  const baseCenter = () => (dragging.current ? dragBase.current.center : centerW);
+  const editorRange = { lo: 340, hi: 720 };
+  const baseEditorW = () => (dragging.current ? dragBase.current : editorPanelW);
 
   // 轻量体检摘要供桌面预览顶栏紧凑总分条实时展示
   const quickCheckup = useMemo(() => {
@@ -212,7 +209,7 @@ export function EditorShell() {
       tone: "warning",
       icon: <HardDrive className="size-3.5 shrink-0 text-warning" aria-hidden />,
       content:
-        "浏览器当前禁止持久存储，编辑内容仅暂存在本页内存。刷新或关闭会丢失，请及时导出备份。",
+        "当前浏览器无法持久保存数据，刷新或关闭页面后修改会丢失，请及时导出备份文件。",
       actions: (
         <Button
           size="sm"
@@ -220,7 +217,7 @@ export function EditorShell() {
           className="h-6 px-2 text-xs"
           onClick={() => exportResumeJSON(resume)}
         >
-          立即导出 JSON
+          导出备份文件
         </Button>
       ),
     });
@@ -233,7 +230,7 @@ export function EditorShell() {
       tone: "destructive",
       icon: <AlertTriangle className="size-3.5 shrink-0" aria-hidden />,
       content:
-        "浏览器本地存储空间已满，最新修改尚未保存。请先导出 JSON 备份，清理大图或旧简历后重试。",
+        "浏览器本地存储空间已满，最新修改尚未保存。请导出备份文件，清理大图或旧简历后重试。",
       actions: (
         <Button
           size="sm"
@@ -241,7 +238,7 @@ export function EditorShell() {
           className="h-6 px-2 text-xs"
           onClick={() => exportResumeJSON(resume)}
         >
-          导出 JSON 备份
+          导出备份文件
         </Button>
       ),
     });
@@ -253,7 +250,7 @@ export function EditorShell() {
       persistentDismiss: false,
       tone: "warning",
       icon: <GitCompareArrows className="size-3.5 shrink-0 text-warning" aria-hidden />,
-      content: `另一标签页已保存更新版本（v${remoteConflictVersion}），为避免覆盖已暂停自动保存。`,
+      content: "这份简历在其他标签页有新修改，已暂停自动保存以免覆盖。",
       actions: (
         <div className="flex items-center gap-1.5">
           <Button
@@ -290,8 +287,7 @@ export function EditorShell() {
       icon: <Eraser className="size-3.5 shrink-0 text-primary" aria-hidden />,
       content: (
         <span className="text-muted-foreground">
-          当前为<strong className="mx-0.5 font-medium text-foreground">官方示例简历</strong>
-          ，可直接修改，或一键清空示例并保留当前模板。
+          当前为示例简历，可直接修改，或一键清空内容并保留当前模板。
         </span>
       ),
       actions: (
@@ -321,7 +317,7 @@ export function EditorShell() {
       icon: <Lock className="size-3.5 shrink-0 text-primary" aria-hidden />,
       content: (
         <span className="text-muted-foreground">
-          简历默认保存在本机浏览器，换设备或清缓存前请导出 JSON 备份。
+          简历仅保存在当前浏览器，换设备或清理浏览器数据前请导出备份文件。
           <Link
             href="/privacy"
             className="ml-1.5 font-medium text-primary underline-offset-2 hover:underline"
@@ -433,86 +429,49 @@ export function EditorShell() {
       )}
 
       <main className="flex flex-1 overflow-hidden">
-        {/* 桌面左栏 + 分隔条 */}
-        {isDesktop && (
-          <>
-            <aside
-              aria-label="模块与设计"
-              style={{ width: sideW }}
-              className="shrink-0 bg-muted/20"
-            >
-              <EditorSidePanel />
-            </aside>
-
-            <ColumnDivider
-              label="调整模块栏宽度"
-              valueNow={((sideW - sideRange.lo) / (sideRange.hi - sideRange.lo)) * 100}
-              onDragStart={() => {
-                dragging.current = true;
-                dragBase.current = { ...dragBase.current, side: sideW };
-              }}
-              onDragEnd={() => {
-                dragging.current = false;
-              }}
-              onDelta={(dx) => setSidePanelW(clamp(baseSide() + dx, sideRange.lo, sideRange.hi))}
-              onReset={() => setSidePanelW(256)}
-            />
-          </>
-        )}
-
-        {/* 中栏：单树渲染 */}
         {(isDesktop || mobileView === "edit") && (
           <div
             role={isDesktop ? undefined : "tabpanel"}
             id="panel-edit"
             aria-labelledby={isDesktop ? undefined : "tab-edit"}
             data-edit-panel
-            style={isDesktop ? { width: centerW } : undefined}
+            style={isDesktop ? { width: editorPanelW } : undefined}
             className={cn(
-              "flex w-full flex-col overflow-y-auto bg-background",
-              isDesktop && "shrink-0"
+              "flex w-full flex-col overflow-hidden bg-background",
+              isDesktop && "max-w-[calc(100vw-340px)] shrink-0"
             )}
           >
-            {isDesktop ? (
-              <FadeIn className="pb-16">
-                <SelectedModulePane />
-              </FadeIn>
-            ) : (
-              <div className="p-4">
-                <FadeIn className="space-y-4 pb-20">
-                  <SectionList showSelectedCard />
-                </FadeIn>
-              </div>
-            )}
+            {isDesktop ? <EditorPanel /> : <MobileEditorContent />}
           </div>
         )}
 
         {isDesktop && (
           <ColumnDivider
             label="调整编辑栏宽度"
-            valueNow={((centerW - centerRange.lo) / (centerRange.hi - centerRange.lo)) * 100}
+            valueNow={
+              ((editorPanelW - editorRange.lo) / (editorRange.hi - editorRange.lo)) * 100
+            }
             onDragStart={() => {
               dragging.current = true;
-              dragBase.current = { ...dragBase.current, center: centerW };
+              dragBase.current = editorPanelW;
             }}
             onDragEnd={() => {
               dragging.current = false;
             }}
             onDelta={(dx) =>
-              setCenterPanelW(clamp(baseCenter() + dx, centerRange.lo, centerRange.hi))
+              setEditorPanelW(clamp(baseEditorW() + dx, editorRange.lo, editorRange.hi))
             }
-            onReset={() => setCenterPanelW(384)}
+            onReset={() => setEditorPanelW(DEFAULT_EDITOR_PANEL_W)}
           />
         )}
 
-        {/* 右栏：桌面改为「实时预览 / 体检与 AI」双标签（默认首屏完整呈现实时预览） */}
         {isDesktop ? (
-          <div className="preview-stage flex min-w-0 flex-1 flex-col overflow-hidden border-l border-border">
+          <div className="preview-stage flex min-w-0 flex-1 flex-col overflow-hidden">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border bg-background/95 px-3 py-1.5">
               <div
                 role="tablist"
                 aria-label="预览与体检切换"
-                className="inline-flex items-center rounded-lg bg-muted/70 p-0.5"
+                className="inline-flex shrink-0 items-center rounded-lg bg-muted/70 p-0.5"
               >
                 <button
                   type="button"
@@ -522,13 +481,13 @@ export function EditorShell() {
                   aria-controls="desktop-panel-preview"
                   onClick={() => setDesktopRightTab("preview")}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                     desktopRightTab === "preview"
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <Eye className="size-3.5" aria-hidden />
+                  <Eye className="size-3.5 shrink-0" aria-hidden />
                   实时预览
                 </button>
                 <button
@@ -539,13 +498,13 @@ export function EditorShell() {
                   aria-controls="desktop-panel-checkup"
                   onClick={openCheckupWorkspace}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
+                    "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                     desktopRightTab === "checkup"
                       ? "bg-background text-foreground shadow-xs"
                       : "text-muted-foreground hover:text-foreground"
                   )}
                 >
-                  <ShieldCheck className="size-3.5" aria-hidden />
+                  <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
                   体检与 AI
                   {quickCheckup && (
                     <span
@@ -578,7 +537,7 @@ export function EditorShell() {
                       ? `· ${quickCheckup.issueCount} 处待优化`
                       : "· 各项达标"}
                   </span>
-                  <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                  <span className="hidden shrink-0 whitespace-nowrap rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground xl:inline">
                     本地实时
                   </span>
                 </button>
@@ -609,8 +568,18 @@ export function EditorShell() {
           </div>
         ) : (
           mobileView !== "edit" && (
-            <div className="preview-stage flex min-w-0 flex-1 flex-col overflow-y-auto border-l border-border p-3">
-              <FadeIn delay={0.08} className="mx-auto w-full max-w-3xl space-y-4 pb-16">
+            <div
+              className={cn(
+                "flex min-w-0 flex-1 flex-col overflow-y-auto p-3",
+                mobileView === "design" ? "bg-background" : "preview-stage"
+              )}
+            >
+              <FadeIn delay={0.08} className="mx-auto w-full max-w-3xl space-y-4 pb-20">
+                {mobileView === "design" && (
+                  <div role="tabpanel" id="panel-design" aria-labelledby="tab-design">
+                    <DesignSidebarControls />
+                  </div>
+                )}
                 {mobileView === "checkup" && (
                   <div role="tabpanel" id="panel-checkup" aria-labelledby="tab-checkup">
                     <CheckupPanel />
@@ -627,8 +596,7 @@ export function EditorShell() {
         )}
       </main>
 
-      {/* 手机端编辑视图右下角悬浮「实时预览」按钮 */}
-      {!isDesktop && mobileView === "edit" && (
+      {!isDesktop && (mobileView === "edit" || mobileView === "design") && (
         <Button
           type="button"
           size="sm"

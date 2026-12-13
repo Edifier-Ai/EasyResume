@@ -246,7 +246,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "aiTaste",
         severity: hits.length >= 2 ? "error" : "warn",
-        message: `「${hits.join("、")}」：空泛黑话，建议换成具体做了什么`,
+        message: `「${hits.join("、")}」偏空泛，建议直接写具体做了什么`,
         targetSectionId: it.sectionId,
         targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: hits[0],
@@ -267,7 +267,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "aiTaste",
         severity: "warn",
-        message: `「${hits.join("、")}」等形容词偏多，用事实和数据替代自夸`,
+        message: `「${hits.join("、")}」等主观修饰词偏多，建议改写为具体做法与结果`,
         targetSectionId: it.sectionId,
         targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: hits[0],
@@ -288,7 +288,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "aiTaste",
         severity: "warn",
-        message: `「${h}」缺少具体动作和数字，HR 会追问“具体是多少”`,
+        message: `「${h}」比较笼统，建议补上具体做法或结果数据`,
         targetSectionId: it.sectionId,
         targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: h,
@@ -307,7 +307,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "aiTaste",
         severity: "info",
-        message: `「${percents[0]}」缺少基线锚点（从多少到多少？怎么算的？）`,
+        message: `「${percents[0]}」建议补上前后对比（例如从多少提升到多少）`,
         targetSectionId: it.sectionId,
         targetItemId: it.sectionId === "basics" ? undefined : it.itemId,
         highlight: percents[0],
@@ -335,7 +335,7 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
           id: nextIssueId(),
           dimension: "aiTaste",
           severity: "warn",
-          message: `「${section.title}」连续条目长度和句式高度一致，重点不易区分，建议按实际贡献调整信息层级`,
+          message: `「${section.title}」连续几段字数与句式几乎一样，重点不突出，建议核心经历详写、次要经历简写`,
           targetSectionId: section.id,
           penalty: PENALTY.symmetry,
         });
@@ -347,8 +347,8 @@ function detectAiTaste(resume: Resume, items: FlatItem[]) {
   const score = clampScore(100 - penalty);
   const summary =
     score === 100
-      ? "表达具体克制，未发现空泛黑话、堆砌形容词或模板化句式"
-      : `发现 ${issues.length} 处空泛表达或缺少基线的问题，替换为具体事实可明显提分`;
+      ? "用词具体实在，未见空话套话或主观修饰堆砌"
+      : `有 ${issues.length} 处表述偏空泛或缺少前后对比，建议改为具体做法与结果`;
   return { score, summary, issues };
 }
 
@@ -382,12 +382,12 @@ function detectQuantification(items: FlatItem[]) {
       id: nextIssueId(),
       dimension: "quantification",
       severity: "warn",
-      message: "工作/项目/实习经历缺少可评估正文；先写清动作、对象和产出，再判断成果证据",
+      message: "工作、项目或实习经历尚未填写具体内容，请补充做过的事情与实际产出",
       penalty: 50,
     });
     return {
       score: 50,
-      summary: "工作/项目/实习经历缺少可评估正文，补充具体经历后可准确评分",
+      summary: "工作、项目或实习经历暂无具体正文，补充后即可评估成果细节",
       issues,
     };
   }
@@ -407,7 +407,7 @@ function detectQuantification(items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "quantification",
         severity: "warn",
-        message: `用了「${weakHit}」但缺少可核对证据——可补具体动作、范围、频次、产出或结果，不必硬编数字`,
+        message: `写了「${weakHit}」但没展开具体成果，建议补充执行动作、业务规模或交付产出`,
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         highlight: weakHit,
@@ -428,7 +428,7 @@ function detectQuantification(items: FlatItem[]) {
       id: nextIssueId(),
       dimension: "quantification",
       severity: "warn",
-      message: `${itemsWithoutEvidence.length}/${contentItems.length} 段经历缺少可核对的成果、规模或交付证据，补充具体产出可提升说服力`,
+      message: `${itemsWithoutEvidence.length}/${contentItems.length} 段经历只写了日常职责，建议补充处理规模、交付结果或前后变化`,
       targetSectionId: firstGap?.sectionId,
       targetItemId: firstGap?.itemId,
       penalty: 100 - score,
@@ -437,8 +437,8 @@ function detectQuantification(items: FlatItem[]) {
 
   const summary =
     score === 100
-      ? "核心经历普遍包含可核对的产出、范围或前后对比证据"
-      : `${itemsWithEvidence}/${contentItems.length} 段经历具备可核对成果证据，建议为其余经历补充产出或规模`;
+      ? "主要经历均写明了具体产出、业务规模或前后对比"
+      : `${itemsWithEvidence}/${contentItems.length} 段经历写出了具体结果，其余经历建议补上产出或规模`;
   return { score: clampScore(score), summary, issues };
 }
 
@@ -570,7 +570,7 @@ function detectTimeline(_resume: Resume, items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "timeline",
         severity: "error",
-        message: `「${it.heading || "某条目"}」结束时间早于开始时间，请检查起止日期`,
+        message: `「${it.heading || "某段经历"}」结束时间早于开始时间，请核对起止月份`,
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         penalty: PENALTY.timelineError,
@@ -587,7 +587,7 @@ function detectTimeline(_resume: Resume, items: FlatItem[]) {
           id: nextIssueId(),
           dimension: "timeline",
           severity: "error",
-          message: `「${it.heading || "教育经历"}」日期超出合理范围，请检查`,
+          message: `「${it.heading || "教育经历"}」起止日期超出常见范围，请核对`,
           targetSectionId: it.sectionId,
           targetItemId: it.itemId,
           penalty: PENALTY.timelineError,
@@ -601,7 +601,7 @@ function detectTimeline(_resume: Resume, items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "timeline",
         severity: "error",
-        message: `${it.heading || "某条目"} 存在未来日期，请检查`,
+        message: `「${it.heading || "某段经历"}」填了未来日期，请核对`,
         targetSectionId: it.sectionId,
         targetItemId: it.itemId,
         penalty: PENALTY.timelineError,
@@ -631,7 +631,7 @@ function detectTimeline(_resume: Resume, items: FlatItem[]) {
           id: nextIssueId(),
           dimension: "timeline",
           severity: "warn",
-          message: `「${a.heading || "经历"}」与「${b.heading || "经历"}」时间重叠，请确认`,
+          message: `「${a.heading || "经历"}」与「${b.heading || "经历"}」时间有重叠，如为兼职可注明`,
           targetSectionId: a.sectionId,
           targetItemId: a.itemId,
           penalty: PENALTY.timelineWarn,
@@ -667,7 +667,7 @@ function detectTimeline(_resume: Resume, items: FlatItem[]) {
         id: nextIssueId(),
         dimension: "timeline",
         severity: "warn",
-        message: `${prev.lastItem.heading || "经历"} 之后存在约 ${gapMonths} 个月空窗，建议补充说明`,
+        message: `「${prev.lastItem.heading || "经历"}」之后有约 ${gapMonths} 个月空窗期，建议简短说明`,
         targetSectionId: next.firstItem.sectionId,
         targetItemId: next.firstItem.itemId,
         penalty: PENALTY.timelineWarn,
@@ -679,8 +679,8 @@ function detectTimeline(_resume: Resume, items: FlatItem[]) {
   const score = clampScore(100 - penalty);
   const summary =
     score === 100
-      ? "各段经历起止时间连贯，未发现倒挂、异常未来日期或未说明空窗"
-      : `发现 ${issues.length} 处时间线异常或空窗，建议核对起止日期`;
+      ? "各段经历起止时间衔接顺畅，无时间倒挂或异常空窗"
+      : `有 ${issues.length} 处起止时间异常或空窗期，建议投递前核对`;
   return { score, summary, issues };
 }
 
@@ -712,7 +712,7 @@ function detectLength(resume: Resume, items: FlatItem[]) {
       id: nextIssueId(),
       dimension: "length",
       severity: pages > config.length.warnPages ? "error" : "warn",
-      message: `当前内容约 ${pages.toFixed(1)} 页，应届/初级岗位建议压缩至 ${idealPages} 页`,
+      message: `当前内容约 ${pages.toFixed(1)} 页，应届生或初级岗位建议精简至 ${idealPages} 页以内`,
       penalty: 100 - score,
     });
   } else if (totalChars < 120) {
@@ -720,16 +720,16 @@ function detectLength(resume: Resume, items: FlatItem[]) {
       id: nextIssueId(),
       dimension: "length",
       severity: "info",
-      message: "内容偏少，补充经历后体检更准确",
+      message: "正文内容偏少，写完主要经历后打分更准确",
     });
   }
 
   const summary =
     score === 100
       ? totalChars < 120
-        ? "当前正文篇幅偏少，建议补充完整经历细节"
-        : `当前内容约 ${Math.max(0.1, pages).toFixed(1)} 页，篇幅控制在一页纸舒适范围内`
-      : `当前内容约 ${pages.toFixed(1)} 页，超出推荐的一页纸篇幅`;
+        ? "当前字数偏少，建议补充主要经历的具体内容"
+        : `当前约 ${Math.max(0.1, pages).toFixed(1)} 页，篇幅在一页纸合理范围内`
+      : `当前约 ${pages.toFixed(1)} 页，超出一页纸建议篇幅`;
   return { score: clampScore(score), summary, issues };
 }
 

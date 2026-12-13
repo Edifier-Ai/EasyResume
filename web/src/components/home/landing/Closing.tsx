@@ -14,12 +14,9 @@ export function ClosingCta() {
             {SITE_NAME}
           </p>
           <h2 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
-            投递之前，先过自己这一关
+            投递之前，把简历改到自己满意
           </h2>
-          <p className="mx-auto mt-3 max-w-xl text-muted-foreground">
-            先用永久免费的编辑器与本地七维体检打磨内容，再按需配置个人 API 密钥运行 5 种招聘视角首筛。
-          </p>
-          <div className="mt-8">
+          <div className="mt-7">
             <Button size="lg" asChild className="h-11 px-7 text-base">
               <Link href="/dashboard">
                 进入我的简历 <ArrowRight className="size-4" />
@@ -27,7 +24,7 @@ export function ClosingCta() {
             </Button>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-            <span>永久免费无水印 · 无需注册 · 无密钥可看效果预览（未调用模型）</span>
+            <span>永久免费无水印 · 无需注册</span>
             <Link
               href="/privacy"
               className="inline-flex items-center gap-1 hover:text-foreground hover:underline"

@@ -29,7 +29,6 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { AtsTextPreviewDialog } from "@/components/preview/AtsTextPreviewDialog";
-import { DesignPanel } from "./DesignPanel";
 import { ImportResumeDialog } from "./ImportResumeDialog";
 import { useEditor } from "@/lib/store";
 import { getStorageMode, subscribeStorageMode } from "@/lib/db";
@@ -44,10 +43,10 @@ import type { Resume } from "@/lib/types";
 
 const TOAST_COPY = {
   pdfOk: "PDF 已生成并开始下载",
-  pdfFail: "PDF 导出失败，请重试一次",
+  pdfFail: "PDF 导出失败，请重试",
   docxOk: "Word（.docx）已生成并开始下载",
-  docxFail: "Word（.docx）导出失败，请重试一次",
-  saveErrorHint: "保存失败，点「重试」再来一次；建议先导出 JSON 备份",
+  docxFail: "Word（.docx）导出失败，请重试",
+  saveErrorHint: "保存失败，请点击重试或导出备份文件",
 };
 
 function useRelativeSaved(): string | null {
@@ -85,7 +84,7 @@ function SaveStatus({ resume }: { resume: Resume }) {
     return (
       <div
         className="flex shrink-0 items-center gap-1 whitespace-nowrap text-[11px] text-warning sm:text-xs"
-        title="当前浏览器禁止持久存储，刷新会丢失，请及时导出备份"
+        title="当前浏览器无法持久保存数据，刷新会丢失，请及时导出备份文件"
       >
         <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
         <span>仅暂存</span>
@@ -102,10 +101,10 @@ function SaveStatus({ resume }: { resume: Resume }) {
           : "保存失败";
     const fullLabel =
       saveErrorReason === "quota"
-        ? "存储空间已满，点我重试"
+        ? "存储空间已满，点击重试"
         : saveErrorReason === "conflict"
-          ? "存在跨标签页冲突"
-          : "保存失败，点我重试";
+          ? "其他标签页有新修改"
+          : "保存失败，点击重试";
     return (
       <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] sm:text-xs">
         <span className="size-1.5 shrink-0 rounded-full bg-destructive" aria-hidden />
@@ -124,7 +123,7 @@ function SaveStatus({ resume }: { resume: Resume }) {
           onClick={() => exportResumeJSON(resume)}
           className="hidden text-muted-foreground underline underline-offset-2 hover:text-foreground md:inline"
         >
-          导出 JSON 备份
+          导出备份文件
         </button>
       </div>
     );
@@ -137,7 +136,7 @@ function SaveStatus({ resume }: { resume: Resume }) {
         saveStatus === "saved"
           ? `已保存到本地${rel ? ` · ${rel}` : ""}`
           : saveStatus === "saving"
-            ? "正在保存到本机…"
+            ? "正在保存到本地…"
             : "尚未保存"
       }
     >
@@ -320,14 +319,12 @@ export function TopBar() {
           size="sm"
           onClick={() => setImportOpen(true)}
           aria-label="导入简历"
-          title="粘贴文本、上传 PDF 或导入 JSON / LinkedIn"
+          title="粘贴文本、上传 PDF 或恢复备份文件"
           className="size-7 shrink-0 px-0 sm:h-8 sm:w-auto sm:px-2.5"
         >
           <FileUp className="size-4" />
           <span className="hidden lg:inline">导入</span>
         </Button>
-
-        <DesignPanel />
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

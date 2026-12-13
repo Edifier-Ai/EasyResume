@@ -1,59 +1,133 @@
 import { ArrowRight, CheckCircle2, XCircle } from "lucide-react";
-import { Byline, ContentCta, ContentHero, Prose, RelatedLinks, SectionTitle, SubTitle, Tldr } from "@/components/content/ContentPage";
+import {
+  Byline,
+  ContentCta,
+  ContentHero,
+  Prose,
+  RelatedLinks,
+  SectionTitle,
+  SubTitle,
+  Tldr,
+} from "@/components/content/ContentPage";
 import { seoPage } from "@/lib/seo";
 import { getStaticRouteLastModified } from "@/lib/site";
 
-const TITLE = "转行简历怎么写？";
+const H1_TITLE = "转行简历怎么写：跨行改写旧经历与补项目方法";
 
 export const metadata = seoPage({
-  title: `${TITLE}｜可迁移能力、项目证据与内容取舍`,
-  description: "转行简历写作方法：拆解目标岗位、识别可迁移能力、重排旧经历、补充转型项目，并用真实证据回答为什么你能胜任。",
+  title: "转行简历怎么写：跨行改写旧经历与补项目方法",
+  description:
+    "转行或跨岗简历怎么写？本文说明如何对照目标岗位 JD 拆出硬性技能、通用经验与待补项目，改写旧工作经历并补充实战作品，减少跨行筛选顾虑。",
   path: "/guides/career-change-resume",
-  ogDescription: "转行不是抹掉过去，而是把旧经历里与目标岗位相关的能力重新组织。",
-  keywords: ["转行简历怎么写", "跨行业简历", "转岗简历", "零经验转行", "可迁移能力"],
+  ogDescription: "转行简历写法：提炼旧工作里的通用经验，结合近期实战项目回应新岗位要求。",
+  keywords: ["转行简历怎么写", "跨行业简历", "转岗简历", "零经验转行简历", "转行项目经历"],
   type: "article",
 });
 
 export default function CareerChangeResumeGuidePage() {
   const updated = getStaticRouteLastModified("/guides/career-change-resume");
-  return <div>
-    <ContentHero badge="转行指南" title={TITLE} desc="跨行业投递最大的阻力是招聘方的不确定性。好的转行简历不是抹掉过去，而是把旧经历翻译成目标岗位看得懂的证据。" back={{ href: "/guides", label: "返回指南中心" }} />
-    <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
-      <Byline updated={updated} method="用目标 JD—可迁移能力—项目证据三步映射" article={{ title: TITLE, path: "/guides/career-change-resume" }} />
-      <Tldr>先从 3–5 份同类 JD 提取共同职责，再把旧经历中的可迁移能力和新领域项目逐项对应。保留能证明目标岗位能力的内容，压缩无关细节；不要通过改职位名或补造项目掩盖转行。</Tldr>
+  return (
+    <div>
+      <ContentHero
+        badge="转行指南"
+        title={H1_TITLE}
+        back={{ href: "/guides", label: "返回指南中心" }}
+      />
+      <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
+        <Byline
+          updated={updated}
+          method="按岗位要求拆解、旧经历改写与实战项目补齐整理"
+          article={{ title: H1_TITLE, path: "/guides/career-change-resume" }}
+        />
 
-      <section className="space-y-4">
-        <SectionTitle>第一步：拆目标岗位，不凭印象转行</SectionTitle>
-        <Prose><p>找 3–5 份级别相近的真实 JD，把要求分成三栏。只出现一次的公司内部表述先放一边，重复出现的要求才是优先级线索。</p></Prose>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[['必须会', '入职即要使用的工具、方法与核心职责'], ['可迁移', '沟通、分析、推进、客户理解、项目协作'], ['需补证', '你正在学习但尚未在真实任务中证明的能力']].map(([title, desc]) => <div key={title} className="rounded-xl border border-border bg-card p-4"><strong>{title}</strong><p className="mt-1 text-sm text-muted-foreground">{desc}</p></div>)}
-        </div>
-      </section>
+        <Tldr>
+          跨行业或跨岗位投递时，收集 3–5 份目标岗位招聘要求（JD）提取共性门槛，保留旧工作中与新方向相通的通用经验（如数据分析、用户访谈、跨部门推进），把无关日常杂务压缩为一行，并在项目经历模块补上 1–2 个针对新岗位的实战作品。切忌虚构原职位名称或把个人练习包装成商业项目。
+        </Tldr>
 
-      <section className="space-y-4">
-        <SectionTitle>第二步：把旧经历翻译成目标岗位语言</SectionTitle>
-        <div className="rounded-xl border border-border bg-card p-5 text-sm">
-          <p className="flex gap-2 text-muted-foreground"><XCircle className="mt-0.5 size-4 shrink-0 text-red-400" /><s>负责门店日常运营和客户接待。</s></p>
-          <p className="mt-3 flex gap-2 font-medium"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />整理 6 类高频咨询与流失原因，协同销售调整接待话术和跟进表单，将需求记录从口头交接改为可追踪流程。</p>
-        </div>
-        <Prose><p>如果目标是用户运营，这条经历可以证明用户洞察、流程设计和跨角色协作。重点不是强行塞进“增长”等热门词，而是用目标岗位能理解的方式呈现真实行动。</p></Prose>
-      </section>
+        <section className="space-y-4">
+          <SectionTitle>对照 3–5 份招聘要求拆出能力缺口</SectionTitle>
+          <Prose>
+            <p>
+              找 3–5 份职级相近的目标岗位 JD，过滤掉只在某一家公司出现的内部术语，把高频重复出现的要求归进下面三栏：
+            </p>
+          </Prose>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[
+              ["硬性技能", "入职即需上手的软件工具、分析方法与核心交付物"],
+              ["通用经验", "需求调研、数据复盘、客户沟通、流程梳理与跨团队推进"],
+              ["待补项目", "正在自学、尚无过往工作实绩支撑的新岗位核心任务"],
+            ].map(([title, desc]) => (
+              <div key={title} className="rounded-xl border border-border bg-card p-4">
+                <strong>{title}</strong>
+                <p className="mt-1 text-sm text-muted-foreground">{desc}</p>
+              </div>
+            ))}
+          </div>
+        </section>
 
-      <section className="space-y-4">
-        <SectionTitle>第三步：用转型项目补上直接证据</SectionTitle>
-        <ul className="space-y-3 text-foreground/90">
-          {["项目要模拟目标岗位的真实任务，而不只是上完一门课。", "写明问题、输入、你的决策、交付物和验证方式。", "作品链接、研究文档、代码仓库或可访问 Demo 比“熟悉”二字更可信。", "说明项目边界：个人练习就写个人练习，不冒充商业项目。"].map(item => <li key={item} className="flex gap-2"><CheckCircle2 className="mt-1 size-4 shrink-0 text-success" />{item}</li>)}
-        </ul>
-      </section>
+        <section className="space-y-4">
+          <SectionTitle>挑出旧工作里的相通经验重新表述</SectionTitle>
+          <div className="rounded-xl border border-border bg-card p-5 text-sm">
+            <p className="flex gap-2 text-muted-foreground">
+              <XCircle className="mt-0.5 size-4 shrink-0 text-red-400" />
+              <s>负责线下门店日常排班、商品陈列和到店顾客接待。</s>
+            </p>
+            <p className="mt-3 flex gap-2 font-medium">
+              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
+              统计 300+ 到店未成交顾客的 6 类高频顾虑，协同店长改版试用引导话术与企业微信回访跟进表，月度复购客户占比提升 14%。
+            </p>
+          </div>
+          <Prose>
+            <p>
+              若目标岗位是用户运营或客户成功，改写后的句子直接展示了用户痛点归类、话术迭代与私域跟进能力。无需硬塞陌生的互联网黑话，把你实际做过的调研、分析与改进结果讲清楚即可。
+            </p>
+          </Prose>
+        </section>
 
-      <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-5">
-        <SubTitle>内容排序：先回答“为什么是你”</SubTitle>
-        <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground"><span>求职目标</span><ArrowRight className="size-4" /><span>相关项目 / 相关经历</span><ArrowRight className="size-4" /><span>技能证据</span><ArrowRight className="size-4" /><span>其余履历</span></div>
-        <p className="text-sm leading-relaxed text-muted-foreground">工作年限较长时无需隐藏完整时间线，但可以把无关岗位压缩成公司、职位、时间和 1 条可迁移成果。</p>
-      </section>
+        <section className="space-y-4">
+          <SectionTitle>补做 1–2 个贴近新岗位的实战项目</SectionTitle>
+          <ul className="space-y-3 text-foreground/90">
+            {[
+              "针对目标岗位的典型日常任务做完整产出（如竞品体验拆解报告、真实账号运营实测、可运行的功能原型），避免只写「看完了某某网课」",
+              "条目内交代清楚问题背景、输入材料、你的操作步骤与实测反馈",
+              "附上公开可访问的报告链接、作品集、账号主页或代码仓库，让筛选方点开即可验证",
+              "如实标注「个人实战项目」或「转岗作品」，不冒充前东家的商业上线项目",
+            ].map((item) => (
+              <li key={item} className="flex gap-2">
+                <CheckCircle2 className="mt-1 size-4 shrink-0 text-success" />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </section>
 
-      <ContentCta title="按目标 JD 重排你的转行简历" desc="Easy Resume 支持 JD 关键词匹配与可审阅改写；建议只有在你确认真实后才写回原文。" />
-      <RelatedLinks links={[{ href: "/guides/ats-keywords", label: "从 JD 提取 ATS 关键词" }, { href: "/guides/project-experience", label: "转型项目怎么写" }, { href: "/guides/work-experience", label: "工作经历怎么改写" }, { href: "/guides/one-page-resume", label: "无关经历如何取舍" }]} />
+        <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-5">
+          <SubTitle>转行简历推荐模块排序</SubTitle>
+          <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            <span>明确新求职意向与两句话转型说明</span>
+            <ArrowRight className="size-4" />
+            <span>新方向实战项目</span>
+            <ArrowRight className="size-4" />
+            <span>提炼通用经验后的工作经历</span>
+            <ArrowRight className="size-4" />
+            <span>专业技能与教育背景</span>
+          </div>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            过往工作年限较长时，保留完整起止时间线避免出现断档，但把早年与新方向无关的岗位压缩为「公司 + 职位 + 起止年月 + 1 条通用成果」，把版面留给相关项目与近期经历。
+          </p>
+        </section>
+
+        <ContentCta title="对照目标岗位要求，在线改写转行简历" />
+
+        <RelatedLinks
+          links={[
+            { href: "/resume-examples/career-switch", label: "查看转行 / 转岗完整简历范文" },
+            { href: "/guides/ats-keywords", label: "简历关键词怎么匹配 JD" },
+            { href: "/guides/project-experience", label: "简历项目经历怎么写" },
+            { href: "/guides/one-page-resume", label: "简历超出一页怎么办：无关经历删减" },
+          ]}
+        />
+      </div>
     </div>
-  </div>;
+  );
 }

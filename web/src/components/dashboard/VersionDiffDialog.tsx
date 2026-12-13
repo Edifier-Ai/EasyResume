@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -183,23 +182,23 @@ export function VersionDiffDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[88dvh] overflow-y-auto sm:max-w-2xl"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <GitCompareArrows className="size-4 text-primary" />
             对比简历版本差异
           </DialogTitle>
-          <DialogDescription>
-            选择任意两份简历，查看文档设置、基本信息、模块与条目的新增、删除和修改。
-          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-3 sm:grid-cols-[1fr_auto_1fr] sm:items-end">
           <div className="space-y-1.5">
-            <Label htmlFor="diff-base-select">基准版本（原版）</Label>
+            <Label htmlFor="diff-base-select">原版简历</Label>
             <Select value={baseId} onValueChange={setBaseId}>
-              <SelectTrigger id="diff-base-select" aria-label="选择基准版本">
-                <SelectValue placeholder="选择基准简历" />
+              <SelectTrigger id="diff-base-select" aria-label="选择原版简历">
+                <SelectValue placeholder="选择原版简历" />
               </SelectTrigger>
               <SelectContent>
                 {summaries.map((s) => (
@@ -214,9 +213,9 @@ export function VersionDiffDialog({
             <ArrowRight className="size-4" />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="diff-target-select">对比版本（新版 / 派生版）</Label>
+            <Label htmlFor="diff-target-select">对比简历（修改版 / 定制版）</Label>
             <Select value={targetId} onValueChange={setTargetId}>
-              <SelectTrigger id="diff-target-select" aria-label="选择对比版本">
+              <SelectTrigger id="diff-target-select" aria-label="选择对比简历">
                 <SelectValue placeholder="选择对比简历" />
               </SelectTrigger>
               <SelectContent>
@@ -232,7 +231,7 @@ export function VersionDiffDialog({
 
         {baseId && targetId && baseId === targetId ? (
           <p className="rounded-lg border border-border bg-muted/30 p-4 text-center text-sm text-foreground/80">
-            请选择两份不同的简历进行差异对比。
+            请选择两份不同的简历对比。
           </p>
         ) : loading ? (
           <div className="flex items-center justify-center gap-2 py-8 text-sm text-foreground/80">
@@ -261,7 +260,7 @@ export function VersionDiffDialog({
 
             {!diff.hasChanges ? (
               <div className="rounded-lg border border-dashed border-border p-6 text-center text-sm text-foreground/80">
-                两份简历的内容与配置完全一致，未发现差异。
+                两份简历内容与排版设置一致。
               </div>
             ) : (
               <div className="space-y-4">

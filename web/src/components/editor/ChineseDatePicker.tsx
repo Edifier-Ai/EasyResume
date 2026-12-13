@@ -239,9 +239,9 @@ export function ChineseDatePicker({
         >
           <SelectTrigger
             aria-label={`${ariaLabel}日期`}
-            className="h-8 w-[84px] px-2 text-xs tabular-nums"
+            className="h-8 w-[92px] px-2 text-xs tabular-nums"
           >
-            <SelectValue placeholder="日(选填)" />
+            <SelectValue placeholder="日（选填）" />
           </SelectTrigger>
           <SelectContent position="popper" className="max-h-60 min-w-[92px]">
             <SelectItem value={NO_DAY_VALUE} className="text-xs text-muted-foreground">

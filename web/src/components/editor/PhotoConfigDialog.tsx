@@ -206,12 +206,12 @@ export function PhotoConfigDialog({
       setPhoto(dataUrl);
       setLocalSource(dataUrl);
       setUrl("");
-      toast.success("已转换为本地头像，离线预览与 PDF 导出均可用");
+      toast.success("已保存为本地头像");
     } catch (err) {
       toast.error(
         err instanceof Error
           ? err.message
-          : "该图片链接禁止外部读取或格式受限，请保存后直接本地上传"
+          : "无法直接读取该链接图片，请保存到本地后上传"
       );
     } finally {
       setLoadingUrl(false);
@@ -261,7 +261,10 @@ export function PhotoConfigDialog({
         onOpenChange(next);
       }}
     >
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        aria-describedby={undefined}
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg"
+      >
         <DialogHeader>
           <DialogTitle>证件照与头像设置</DialogTitle>
         </DialogHeader>
@@ -288,7 +291,7 @@ export function PhotoConfigDialog({
                   />
                 ) : (
                   <span className="px-2 text-center text-xs text-muted-foreground">
-                    请先上传照片
+                    请上传照片
                   </span>
                 )}
                 {processing && (
@@ -321,7 +324,7 @@ export function PhotoConfigDialog({
                   )}
                 </div>
                 <p className="text-xs leading-relaxed text-muted-foreground">
-                  全部裁剪与背景换色均在浏览器本地完成，照片不上传服务器。
+                  裁剪与换底均在当前浏览器完成，照片不上传服务器。
                 </p>
                 {processError && (
                   <p role="alert" className="text-xs text-destructive">

@@ -5,7 +5,6 @@ import { FileText, FileUp, Sparkles } from "lucide-react";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -23,7 +22,7 @@ const MODE_OPTIONS: readonly {
 }[] = [
   { mode: "blank", label: "空白新建", Icon: FileText },
   { mode: "sample", label: "套用范文示例", Icon: Sparkles },
-  { mode: "import", label: "导入 PDF / 文本 / JSON", Icon: FileUp },
+  { mode: "import", label: "导入已有简历", Icon: FileUp },
 ];
 
 const RISK_BADGE_CLASS: Record<AtsRisk, string> = {
@@ -54,6 +53,7 @@ export function CreateResumeDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
+        aria-describedby={undefined}
         className="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
         onCloseAutoFocus={(event) => {
           if (!openerRef?.current) return;
@@ -63,14 +63,10 @@ export function CreateResumeDialog({
       >
         <DialogHeader>
           <DialogTitle>新建简历</DialogTitle>
-          <DialogDescription>
-            先选起步方式，再点击下方任意模板即可立即创建（编辑时随时可切换模板且不丢失内容）。
-          </DialogDescription>
         </DialogHeader>
 
-        {/* 步骤 1：柔和中性分段控件，避免与下方推荐模板产生双蓝色高亮歧义 */}
         <div className="space-y-1.5">
-          <p className="text-xs font-medium text-foreground/80">第一步：选择起步方式</p>
+          <p className="text-xs font-medium text-foreground/80">选择起步方式</p>
           <div
             role="radiogroup"
             aria-label="选择起步方式"
@@ -104,7 +100,7 @@ export function CreateResumeDialog({
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-xs font-medium text-foreground/80">
-              第二步：点击模板直接开始（全部 12 套免费无水印）
+              点击模板直接开始（12 套免费无水印，随时可换）
             </p>
             <span className="text-xs text-emerald-800 dark:text-emerald-300">
               应届生与通用网申推荐：经典单栏

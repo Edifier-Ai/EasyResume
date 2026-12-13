@@ -188,18 +188,18 @@ export function HrFollowupPanel({
           .filter(Boolean)
           .join("\n");
       });
-    return `我刚完成了招聘视角二、三轮追问，以下是我在追问中补充的真实事实，请基于这些事实帮我整理成可直接写回简历对应条目的修改建议：\n\n${blocks.join("\n\n")}`;
+    return `我刚完成了招聘视角二、三轮追问，以下是我在追问中补充的真实经历细节，请结合这些内容帮我改写简历对应段落：\n\n${blocks.join("\n\n")}`;
   };
 
   const handleCopyWriteback = async () => {
     const ok = await copyToClipboard(buildWritebackPrompt());
-    if (ok) toast.success("已复制追问收获，可直接粘贴进简历或 AI 简历陪练");
+    if (ok) toast.success("已复制问答要点，可粘贴到简历或 AI 简历陪练");
     else toast.error("复制失败");
   };
 
   const handleCopyOfflinePrompt = async () => {
     const ok = await copyToClipboard(buildOfflineFollowupPrompt(resume, report));
-    if (ok) toast.success("已复制脱敏二轮追问提示词，可粘贴到常用 AI 工具");
+    if (ok) toast.success("已复制二轮追问提示词，可粘贴到常用 AI 工具");
     else toast.error("复制失败");
   };
 
@@ -240,7 +240,7 @@ export function HrFollowupPanel({
                 {PREVIEW_MODE_LABEL}
               </Badge>
               <p className="text-xs leading-relaxed text-muted-foreground">
-                配置个人 API 密钥后，5 种招聘视角会根据本轮首筛证据发起二、三轮追问，并把你的真实补充整理回写简历。
+                配置个人 API 密钥后，5 种招聘视角会结合首筛结果继续发起二、三轮面试追问，帮你补齐漏写的经历细节。
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -261,7 +261,7 @@ export function HrFollowupPanel({
                   className="flex-1 bg-background text-xs"
                   onClick={() => void handleCopyOfflinePrompt()}
                 >
-                  <Copy className="size-3.5" /> 复制脱敏追问提示词
+                  <Copy className="size-3.5" /> 复制追问提示词
                 </Button>
               </div>
             </div>
@@ -305,7 +305,7 @@ export function HrFollowupPanel({
                         [item.agentId]: event.target.value,
                       }))
                     }
-                    placeholder="用真实事实回答（可挑选你最想打磨的 1–5 题作答，不必全填）…"
+                    placeholder="结合实际经历作答（挑最想补充的 1–5 题即可，不必全填）…"
                   />
                 </div>
               ))}
@@ -325,7 +325,7 @@ export function HrFollowupPanel({
                     提交已答的 {answeredCount} 题，进入第三轮
                   </Button>
                   <p className="text-center text-xs text-muted-foreground">
-                    回答任意 1 题即可进入第三轮；作答记录自动保存在当前浏览器本地，关闭窗口不丢失。
+                    回答任意 1 题即可进入第三轮，关闭窗口作答内容也不会丢失。
                   </p>
                 </div>
               ) : (
@@ -361,7 +361,7 @@ export function HrFollowupPanel({
                         onClick={() => onSendToCoach(buildWritebackPrompt())}
                       >
                         <Sparkles className="size-3.5" />
-                        带入 AI 简历陪练整理修改建议
+                        带入 AI 简历陪练生成改写稿
                       </Button>
                     )}
                     <Button

@@ -3,11 +3,29 @@
 /* eslint-disable @next/next/no-img-element -- Resume assets are local data URLs rendered at print-accurate dimensions. */
 
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
-import type { Basics, ContentItem, LayoutSettings, Resume, Section } from "@/lib/types";
+import type {
+  BasicFieldKey,
+  BasicFieldMeta,
+  Basics,
+  ContentItem,
+  LayoutSettings,
+  Resume,
+  Section,
+} from "@/lib/types";
 import { itemGap, sectionGap, webFontStack, A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";
 import { FieldIcon } from "@/lib/icons";
 import { sanitizeRichTextHtml } from "@/lib/sanitizeRichText";
+import { cn } from "@/lib/utils";
 import { GithubContribution } from "@/components/shared/GithubContribution";
+import {
+  BASICS_PLACEHOLDERS,
+  CONTACT_FIELD_PLACEHOLDERS,
+  SECTION_PLACEHOLDERS,
+  hasRichTextContent,
+  isContentItemEmpty,
+  previewPlaceholderColor,
+  resolveContactPlaceholders,
+} from "./placeholders";
 
 export const FIELD_LABELS: Record<string, string> = {
   name: "姓名",
@@ -34,22 +52,78 @@ interface Sty {
 
 const PreviewCtx = createContext<{
   interactive: boolean;
+  disableLinks?: boolean;
   activeSectionId?: string;
   activeItemId?: string;
-  onLocate?: (sectionId?: string, itemId?: string) => void;
+  activeBasicField?: string;
+  expandBasicsPlaceholders?: boolean;
+  onLocate?: (sectionId?: string, itemId?: string, basicField?: string) => void;
   sheetMinHeight?: number;
 }>({ interactive: false });
 
-const SECTION_ACTIVE_STYLE: React.CSSProperties = {
-  outline: "2px solid rgba(37, 99, 235, 0.45)",
-  outlineOffset: 4,
-  borderRadius: 6,
-};
-const ITEM_ACTIVE_STYLE: React.CSSProperties = {
-  outline: "1.5px solid rgba(37, 99, 235, 0.35)",
-  outlineOffset: 2,
-  borderRadius: 4,
-};
+function sectionActiveStyle(light = false): React.CSSProperties {
+  return light
+    ? {
+        outline: "2px solid rgba(255, 255, 255, 0.9)",
+        outlineOffset: 5,
+        backgroundColor: "rgba(255, 255, 255, 0.1)",
+        borderRadius: 7,
+      }
+    : {
+        outline: "2px solid rgba(37, 99, 235, 0.6)",
+        outlineOffset: 5,
+        backgroundColor: "rgba(37, 99, 235, 0.035)",
+        borderRadius: 7,
+      };
+}
+
+function itemActiveStyle(light = false): React.CSSProperties {
+  return light
+    ? {
+        outline: "1.5px solid rgba(255, 255, 255, 0.85)",
+        outlineOffset: 2,
+        backgroundColor: "rgba(255, 255, 255, 0.12)",
+        borderRadius: 4,
+      }
+    : {
+        outline: "1.5px solid rgba(37, 99, 235, 0.45)",
+        outlineOffset: 2,
+        backgroundColor: "rgba(37, 99, 235, 0.04)",
+        borderRadius: 4,
+      };
+}
+
+function basicsParentContextStyle(light = false): React.CSSProperties {
+  return {
+    outline: light
+      ? "1.5px dashed rgba(255, 255, 255, 0.38)"
+      : "1.5px dashed rgba(37, 99, 235, 0.28)",
+    outlineOffset: 6,
+    borderRadius: 8,
+  };
+}
+
+function basicFieldActiveStyle(light = false): React.CSSProperties {
+  return light
+    ? {
+        outline: "2px solid #ffffff",
+        outlineOffset: 3,
+        backgroundColor: "rgba(255, 255, 255, 0.22)",
+        boxShadow: "0 0 0 4px rgba(255, 255, 255, 0.2)",
+        borderRadius: 5,
+      }
+    : {
+        outline: "2px solid #2563eb",
+        outlineOffset: 3,
+        backgroundColor: "rgba(37, 99, 235, 0.1)",
+        boxShadow: "0 0 0 4px rgba(37, 99, 235, 0.14)",
+        borderRadius: 5,
+      };
+}
+
+function selectedPlaceholderColor(light: boolean): string {
+  return light ? "#ffffff" : "#1d4ed8";
+}
 
 function parseHexColor(color: string): [number, number, number] | null {
   const hex = color.replace(/^#/, "");
@@ -99,20 +173,96 @@ function photoRadius(resume: Resume): number {
 }
 
 function Photo({ resume, scale = 1, light = false }: { resume: Resume; scale?: number; light?: boolean }) {
+  const ctx = useContext(PreviewCtx);
   const c = resume.basics.photoConfig;
-  if (!resume.basics.photo || !c.visible) return null;
+  if (!c.visible) return null;
+
+  const hasPhoto = Boolean(resume.basics.photo);
+  const showPlaceholder = !hasPhoto && ctx.interactive && Boolean(ctx.expandBasicsPlaceholders);
+  if (!hasPhoto && !showPlaceholder) return null;
+
+  const selected = ctx.interactive && ctx.activeBasicField === "photo";
+  const width = c.width * scale;
+  const height = c.height * scale;
+  const radius = photoRadius(resume) * scale;
+  const handleClick = ctx.interactive
+    ? (e: React.MouseEvent) => {
+        e.stopPropagation();
+        ctx.onLocate?.("basics", undefined, "photo");
+      }
+    : undefined;
+
+  if (hasPhoto) {
+    return (
+      <img
+        src={resume.basics.photo}
+        alt="证件照"
+        data-basic-field={ctx.interactive ? "photo" : undefined}
+        data-basic-active={selected ? "true" : undefined}
+        onClick={handleClick}
+        style={{
+          width,
+          height,
+          objectFit: "cover",
+          borderRadius: radius,
+          ...(selected
+            ? {
+                outline: light ? "2.5px solid #ffffff" : "2.5px solid #2563eb",
+                outlineOffset: 3,
+                boxShadow: light
+                  ? "0 0 0 5px rgba(255, 255, 255, 0.24)"
+                  : "0 0 0 5px rgba(37, 99, 235, 0.18)",
+              }
+            : undefined),
+        }}
+        className={cn(
+          "shrink-0 transition-shadow",
+          ctx.interactive && "cursor-pointer",
+          light ? "ring-1 ring-white/30" : "ring-1 ring-black/10"
+        )}
+      />
+    );
+  }
+
   return (
-    <img
-      src={resume.basics.photo}
-      alt="证件照"
+    <div
+      data-preview-placeholder="true"
+      data-basic-field="photo"
+      data-basic-active={selected ? "true" : undefined}
+      onClick={handleClick}
       style={{
-        width: c.width * scale,
-        height: c.height * scale,
-        objectFit: "cover",
-        borderRadius: photoRadius(resume) * scale,
+        width,
+        height,
+        borderRadius: radius,
+        borderWidth: selected ? 2 : 1.5,
+        borderStyle: "dashed",
+        borderColor: selected
+          ? light
+            ? "#ffffff"
+            : "#2563eb"
+          : light
+            ? "rgba(255, 255, 255, 0.45)"
+            : "rgba(15, 23, 42, 0.24)",
+        backgroundColor: selected
+          ? light
+            ? "rgba(255, 255, 255, 0.22)"
+            : "rgba(37, 99, 235, 0.1)"
+          : light
+            ? "rgba(255, 255, 255, 0.08)"
+            : "rgba(15, 23, 42, 0.025)",
+        boxShadow: selected
+          ? light
+            ? "0 0 0 4px rgba(255, 255, 255, 0.2)"
+            : "0 0 0 4px rgba(37, 99, 235, 0.14)"
+          : undefined,
+        color: selected ? selectedPlaceholderColor(light) : previewPlaceholderColor(light),
+        fontSize: Math.max(10, Math.round(11 * scale)),
       }}
-      className={`shrink-0 ${light ? "ring-1 ring-white/30" : "ring-1 ring-black/10"}`}
-    />
+      className="print:hidden flex shrink-0 cursor-pointer select-none flex-col items-center justify-center gap-1 text-center transition-colors"
+    >
+      <FieldIcon name="Camera" className="size-3.5 opacity-80" />
+      <span className="leading-none">{BASICS_PLACEHOLDERS.photo}</span>
+    </div>
   );
 }
 
@@ -136,6 +286,7 @@ function DateRange({ item, sty, light }: { item: ContentItem; sty: Sty; light?: 
 }
 
 function LinkText({ url, label, sty, light }: { url: string; label?: string; sty: Sty; light?: boolean }) {
+  const ctx = useContext(PreviewCtx);
   let href = url.trim();
   if (!href) return null;
   if (!/^https?:\/\//i.test(href)) href = `https://${href}`;
@@ -146,6 +297,16 @@ function LinkText({ url, label, sty, light }: { url: string; label?: string; sty
     } catch {
       text = href;
     }
+  }
+  if (ctx.disableLinks) {
+    return (
+      <span
+        style={{ fontSize: sty.base * 0.9, color: light ? "#fff" : sty.accent }}
+        className="break-all underline underline-offset-2"
+      >
+        {text}
+      </span>
+    );
   }
   return (
     <a
@@ -172,38 +333,87 @@ function RichBody({ html, sty, color }: { html: string; sty: Sty; color?: string
 }
 
 function BasicEntry({
+  fieldKey,
   value,
   icon,
   labelText,
   sty,
-  light,
+  light = false,
+  isPlaceholder = false,
+  selected = false,
 }: {
+  fieldKey?: string;
   value: string;
   icon: string;
   labelText?: string;
   sty: Sty;
   light?: boolean;
+  isPlaceholder?: boolean;
+  selected?: boolean;
 }) {
-  const muted = light ? "rgba(255,255,255,0.88)" : "var(--muted-foreground)";
-  const isUrl = /^https?:\/\//i.test(value);
+  const ctx = useContext(PreviewCtx);
+  const color = isPlaceholder
+    ? selected
+      ? selectedPlaceholderColor(light)
+      : previewPlaceholderColor(light)
+    : selected
+      ? light
+        ? "#ffffff"
+        : "var(--foreground)"
+      : light
+        ? "rgba(255,255,255,0.88)"
+        : "var(--muted-foreground)";
+  const isUrl = !isPlaceholder && /^https?:\/\//i.test(value);
   const body = isUrl ? (
-    <a href={value} target="_blank" rel="noreferrer" className="break-all underline underline-offset-2">
-      {value}
-    </a>
+    ctx.disableLinks ? (
+      <span className="break-all underline underline-offset-2">{value}</span>
+    ) : (
+      <a href={value} target="_blank" rel="noreferrer" className="break-all underline underline-offset-2">
+        {value}
+      </a>
+    )
   ) : (
     value
   );
   return (
-    <span className="inline-flex items-center gap-1" style={{ fontSize: sty.base * 0.9, color: muted }}>
+    <span
+      data-basic-field={ctx.interactive ? fieldKey : undefined}
+      data-basic-active={selected ? "true" : undefined}
+      data-preview-placeholder={isPlaceholder ? "true" : undefined}
+      onClick={
+        ctx.interactive && fieldKey
+          ? (e) => {
+              if (e.target instanceof Element && e.target.closest("a")) return;
+              e.stopPropagation();
+              ctx.onLocate?.("basics", undefined, fieldKey);
+            }
+          : undefined
+      }
+      className={cn(
+        "inline-flex max-w-full items-center gap-1 transition-colors",
+        isPlaceholder && "print:hidden select-none",
+        ctx.interactive && fieldKey && "cursor-pointer",
+        selected && "font-medium"
+      )}
+      style={{
+        fontSize: sty.base * 0.9,
+        color,
+        ...(selected ? basicFieldActiveStyle(light) : undefined),
+      }}
+    >
       {sty.l.useIconMode ? (
         <FieldIcon name={icon} className="size-3 shrink-0" />
       ) : labelText ? (
-        <span>{labelText}: </span>
+        <span>{labelText}：</span>
       ) : null}
       {body}
     </span>
   );
 }
+
+type ContactBasicFieldMeta = BasicFieldMeta & {
+  key: Exclude<BasicFieldKey, "name" | "label" | "summary">;
+};
 
 function BasicsBlock({
   resume,
@@ -220,65 +430,334 @@ function BasicsBlock({
   const b = resume.basics;
   const align = alignOverride ?? b.layout;
   const muted = light ? "rgba(255,255,255,0.88)" : "var(--muted-foreground)";
+  const placeholderColor = previewPlaceholderColor(light);
+  const showPlaceholders = ctx.interactive;
+  const expandSlots = showPlaceholders && Boolean(ctx.expandBasicsPlaceholders);
   const active = ctx.activeSectionId === "basics";
 
-  const entries = b.fieldOrder.filter(
-    (f) => f.visible && f.key !== "name" && f.key !== "label" && f.key !== "summary" && (b[f.key] ?? "") !== ""
+  const nameVisible = b.fieldOrder.find((f) => f.key === "name")?.visible ?? true;
+  const labelVisible = b.fieldOrder.find((f) => f.key === "label")?.visible ?? true;
+  const summaryVisible = b.fieldOrder.find((f) => f.key === "summary")?.visible ?? false;
+  const hasName = b.name.trim().length > 0;
+  const hasLabel = b.label.trim().length > 0;
+  const hasSummary = b.summary.trim().length > 0;
+
+  const visibleContactFields = b.fieldOrder.filter(
+    (f): f is ContactBasicFieldMeta =>
+      f.visible && f.key !== "name" && f.key !== "label" && f.key !== "summary"
   );
-  const customEntries = b.customFields.filter((c) => (c.visible ?? true) && c.value.trim() !== "");
-  const showSummary = b.fieldOrder.find((f) => f.key === "summary")?.visible && b.summary;
+  const visibleCustomFields = b.customFields.filter((c) => c.visible ?? true);
+
+  const filledEntries = visibleContactFields.filter((f) => (b[f.key] ?? "").trim() !== "");
+  const filledCustomEntries = visibleCustomFields.filter((c) => c.value.trim() !== "");
+  const hasContacts = filledEntries.length > 0 || filledCustomEntries.length > 0;
+  const compactPlaceholders =
+    showPlaceholders && !expandSlots && !hasContacts ? resolveContactPlaceholders(b) : [];
+
+  const showName = nameVisible && (hasName || showPlaceholders);
+  const showLabel = labelVisible && (hasLabel || showPlaceholders);
+  const showSummary = summaryVisible && hasSummary;
+  const showSummaryPlaceholder =
+    showPlaceholders &&
+    summaryVisible &&
+    !hasSummary &&
+    (expandSlots || (!hasName && !hasLabel && !hasContacts));
+  const hasGithubUsername = b.githubUsername.trim().length > 0;
+  const showGithubReal = b.githubContributionsVisible && hasGithubUsername;
+  const showGithubPlaceholder =
+    showPlaceholders && b.githubContributionsVisible && !hasGithubUsername;
+
+  const renderedBasicKeys = new Set<string>();
+  if (b.photoConfig.visible && (Boolean(b.photo) || expandSlots)) {
+    renderedBasicKeys.add("photo");
+  }
+  if (showName) renderedBasicKeys.add("name");
+  if (showLabel) renderedBasicKeys.add("label");
+  if (expandSlots) {
+    for (const f of visibleContactFields) renderedBasicKeys.add(f.key);
+    for (const c of visibleCustomFields) renderedBasicKeys.add(`custom:${c.id}`);
+  } else {
+    for (const f of filledEntries) renderedBasicKeys.add(f.key);
+    for (const c of filledCustomEntries) renderedBasicKeys.add(`custom:${c.id}`);
+    for (const p of compactPlaceholders) renderedBasicKeys.add(p.key);
+  }
+  if (showSummary || showSummaryPlaceholder) renderedBasicKeys.add("summary");
+  if (showGithubReal || showGithubPlaceholder) renderedBasicKeys.add("github");
+
+  const isSelected = (fieldKey: string) => ctx.interactive && ctx.activeBasicField === fieldKey;
+  const locateField = (fieldKey: string) =>
+    ctx.interactive
+      ? (e: React.MouseEvent) => {
+          e.stopPropagation();
+          ctx.onLocate?.("basics", undefined, fieldKey);
+        }
+      : undefined;
+
+  const nameSelected = isSelected("name");
+  const labelSelected = isSelected("label");
+  const summarySelected = isSelected("summary");
+  const githubSelected = isSelected("github");
 
   const nameBlock = (
     <>
-      {(b.fieldOrder.find((f) => f.key === "name")?.visible ?? true) && (
-        <h1 style={{ fontSize: sty.base * 2.1, fontWeight: 700, lineHeight: 1.2, color: light ? "#fff" : undefined }}>
-          {b.name || "你的姓名"}
+      {showName && (
+        <h1
+          data-basic-field={ctx.interactive ? "name" : undefined}
+          data-basic-active={nameSelected ? "true" : undefined}
+          data-preview-placeholder={!hasName && showPlaceholders ? "true" : undefined}
+          onClick={locateField("name")}
+          className={cn(
+            !hasName && showPlaceholders && "print:hidden select-none",
+            ctx.interactive && "cursor-pointer"
+          )}
+          style={{
+            fontSize: sty.base * 2.1,
+            fontWeight: 700,
+            lineHeight: 1.2,
+            width: "fit-content",
+            maxWidth: "100%",
+            marginInline: align === "center" ? "auto" : undefined,
+            color: !hasName
+              ? nameSelected
+                ? selectedPlaceholderColor(light)
+                : placeholderColor
+              : light
+                ? "#fff"
+                : undefined,
+            ...(nameSelected ? basicFieldActiveStyle(light) : undefined),
+          }}
+        >
+          {hasName ? b.name : BASICS_PLACEHOLDERS.name}
         </h1>
       )}
-      {(b.fieldOrder.find((f) => f.key === "label")?.visible ?? true) && b.label && (
-        <p style={{ fontSize: sty.base * 1.15, color: muted, marginTop: 2 }}>{b.label}</p>
+      {showLabel && (
+        <p
+          data-basic-field={ctx.interactive ? "label" : undefined}
+          data-basic-active={labelSelected ? "true" : undefined}
+          data-preview-placeholder={!hasLabel && showPlaceholders ? "true" : undefined}
+          onClick={locateField("label")}
+          className={cn(
+            !hasLabel && showPlaceholders && "print:hidden select-none",
+            ctx.interactive && "cursor-pointer"
+          )}
+          style={{
+            fontSize: sty.base * 1.15,
+            marginTop: 2,
+            width: "fit-content",
+            maxWidth: "100%",
+            marginInline: align === "center" ? "auto" : undefined,
+            color: !hasLabel
+              ? labelSelected
+                ? selectedPlaceholderColor(light)
+                : placeholderColor
+              : labelSelected && !light
+                ? "var(--foreground)"
+                : muted,
+            ...(labelSelected ? basicFieldActiveStyle(light) : undefined),
+          }}
+        >
+          {hasLabel ? b.label : BASICS_PLACEHOLDERS.label}
+        </p>
       )}
     </>
   );
 
+  const contactItems: React.ReactNode[] = [];
+  if (expandSlots) {
+    for (const f of visibleContactFields) {
+      const rawVal = (b[f.key] ?? "").trim();
+      const filled = rawVal.length > 0;
+      contactItems.push(
+        <BasicEntry
+          key={f.key}
+          fieldKey={f.key}
+          value={filled ? b[f.key] : CONTACT_FIELD_PLACEHOLDERS[f.key].text}
+          icon={f.icon}
+          labelText={FIELD_LABELS[f.key]}
+          sty={sty}
+          light={light}
+          isPlaceholder={!filled}
+          selected={isSelected(f.key)}
+        />
+      );
+    }
+    for (const c of visibleCustomFields) {
+      const customKey = `custom:${c.id}`;
+      const filled = c.value.trim().length > 0;
+      const rawLabel = c.label.trim();
+      contactItems.push(
+        <BasicEntry
+          key={customKey}
+          fieldKey={customKey}
+          value={filled ? c.value : rawLabel ? `待填${rawLabel}` : BASICS_PLACEHOLDERS.custom}
+          icon={c.icon}
+          labelText={c.displayLabel ? rawLabel || "自定义" : undefined}
+          sty={sty}
+          light={light}
+          isPlaceholder={!filled}
+          selected={isSelected(customKey)}
+        />
+      );
+    }
+  } else if (hasContacts) {
+    for (const f of filledEntries) {
+      contactItems.push(
+        <BasicEntry
+          key={f.key}
+          fieldKey={f.key}
+          value={b[f.key]}
+          icon={f.icon}
+          labelText={FIELD_LABELS[f.key]}
+          sty={sty}
+          light={light}
+          selected={isSelected(f.key)}
+        />
+      );
+    }
+    for (const c of filledCustomEntries) {
+      const customKey = `custom:${c.id}`;
+      contactItems.push(
+        <BasicEntry
+          key={customKey}
+          fieldKey={customKey}
+          value={c.value}
+          icon={c.icon}
+          labelText={c.displayLabel ? c.label : undefined}
+          sty={sty}
+          light={light}
+          selected={isSelected(customKey)}
+        />
+      );
+    }
+  }
+
   const contactLines = (
     <>
-      {(entries.length > 0 || customEntries.length > 0) && (
+      {contactItems.length > 0 && (
         <div
-          className={`flex flex-wrap gap-x-3 gap-y-1 ${align === "center" ? "justify-center" : ""}`}
+          className={cn(
+            "flex flex-wrap gap-x-3 gap-y-1.5",
+            align === "center" && "justify-center"
+          )}
           style={{ marginTop: 6 }}
         >
-          {entries.map((f) => (
-            <BasicEntry key={f.key} value={b[f.key]} icon={f.icon} labelText={FIELD_LABELS[f.key]} sty={sty} light={light} />
-          ))}
-          {customEntries.map((c) => (
+          {contactItems}
+        </div>
+      )}
+      {!expandSlots && !hasContacts && compactPlaceholders.length > 0 && (
+        <div
+          data-preview-placeholder="true"
+          className={cn(
+            "print:hidden flex select-none flex-wrap gap-x-3 gap-y-1.5",
+            align === "center" && "justify-center"
+          )}
+          style={{ marginTop: 6 }}
+        >
+          {compactPlaceholders.map((p) => (
             <BasicEntry
-              key={c.id}
-              value={c.value}
-              icon={c.icon}
-              labelText={c.displayLabel ? c.label : undefined}
+              key={p.key}
+              fieldKey={p.key}
+              value={p.text}
+              icon={p.icon}
+              labelText={p.label}
               sty={sty}
               light={light}
+              isPlaceholder
+              selected={isSelected(p.key)}
             />
           ))}
         </div>
       )}
       {showSummary && (
-        <p style={{ fontSize: sty.base, lineHeight: sty.l.lineHeight, color: muted, marginTop: 6 }}>{b.summary}</p>
+        <p
+          data-basic-field={ctx.interactive ? "summary" : undefined}
+          data-basic-active={summarySelected ? "true" : undefined}
+          onClick={locateField("summary")}
+          className={ctx.interactive ? "cursor-pointer" : undefined}
+          style={{
+            fontSize: sty.base,
+            lineHeight: sty.l.lineHeight,
+            color: summarySelected && !light ? "var(--foreground)" : muted,
+            marginTop: 6,
+            ...(summarySelected ? basicFieldActiveStyle(light) : undefined),
+          }}
+        >
+          {b.summary}
+        </p>
       )}
-      {b.githubContributionsVisible && b.githubUsername && (
-        <div style={{ marginTop: 8 }}>
+      {showSummaryPlaceholder && (
+        <p
+          data-preview-placeholder="true"
+          data-basic-field="summary"
+          data-basic-active={summarySelected ? "true" : undefined}
+          onClick={locateField("summary")}
+          className="print:hidden cursor-pointer select-none"
+          style={{
+            fontSize: sty.base,
+            lineHeight: sty.l.lineHeight,
+            color: summarySelected ? selectedPlaceholderColor(light) : placeholderColor,
+            marginTop: 6,
+            ...(summarySelected ? basicFieldActiveStyle(light) : undefined),
+          }}
+        >
+          {BASICS_PLACEHOLDERS.summary}
+        </p>
+      )}
+      {showGithubReal && (
+        <div
+          data-basic-field={ctx.interactive ? "github" : undefined}
+          data-basic-active={githubSelected ? "true" : undefined}
+          onClick={locateField("github")}
+          className={ctx.interactive ? "cursor-pointer" : undefined}
+          style={{
+            marginTop: 8,
+            ...(githubSelected ? basicFieldActiveStyle(light) : undefined),
+          }}
+        >
           <GithubContribution token={b.githubKey} username={b.githubUsername} accent={light ? "#ffffff" : sty.accent} />
+        </div>
+      )}
+      {showGithubPlaceholder && (
+        <div
+          data-preview-placeholder="true"
+          data-basic-field="github"
+          data-basic-active={githubSelected ? "true" : undefined}
+          onClick={locateField("github")}
+          className="print:hidden inline-flex cursor-pointer select-none items-center gap-1.5 rounded border border-dashed px-2.5 py-1"
+          style={{
+            marginTop: 8,
+            fontSize: sty.base * 0.85,
+            borderColor: githubSelected
+              ? light
+                ? "#ffffff"
+                : "#2563eb"
+              : light
+                ? "rgba(255, 255, 255, 0.4)"
+                : "rgba(15, 23, 42, 0.22)",
+            color: githubSelected ? selectedPlaceholderColor(light) : placeholderColor,
+            ...(githubSelected ? basicFieldActiveStyle(light) : undefined),
+          }}
+        >
+          <FieldIcon name="GitBranch" className="size-3 shrink-0" />
+          <span>{BASICS_PLACEHOLDERS.github}</span>
         </div>
       )}
     </>
   );
 
+  const hasActiveChild = Boolean(
+    ctx.activeBasicField && renderedBasicKeys.has(ctx.activeBasicField)
+  );
+  const outerActiveStyle = active
+    ? hasActiveChild
+      ? basicsParentContextStyle(light)
+      : sectionActiveStyle(light)
+    : undefined;
+
   const clickProps = ctx.interactive
     ? {
         "data-section-id": "basics",
-        className: "cursor-pointer",
-        style: active ? SECTION_ACTIVE_STYLE : undefined,
+        style: outerActiveStyle,
         onClick: (e: React.MouseEvent) => {
           if (e.target instanceof Element && e.target.closest("a")) return;
           ctx.onLocate?.("basics");
@@ -323,6 +802,101 @@ function eduLine(item: ContentItem): string {
     .join(" · ");
 }
 
+function ItemPlaceholderBody({
+  sectionType,
+  sectionId,
+  itemId,
+  sty,
+  light = false,
+}: {
+  sectionType: Section["type"];
+  sectionId: string;
+  itemId?: string;
+  sty: Sty;
+  light?: boolean;
+}) {
+  const ctx = useContext(PreviewCtx);
+  const ph = SECTION_PLACEHOLDERS[sectionType];
+  const color = previewPlaceholderColor(light);
+  const inline = sty.l.centerSubtitle;
+  const active = Boolean(itemId) && ctx.activeItemId === itemId;
+  const hasHeader = Boolean(ph.heading || ph.subheading || ph.dates);
+
+  return (
+    <div
+      data-preview-placeholder="true"
+      data-item-id={itemId}
+      className="print:hidden select-none cursor-pointer"
+      style={active ? itemActiveStyle(light) : undefined}
+      onClick={(e) => {
+        e.stopPropagation();
+        ctx.onLocate?.(sectionId, itemId);
+      }}
+    >
+      {hasHeader && (
+        <div className="flex items-baseline gap-3">
+          <div
+            className="flex flex-wrap items-baseline gap-x-2"
+            style={sty.l.flexibleHeaderLayout ? undefined : { flexGrow: 1.5, flexBasis: 0 }}
+          >
+            {ph.heading && (
+              <span className="font-semibold" style={{ fontSize: sty.subheaderSize, color }}>
+                {ph.heading}
+              </span>
+            )}
+            {inline && ph.subheading && (
+              <span style={{ fontSize: sty.base * 0.95, color }}>{ph.subheading}</span>
+            )}
+          </div>
+          {ph.dates && (
+            <div style={sty.l.flexibleHeaderLayout ? { marginLeft: "auto" } : { flexShrink: 0 }}>
+              <span className="shrink-0 tabular-nums" style={{ fontSize: sty.base * 0.85, color }}>
+                {ph.dates}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+      {!inline && ph.subheading && (
+        <p style={{ fontSize: sty.base * 0.95, color, marginTop: 1 }}>{ph.subheading}</p>
+      )}
+      {ph.bullets && ph.bullets.length > 0 && (
+        <ul
+          className="list-disc pl-4"
+          style={{
+            fontSize: sty.base,
+            lineHeight: sty.l.lineHeight,
+            color,
+            marginTop: hasHeader ? 3 : 0,
+          }}
+        >
+          {ph.bullets.map((line) => (
+            <li key={line} className="my-0.5">
+              {line}
+            </li>
+          ))}
+        </ul>
+      )}
+      {ph.paragraphs && ph.paragraphs.length > 0 && (
+        <div
+          style={{
+            fontSize: sty.base,
+            lineHeight: sty.l.lineHeight,
+            color,
+            marginTop: hasHeader ? 3 : 0,
+          }}
+        >
+          {ph.paragraphs.map((line) => (
+            <p key={line} className="my-0.5">
+              {line}
+            </p>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ItemBody({
   item,
   sty,
@@ -337,6 +911,17 @@ function ItemBody({
   sectionId: string;
 }) {
   const ctx = useContext(PreviewCtx);
+  if (ctx.interactive && isContentItemEmpty(item, sectionType)) {
+    return (
+      <ItemPlaceholderBody
+        sectionType={sectionType}
+        sectionId={sectionId}
+        itemId={item.id}
+        sty={sty}
+        light={light}
+      />
+    );
+  }
   const muted = light ? "rgba(255,255,255,0.82)" : undefined;
   const sub = sectionType === "education" ? eduLine(item) : item.subheading;
   const headerSize = sty.subheaderSize;
@@ -347,7 +932,7 @@ function ItemBody({
     <div
       data-item-id={item.id}
       className={ctx.interactive ? "cursor-pointer" : undefined}
-      style={active ? ITEM_ACTIVE_STYLE : undefined}
+      style={active ? itemActiveStyle(light) : undefined}
       onClick={
         ctx.interactive
           ? (e) => {
@@ -389,7 +974,7 @@ function ItemBody({
           <LinkText url={item.link} label={item.linkLabel} sty={sty} light={light} />
         </p>
       )}
-      {item.text && <RichBody html={item.text} sty={sty} color={muted} />}
+      {hasRichTextContent(item.text) && <RichBody html={item.text} sty={sty} color={muted} />}
     </div>
   );
 }
@@ -424,10 +1009,12 @@ function SectionTitle({
 function SectionShell({
   section,
   title,
+  light = false,
   children,
 }: {
   section: Section;
   title: React.ReactNode;
+  light?: boolean;
   children?: React.ReactNode;
 }) {
   const ctx = useContext(PreviewCtx);
@@ -436,7 +1023,7 @@ function SectionShell({
     <section
       data-section-id={section.id}
       className={ctx.interactive ? "cursor-pointer" : undefined}
-      style={active ? SECTION_ACTIVE_STYLE : undefined}
+      style={active ? sectionActiveStyle(light) : undefined}
       onClick={
         ctx.interactive
           ? (e) => {
@@ -462,12 +1049,16 @@ function CertificatesBlock({
   sty: Sty;
   light?: boolean;
 }) {
+  const ctx = useContext(PreviewCtx);
   const visibleItems = section.items.filter((i) => i.visible ?? true);
   const textItems = visibleItems.filter(
-    (i) => !i.photoUrl && (i.heading?.trim() || i.subheading?.trim() || i.text?.trim())
+    (i) => !i.photoUrl && (i.heading?.trim() || i.subheading?.trim() || hasRichTextContent(i.text))
   );
   const imgs = visibleItems.filter((i) => Boolean(i.photoUrl));
-  if (textItems.length === 0 && imgs.length === 0) return null;
+  if (textItems.length === 0 && imgs.length === 0) {
+    if (!ctx.interactive) return null;
+    return <ItemPlaceholderBody sectionType="certificates" sectionId={section.id} sty={sty} light={light} />;
+  }
 
   return (
     <div style={{ display: "grid", gap: sty.iGap }}>
@@ -525,10 +1116,15 @@ function SectionItems({
   sty: Sty;
   light?: boolean;
 }) {
+  const ctx = useContext(PreviewCtx);
   if (section.type === "certificates") {
     return <CertificatesBlock section={section} sty={sty} light={light} />;
   }
   const items = section.items.filter((i) => i.visible ?? true);
+  if (items.length === 0) {
+    if (!ctx.interactive) return null;
+    return <ItemPlaceholderBody sectionType={section.type} sectionId={section.id} sty={sty} light={light} />;
+  }
   return (
     <div style={{ display: "grid", gap: sty.iGap * 1.5 }}>
       {items.map((it) => (
@@ -620,7 +1216,7 @@ function SidebarSplitLayout({
       <BasicsBlock resume={resume} sty={sty} light />
       <div style={{ marginTop: sty.sGap, display: "grid", gap: sty.sGap }}>
         {sidebar.map((s) => (
-          <SectionShell key={s.id} section={s} title={<Title title={s.title} sty={sty} light />}>
+          <SectionShell key={s.id} section={s} light title={<Title title={s.title} sty={sty} light />}>
             <SectionItems section={s} sty={sty} light />
           </SectionShell>
         ))}
@@ -757,7 +1353,7 @@ function SectionFlow({ resume, sty, light = false }: { resume: Resume; sty: Sty;
   return (
     <div style={{ display: "grid", gap: sty.sGap }}>
       {sections.map((s) => (
-        <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={sty} light={light} />}>
+        <SectionShell key={s.id} section={s} light={light} title={<BandTitle title={s.title} sty={sty} light={light} />}>
           <SectionItems section={s} sty={sty} light={light} />
         </SectionShell>
       ))}
@@ -824,9 +1420,19 @@ function TimelineItem({
   sectionType: Section["type"];
   sectionId: string;
 }) {
+  const ctx = useContext(PreviewCtx);
+  const placeholder = ctx.interactive && isContentItemEmpty(item, sectionType);
   return (
-    <div style={{ display: "flex", gap: 10 }}>
-      <div style={{ display: "flex", flexDirection: "column", alignItems: "center", paddingTop: 4 }}>
+    <div className={placeholder ? "print:hidden" : undefined} style={{ display: "flex", gap: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          paddingTop: 4,
+          opacity: placeholder ? 0.38 : 1,
+        }}
+      >
         <span
           style={{
             width: 8,
@@ -845,7 +1451,46 @@ function TimelineItem({
   );
 }
 
+function TimelinePlaceholderItem({
+  sty,
+  sectionType,
+  sectionId,
+}: {
+  sty: Sty;
+  sectionType: Section["type"];
+  sectionId: string;
+}) {
+  return (
+    <div className="print:hidden" style={{ display: "flex", gap: 10 }}>
+      <div
+        style={{
+          display: "flex",
+          flexDirection: "column",
+          alignItems: "center",
+          paddingTop: 4,
+          opacity: 0.38,
+        }}
+      >
+        <span
+          style={{
+            width: 8,
+            height: 8,
+            borderRadius: 9999,
+            backgroundColor: sty.accent,
+            flexShrink: 0,
+          }}
+        />
+        <span style={{ width: 1.5, flex: 1, backgroundColor: `${sty.accent}44`, marginTop: 2 }} />
+      </div>
+      <div style={{ minWidth: 0, flex: 1, paddingBottom: sty.iGap }}>
+        <ItemPlaceholderBody sectionType={sectionType} sectionId={sectionId} sty={sty} />
+      </div>
+    </div>
+  );
+}
+
 function TimelineTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
+  const ctx = useContext(PreviewCtx);
   const sections = resume.sections.filter((s) => s.visible ?? true);
   return (
     <div style={{ padding: sty.l.pageMargin, fontFamily: sty.font }}>
@@ -853,19 +1498,26 @@ function TimelineTemplate({ resume, sty }: { resume: Resume; sty: Sty }) {
         <BasicsBlock resume={resume} sty={sty} />
       </div>
       <div style={{ display: "grid", gap: sty.sGap }}>
-        {sections.map((s) => (
-          <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={sty} />}>
-            {s.type === "certificates" ? (
-              <CertificatesBlock section={s} sty={sty} />
-            ) : (
-              <div>
-                {s.items.filter((i) => i.visible ?? true).map((it) => (
-                  <TimelineItem key={it.id} item={it} sty={sty} sectionType={s.type} sectionId={s.id} />
-                ))}
-              </div>
-            )}
-          </SectionShell>
-        ))}
+        {sections.map((s) => {
+          const visibleItems = s.items.filter((i) => i.visible ?? true);
+          return (
+            <SectionShell key={s.id} section={s} title={<BandTitle title={s.title} sty={sty} />}>
+              {s.type === "certificates" ? (
+                <CertificatesBlock section={s} sty={sty} />
+              ) : visibleItems.length === 0 ? (
+                ctx.interactive ? (
+                  <TimelinePlaceholderItem sty={sty} sectionType={s.type} sectionId={s.id} />
+                ) : null
+              ) : (
+                <div>
+                  {visibleItems.map((it) => (
+                    <TimelineItem key={it.id} item={it} sty={sty} sectionType={s.type} sectionId={s.id} />
+                  ))}
+                </div>
+              )}
+            </SectionShell>
+          );
+        })}
       </div>
     </div>
   );
@@ -1028,17 +1680,23 @@ function AutoOnePage({
 export function ResumePreview({
   resume,
   interactive = false,
+  disableLinks = false,
   activeSectionId,
   activeItemId,
+  activeBasicField,
+  expandBasicsPlaceholders = false,
   onLocate,
   onMeasure,
   minSheetHeight,
 }: {
   resume: Resume;
   interactive?: boolean;
+  disableLinks?: boolean;
   activeSectionId?: string;
   activeItemId?: string;
-  onLocate?: (sectionId?: string, itemId?: string) => void;
+  activeBasicField?: string;
+  expandBasicsPlaceholders?: boolean;
+  onLocate?: (sectionId?: string, itemId?: string, basicField?: string) => void;
   onMeasure?: (contentHeight: number, scaleK: number) => void;
   minSheetHeight?: number;
 }) {
@@ -1083,7 +1741,16 @@ export function ResumePreview({
   }
   return (
     <PreviewCtx.Provider
-      value={{ interactive, activeSectionId, activeItemId, onLocate, sheetMinHeight: minSheetHeight }}
+      value={{
+        interactive,
+        disableLinks,
+        activeSectionId,
+        activeItemId,
+        activeBasicField,
+        expandBasicsPlaceholders,
+        onLocate,
+        sheetMinHeight: minSheetHeight,
+      }}
     >
       <AutoOnePage
         enabled={resume.meta.layout.autoOnePage}

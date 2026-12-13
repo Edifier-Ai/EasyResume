@@ -16,26 +16,33 @@ import config from "@/lib/checkup/config.json";
 import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
-  title: "AI 简历体检：七维打分、适用范围与局限",
+  title: "免费简历体检与 AI 诊断：七维打分定位到句",
   description:
-    "Easy Resume 的本地七维简历体检与深度体检：表达可信度、成果证据、信息完整度、阅读效率、ATS 兼容、时间线、篇幅 0–100 加权打分，问题一键定位到段落。",
+    "Easy Resume 免费本地七维简历体检与 AI 深度体检：按表达可信度、成果数据、信息完整度、阅读效率、ATS 兼容、时间线与篇幅输出 0–100 加权总分，问题直接定位到对应段落。",
   path: "/ai-resume-review",
   ogDescription:
-    "本地七维体检开箱免费，权重与规则全公开；配置个人 API 密钥可进一步开启深度体检与对话改写。",
-  keywords: ["AI 简历体检", "简历体检", "简历评分", "简历诊断", "ATS 兼容检查"],
+    "免费本地七维简历体检，权重与扣分标准公开；配置个人 API 密钥可开启深度体检与对话改写。",
+  keywords: ["免费简历体检", "AI 简历体检", "简历评分", "简历诊断", "ATS 兼容检查"],
 });
 
 const WEIGHTS = config.weights as Record<string, number>;
 const ORDER = Object.keys(config.weights) as Array<keyof typeof config.weights>;
 
 const DIM_DESC: Record<(typeof ORDER)[number], string> = {
-  aiTaste: "检查表达是否具体可信：句式机械对仗、空泛套话堆叠会扣分（同时扫描自我评价与经历正文，并保护常见技术词）。",
-  quantification: "检查工作、项目与实践类自定义模块是否给出可核对结果证据；数字、交付物、范围与闭环都算，兼容中英文单位。",
-  completeness: "只检查投递所需的客观字段与核心条目结构，不要求生日、照片、婚育等敏感信息。",
-  readability: "检查字号、行高、留白、标题层级与中英文段落密度，看 HR 能否快速扫读。",
-  ats: "自动识别现代双栏、左侧边栏、右侧边栏 3 套双栏模板的交错提取风险，提示网申改用单栏。",
-  timeline: "逐月核对起止倒挂、未来入职日期与未解释职业空窗（兼容在读预计毕业时间与脱产读书期）。",
-  length: "评估可见内容的估算篇幅是否落在理想区间（约一页），过短信息量不足、过长重点被稀释。",
+  aiTaste:
+    "检查经历与自我评价是否具体可信：句式机械排比、空泛套话堆叠会扣分，常见专业术语不受影响。",
+  quantification:
+    "检查工作、项目与实践经历是否写出可核对的结果数据、交付产出或服务规模，兼容中英文单位。",
+  completeness:
+    "核对姓名、求职意向、可见联系方式与核心经历条目是否齐全，不要求填写生日、照片、婚育等隐私项。",
+  readability:
+    "检查字号、行高、留白、标题层级与单段字数，避免排版过密影响 HR 快速扫读。",
+  ats:
+    "识别现代双栏、左侧边栏、右侧边栏 3 套双栏模板的左右栏文字串行风险，提醒网申投递改用单栏模板。",
+  timeline:
+    "按月核对起止时间倒挂、未来入职月份与未说明的长期空窗，兼容在读学生预计毕业时间与脱产进修期。",
+  length:
+    "评估可见内容折算后的页面篇幅是否接近一页标准，过短显得经历单薄，过长容易掩盖重点。",
 };
 
 export default function AiResumeReviewPage() {
@@ -44,34 +51,35 @@ export default function AiResumeReviewPage() {
     <div>
       <ContentHero
         badge="简历体检"
-        title="简历体检：停笔即出分，问题指到段落"
-        desc="不靠黑盒玄学给分。所有检测维度与扣分权重都外置公开，本页讲清它适合查什么、不擅长什么。"
+        title="免费简历体检：实时打分，问题定位到段落"
+        desc="规则公开，本地检测不上传"
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
           updated={updated}
           method={
             <>
-              权重与阈值来自公开规则配置，详情见{" "}
+              权重与扣分阈值来自公开规则配置，详见{" "}
               <Link href="/methodology/resume-checkup" className="text-primary hover:underline">
-                简历体检方法论
+                简历体检评分标准
               </Link>
             </>
           }
-          article={{ title: "简历体检：停笔即出分，问题指到段落", path: "/ai-resume-review" }}
+          article={{
+            title: "免费简历体检：实时打分，问题定位到段落",
+            path: "/ai-resume-review",
+          }}
         />
 
         <Tldr>
-          基础七维体检是运行在你浏览器本地的规则引擎（永久免费、不上传简历），覆盖表达、证据、完整度、阅读效率、ATS 兼容、时间线与篇幅。
-          配置个人 API 密钥（API Key）后，可开启语义级深度体检与对话改写。请把分数用作自查校准参考。
+          简历体检是运行在当前浏览器本地的免费自检工具，无需注册、不上传简历内容。系统按 7 项公开权重折算 0–100 总分（成果数据 25%、表达可信度 20%、信息完整度 15%、阅读效率 15%、简历自动筛选系统（ATS）兼容 10%、时间线 10%、篇幅 5%），点击扣分项即可跳转到对应段落；配置个人 API 密钥（API Key）后可进一步启用深度体检与对话改写。
         </Tldr>
 
         <section className="space-y-4">
-          <SectionTitle>七个维度，权重公开</SectionTitle>
+          <SectionTitle>七项评分维度与公开权重</SectionTitle>
           <Prose>
             <p>
-              总分是七个维度的加权和（0–100）。权重不写死在代码里，而是外置在
-              配置文件中，完全公开——你可以自己核对每一分是怎么来的。
+              总分由七项得分按固定权重加权汇总（满分 100 分）。所有权重与扣分阈值均存放在公开配置文件中，方便你逐项核对扣分依据。
             </p>
           </Prose>
           <div className="space-y-3">
@@ -90,13 +98,13 @@ export default function AiResumeReviewPage() {
         </section>
 
         <section className="space-y-4">
-          <SectionTitle>它适合什么</SectionTitle>
+          <SectionTitle>适用场景</SectionTitle>
           <ul className="space-y-2">
             {[
-              "投递前自查：快速发现「表达空泛」「缺成果证据」「双栏模板 ATS 风险」这类高频硬伤",
-              "逐条修改：每条问题都关联具体段落，点一下就跳到要改的地方",
-              "对比迭代：改完再测，看总分与各维度是否提升，并可联动 JD 关键词匹配",
-              "按需深化：配置个人 API 密钥后，可围绕薄弱条目进入深度体检与词级对比改写",
+              "投递前排雷：快速挑出空话套话、缺少结果数据、双栏模板网申串行、起止月份倒挂等常见硬伤",
+              "定位修改：每条扣分提示绑定具体模块与段落，点击即可跳到对应编辑框",
+              "改后复测：修改文字后总分与单项得分实时刷新，粘贴目标岗位要求还可同步检查关键词覆盖率",
+              "按需深挖：配置个人 API 密钥后，可针对薄弱经历启用深度体检与逐句对比改写",
             ].map((s) => (
               <li key={s} className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
@@ -109,39 +117,36 @@ export default function AiResumeReviewPage() {
         <section className="space-y-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-5">
           <SubTitle>
             <span className="inline-flex items-center gap-2">
-              <AlertTriangle className="size-4 text-amber-500" /> 它的局限（同样重要）
+              <AlertTriangle className="size-4 text-amber-500" /> 评分边界与局限
             </span>
           </SubTitle>
           <ul className="space-y-2 text-sm text-foreground/90">
             <li className="flex gap-2">
               <Scale className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              分数反映写法与结构清晰度，与你的真实工作能力无直接等同关系。
+              分数仅衡量简历文字的具体程度与排版规范度，只评价文本写法，不代表求职者的实际专业能力。
             </li>
             <li className="flex gap-2">
               <Gauge className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              规则基于常见招聘场景归纳，无法覆盖学术 CV、创意作品集等全部特殊行业格式。
+              规则针对校招与社招通用一页或两页简历设计，不适用于学术多页履历（CV）或纯视觉设计作品集。
             </li>
             <li className="flex gap-2">
               <MapPin className="mt-0.5 size-4 shrink-0 text-amber-500" />
-              「表达可信度」基于规则启发判断，可能出现误报；亲笔撰写但句式工整的内容也可能被提醒，最终以你本人判断为准。
+              「表达可信度」通过高频套话词表与排比句式规则匹配，偶尔会提示句式工整的亲笔句子；不符合实际情况的提示可直接忽略。
             </li>
           </ul>
           <p className="text-sm text-muted-foreground">
-            体检结果用于协助发现盲区，具体是否采纳与如何修改均由你决定。
+            体检分数适合作为投递前的自查清单，是否修改由你结合岗位实际情况决定。
           </p>
         </section>
 
-        <ContentCta
-          title="给你的简历做一次免费体检"
-          desc="本地七维体检永久免费、无需注册；配置个人 API 密钥后还能开启 5 种招聘视角首筛、深度体检与对话改写。"
-        />
+        <ContentCta title="给你的简历做一次免费体检" />
 
         <RelatedLinks
           links={[
-            { href: "/methodology/resume-checkup", label: "体检方法论：完整规则与 ATS 实测" },
-            { href: "/ats-resume-check", label: "ATS 检查：原理与常见失败" },
-            { href: "/guides/quantify-achievements", label: "如何量化你的工作成果" },
-            { href: "/resume-builder", label: "免费在线简历制作器" },
+            { href: "/methodology/resume-checkup", label: "简历体检评分标准与 ATS 实测" },
+            { href: "/ats-resume-check", label: "ATS 简历检查：网申系统避坑" },
+            { href: "/guides/quantify-achievements", label: "简历没有数据怎么写：6 种量化方法" },
+            { href: "/resume-builder", label: "免费在线简历制作" },
           ]}
         />
       </div>

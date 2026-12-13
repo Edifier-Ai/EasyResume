@@ -35,7 +35,6 @@ import {
 import {
   API_KEY_FIRST_MENTION,
   BYOK_FREE_QUOTA_GUIDES,
-  KEY_REQUIRED_FEATURES,
 } from "@/lib/copy";
 import { useSettings, type Provider } from "@/lib/settings";
 import {
@@ -48,7 +47,6 @@ import {
 const GUIDE_BY_PROVIDER = new Map(
   BYOK_FREE_QUOTA_GUIDES.map((guide) => [guide.provider, guide])
 );
-const KEY_FEATURE_LIST = KEY_REQUIRED_FEATURES.map((item) => item.name).join("、");
 
 export function keyFormatHint(value: string, provider: Provider): string | null {
   const v = value.trim();
@@ -197,7 +195,7 @@ export function QuickAiConfigDialog({
       return;
     }
     if (provider === "openai-compatible" && !baseUrl.trim()) {
-      toast.error("请填写兼容接口地址");
+      toast.error("请填写接口地址");
       return;
     }
     setByok({ byokEnabled: true });
@@ -208,38 +206,31 @@ export function QuickAiConfigDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-lg">
+      <DialogContent
+        {...(reason ? {} : { "aria-describedby": undefined })}
+        className="max-h-[88dvh] overflow-y-auto sm:max-w-lg"
+      >
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <KeyRound className="size-4 text-primary" />
             配置{API_KEY_FIRST_MENTION}
           </DialogTitle>
-          <DialogDescription asChild>
-            <div className="space-y-1 text-sm text-muted-foreground">
-              <p>编辑排版、12 套模板、本地七维体检、JD 匹配与全部格式导出永久免费。</p>
-              <p>
-                {reason
-                  ? `${reason}。配置个人 API 密钥后可启用全部 ${KEY_REQUIRED_FEATURES.length} 项模型功能。`
-                  : `填写个人 API 密钥后即可启用：${KEY_FEATURE_LIST}。`}
-              </p>
-            </div>
-          </DialogDescription>
+          {reason && <DialogDescription>{reason}</DialogDescription>}
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="rounded-lg border border-border bg-muted/40 p-3 text-xs leading-relaxed text-foreground/80">
-            <p className="font-medium text-foreground">免费额度与费用参考</p>
-            <p className="mt-1">
-              • 新手推荐智谱清言（glm-4-flash 免费）、硅基流动、Google Gemini 或 DeepSeek（单次 5 视角首筛约 ¥0.01–0.05）。
+            <p className="font-medium text-foreground">
+              新手推荐：智谱清言（glm-4-flash 免费）、硅基流动、Google Gemini 或 DeepSeek
             </p>
-            <p className="mt-0.5">
-              • 共支持全部 {BYOK_FREE_QUOTA_GUIDES.length} 家服务商（含火山方舟与本机 Ollama）。{" "}
+            <p className="mt-1">
+              密钥仅保存在当前浏览器，单次 5 视角首筛约 ¥0.01–0.05。{" "}
               <Link
                 href="/privacy"
                 onClick={() => onOpenChange(false)}
                 className="inline-flex items-center gap-1 text-primary hover:underline"
               >
-                <Lock className="size-3" aria-hidden /> 查看密钥存储与脱敏说明
+                <Lock className="size-3" aria-hidden /> 查看存储与脱敏说明
               </Link>
             </p>
           </div>

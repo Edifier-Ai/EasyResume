@@ -17,13 +17,10 @@ export function FreePromise() {
     <section id="free-promise" className="scroll-mt-16 overflow-x-clip border-t border-border">
       <div className="mx-auto max-w-5xl px-4 py-16 sm:py-20">
         <div className="mx-auto max-w-2xl text-center">
-          <Badge variant="secondary">永久免费 · 无水印 · 透明成本</Badge>
+          <Badge variant="secondary">永久免费 · 无水印 · 费用透明</Badge>
           <h2 className="mt-3 text-3xl font-bold tracking-tight">
-            永久免费承诺与个人 API 密钥指南
+            核心功能永久免费，AI 按需自备密钥
           </h2>
-          <p className="mt-3 text-foreground/80">
-            核心制作、体检与全格式导出永久免费开放。仅启用 5 项大模型功能时，按需自备个人 API 密钥。
-          </p>
         </div>
 
         <div className="mt-10 grid gap-6 lg:grid-cols-2">
@@ -48,7 +45,7 @@ export function FreePromise() {
               <li className="flex min-w-0 items-start gap-2.5">
                 <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-success" />
                 <span className="min-w-0 break-words">
-                  无个人 API 密钥时，可使用本地体检、{PREVIEW_MODE_LABEL}分享与一键复制提示词到外部 AI 工具
+                  无个人 API 密钥时，可使用本地体检、{PREVIEW_MODE_LABEL}与一键复制提示词
                 </span>
               </li>
             </ul>
@@ -106,7 +103,7 @@ export function FreePromise() {
             </ul>
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-xs">
               <span className="min-w-0 text-foreground/75">
-                共支持全部 {BYOK_FREE_QUOTA_GUIDES.length} 家服务商（含火山方舟与本机模型）
+                支持全部 {BYOK_FREE_QUOTA_GUIDES.length} 家服务商与本机 Ollama
               </span>
               <Link
                 href="/settings"

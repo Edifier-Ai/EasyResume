@@ -95,7 +95,7 @@ export function GithubContribution({
   if (current?.failed)
     return (
       <p className="text-xs opacity-70">
-        GitHub 贡献图加载失败，请检查 token 与用户名
+        GitHub 贡献图加载失败，请核对只读访问码与用户名
       </p>
     );
   if (!current?.weeks)

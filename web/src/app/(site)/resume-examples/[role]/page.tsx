@@ -26,13 +26,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { role } = await params;
   const e = getResumeExample(role);
-  if (!e) return { title: "示例不存在", robots: { index: false } };
+  if (!e) return { title: "范文不存在", robots: { index: false } };
   return seoPage({
-    title: `${e.title}简历示例（完整范文 + 写法要点）`,
-    description: `${e.title}简历完整示例：${e.tagline}。含自我评价、量化工作/项目经历与写法要点，适合${e.audience}。支持一键带入编辑器改写。`,
+    title: `${e.title}简历范文：完整参考与写法要点`,
+    description: `${e.title}完整简历范文：${e.tagline}。含自我评价、量化工作与项目经历及写法拆解，适合${e.audience}，支持一键载入在线编辑器改写。`,
     path: `/resume-examples/${e.slug}`,
-    ogDescription: `${e.title}简历完整范文：${e.tagline}，每条经历都量化，支持一键带入编辑器。`,
-    keywords: ["简历示例", "简历范文", `${e.title}简历`, `${e.title}简历模板`],
+    ogDescription: `${e.title}完整简历范文：${e.tagline}，支持一键载入编辑器改写。`,
+    keywords: ["简历范文", `${e.title}简历范文`, `${e.title}简历怎么写`, `${e.title}简历模板`],
     type: "article",
   });
 }
@@ -98,12 +98,12 @@ export default async function ResumeExampleDetailPage({
             <span className="rounded-full bg-muted px-2.5 py-1">{e.audience}</span>
           </div>
           <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
-            {e.title}简历示例
+            {e.title}简历范文
           </h1>
           <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{e.tagline}</p>
           <Button size="lg" asChild className="mt-6 h-11 px-6 text-base">
             <Link href={dashboardHref}>
-              带入此范文，开始改写我的简历 <ArrowRight className="size-4" />
+              套用这份范文在线改写 <ArrowRight className="size-4" />
             </Link>
           </Button>
         </div>
@@ -114,13 +114,13 @@ export default async function ResumeExampleDetailPage({
           updated={EXAMPLE_CONTENT_LAST_MODIFIED}
           method={
             <>
-              示例为虚构范文，量化写法见{" "}
+              范文为虚构教学样本，量化写法详见{" "}
               <Link href="/guides/quantify-achievements" className="text-primary hover:underline">
-                成果量化指南
+                工作成果量化指南
               </Link>
             </>
           }
-          article={{ title: `${e.title}简历示例`, path: `/resume-examples/${e.slug}` }}
+          article={{ title: `${e.title}简历范文`, path: `/resume-examples/${e.slug}` }}
         />
 
         <Tldr>{e.tldr}</Tldr>
@@ -129,7 +129,7 @@ export default async function ResumeExampleDetailPage({
         <section className="rounded-xl border border-primary/20 bg-primary/5 p-5">
           <SubTitle>
             <span className="inline-flex items-center gap-2">
-              <Lightbulb className="size-4 text-primary" /> 这份示例的写法要点
+              <Lightbulb className="size-4 text-primary" /> 这份范文的写法要点
             </span>
           </SubTitle>
           <ul className="mt-2.5 space-y-1.5 text-sm text-foreground/90">
@@ -231,9 +231,8 @@ export default async function ResumeExampleDetailPage({
           </div>
         </section>
 
-        {/* 其他示例 */}
         <section className="space-y-3">
-          <SectionTitle>其他示例</SectionTitle>
+          <SectionTitle>其他岗位简历范文</SectionTitle>
           <ul className="grid gap-2.5 sm:grid-cols-3">
             {others.map((o) => (
               <li key={o.slug}>
@@ -241,7 +240,7 @@ export default async function ResumeExampleDetailPage({
                   href={`/resume-examples/${o.slug}`}
                   className="block rounded-lg border border-border bg-card px-3 py-2.5 transition-colors hover:border-primary/50"
                 >
-                  <p className="text-sm font-medium">{o.title}</p>
+                  <p className="text-sm font-medium">{o.title}简历范文</p>
                   <p className="line-clamp-1 text-xs text-muted-foreground">{o.tagline}</p>
                 </Link>
               </li>
@@ -250,18 +249,17 @@ export default async function ResumeExampleDetailPage({
         </section>
 
         <ContentCta
-          title={`套用这份${e.title}范文，开始改写`}
-          desc="无需注册，点击后自动将范文载入新简历；支持本地七维体检，配置个人 API 密钥（API Key）后可运行 5 种招聘视角首筛。"
+          title={`套用这份${e.title}范文在线改写`}
           href={dashboardHref}
-          buttonLabel={`带入「${e.title}」范文`}
+          buttonLabel={`载入「${e.title}」范文`}
         />
 
         <RelatedLinks
           links={[
-            { href: "/resume-examples", label: "简历范文库" },
-            { href: "/guides/quantify-achievements", label: "如何量化你的工作成果" },
-            { href: "/guides/work-experience", label: "工作经历怎么写" },
-            { href: "/resume-templates", label: "12 套简历模板" },
+            { href: "/resume-examples", label: "各岗位完整简历范文参考" },
+            { href: "/guides/quantify-achievements", label: "简历没有数据怎么写：6 种量化方法" },
+            { href: "/guides/work-experience", label: "简历工作经历怎么写" },
+            { href: "/resume-templates", label: "12 套免费简历模板" },
           ]}
         />
       </div>

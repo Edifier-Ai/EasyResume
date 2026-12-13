@@ -73,14 +73,12 @@ export default function EditorPage() {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
         <FileQuestion className="size-10 text-muted-foreground" aria-hidden />
-        <h1 className="mt-5 text-xl font-bold">这份简历不存在</h1>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-          Easy Resume 数据只保存在创建它的浏览器里，链接无法跨设备打开。
-          如果这是别人发给你的链接，请让 TA 改用「分享」生成分享页；
-          如果是你自己的简历，回到当初创建它的那台设备、那个浏览器打开即可——数据还在那里。
+        <h1 className="mt-5 text-xl font-bold">未找到这份简历</h1>
+        <p className="mt-2 text-sm text-muted-foreground">
+          数据仅存于创建时的浏览器
         </p>
         <Button className="mt-6" asChild>
-          <Link href="/dashboard">去我的简历</Link>
+          <Link href="/dashboard">返回我的简历</Link>
         </Button>
       </div>
     );
@@ -91,20 +89,20 @@ export default function EditorPage() {
       <div className="flex min-h-screen flex-col items-center justify-center px-6 text-center">
         <TriangleAlert className="size-10 text-warning" aria-hidden />
         <h1 className="mt-5 text-xl font-bold">
-          {state.storageDown ? "浏览器存储暂时不可用" : "简历读取失败"}
+          {state.storageDown ? "当前浏览器无法读取本地存储" : "简历读取失败，本地数据未丢失"}
         </h1>
-        <p className="mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
-          {state.storageDown
-            ? "本地存储（IndexedDB）当前无法读取——可能处于无痕模式或被浏览器禁用。你的数据没有被删除，恢复存储访问后重试即可。"
-            : "读取本地数据时出了点意外，先重试一次；数据仍保存在你的浏览器里。"}
-        </p>
+        {state.storageDown ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            请退出无痕模式后重试
+          </p>
+        ) : null}
         <div className="mt-6 flex items-center gap-2">
           <Button onClick={retryLoad}>
             <RefreshCw aria-hidden />
             重试
           </Button>
           <Button variant="outline" asChild>
-            <Link href="/dashboard">回我的简历</Link>
+            <Link href="/dashboard">返回我的简历</Link>
           </Button>
         </div>
       </div>

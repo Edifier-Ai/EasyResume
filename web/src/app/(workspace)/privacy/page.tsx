@@ -75,11 +75,11 @@ export default function PrivacyPage() {
             隐私政策
           </h1>
           <p className="mt-3 leading-relaxed text-foreground/85">
-            {SITE_NAME} 采用本机优先架构。
+            在 {SITE_NAME} 中，
             <strong className="text-foreground">
-              你的简历、投递记录、体检历史与个人配置默认只保存在当前浏览器本地，本站服务器不建立云端简历库。
+              你的简历、投递记录、体检历史与个人设置默认只保存在当前浏览器，本站服务器不保存简历。
             </strong>
-            本页用通俗语言说明数据去向、保存期限与匿名计数规则，并在下方提供可现场核对的检查器。
+            下方列出了全部联网场景，并提供本机存储清单与最近 {MAX_AI_REQUEST_RECORDS} 条网络请求检查器。
           </p>
           <div className="mt-5">
             <Byline
@@ -101,81 +101,81 @@ export default function PrivacyPage() {
                 <li>简历正文、首筛历史、体检分数趋势、撤销历史、投递看板与陪练记录：保存在当前浏览器本地存储空间。</li>
                 <li>界面主题、分栏宽度与统计开关等偏好：保存在当前浏览器本地配置中。</li>
                 <li>
-                  {API_KEY_FIRST_MENTION}：仅保存在当前浏览器；调用预设服务商时随当次请求临时转发，用完即丢不落盘。
+                  {API_KEY_FIRST_MENTION}：仅保存在当前浏览器；调用预设服务商时仅用于当次请求中转，服务器不记录、不保存。
                 </li>
               </ul>
             </div>
           </section>
 
-          {/* 大模型调用流向与自动脱敏 */}
+          {/* 调用 AI 模型时发送什么 */}
           <section className="mt-10">
             <h2 className="flex items-center gap-2 text-xl font-bold">
-              <Bot className="size-5 text-primary" /> 大模型调用流向与自动脱敏
+              <Bot className="size-5 text-primary" /> 调用 AI 模型时发送什么
             </h2>
             <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
               <p>
-                仅当你配置了个人 API 密钥并主动使用 {KEY_REQUIRED_FEATURES.length} 项大模型功能（{KEY_FEATURE_LIST}）时，才会发送任务所需内容。
-                未配置密钥时仅在本地展示{PREVIEW_MODE_LABEL}，不会向任何模型服务商发请求。
+                仅当你配置了个人 API 密钥并主动使用 {KEY_REQUIRED_FEATURES.length} 项 AI 功能（{KEY_FEATURE_LIST}）时，才会发送当前任务所需文本。
+                未配置密钥时仅在本地展示{PREVIEW_MODE_LABEL}，不向任何模型服务商发请求。
               </p>
               <p>
-                发送前，浏览器会自动剥离隐藏的模块与联系方式（姓名、邮箱、电话、出生日期等），并对正文中的敏感号码做占位替换。根据所选服务商分为两种通道：
+                发送前，浏览器会自动移除隐藏模块与联系方式（姓名、邮箱、电话、出生日期等），并替换正文中的敏感号码：
               </p>
               <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
                 <li>
-                  <strong className="text-foreground">预设模型服务商（本站临时转发）</strong>：
-                  因浏览器直连安全限制，请求经本站中转接口发往你选择的官方模型商；密钥、简历内容与模型返回均不记录、不保存。
+                  <strong className="text-foreground">预设模型服务商（官方接口中转，不保存记录）</strong>：
+                  因浏览器直连安全限制，请求经本站中转到你选择的官方模型服务商；密钥、简历内容与返回结果均不记录、不保存。
                 </li>
                 <li>
-                  <strong className="text-foreground">自定义兼容接口（浏览器直连）</strong>：
-                  请求从浏览器直接发往你填写的地址（含本机模型或自建服务），不经过 {SITE_NAME} 服务器。
+                  <strong className="text-foreground">自定义接口（浏览器直连）</strong>：
+                  请求从浏览器直接发往你填写的地址（如本机 Ollama 或第三方中转），不经过 {SITE_NAME} 服务器。
                 </li>
               </ul>
               <p>
-                上述请求及工作台匿名计数事件均会记录在下方的「网络请求检查器」（保留最近 {MAX_AI_REQUEST_RECORDS} 条），支持逐条展开查看、复制与导出。
+                每次 AI 请求与功能次数统计都会记录在下方「网络请求检查器」（保留最近 {MAX_AI_REQUEST_RECORDS} 条），可随时展开查看、复制或导出。
               </p>
             </div>
           </section>
 
-          {/* 外部服务与统计口径 */}
+          {/* 哪些操作会联网 */}
           <section className="mt-10">
             <h2 className="flex items-center gap-2 text-xl font-bold">
-              <BarChart3 className="size-5 text-primary" /> 匿名纯计数统计与外部服务
+              <BarChart3 className="size-5 text-primary" /> 哪些操作会联网？
             </h2>
             <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
               <li>
-                <strong className="text-foreground">工作台纯计数匿名事件统计（可随时关闭）</strong>：
-                默认仅统计 11 项基础功能（如新建、导入、体检、导出、分享）的每日总次数，严禁采集简历正文、文档名、联系方式、IP、浏览器指纹或任何个人标识。
-                你可以在下方开关或{" "}
+                <strong className="text-foreground">功能使用次数匿名统计（可随时关闭）</strong>：
+                默认仅记录 11 项基础操作（如新建、导入、体检、导出、分享）的每日总次数，不收集简历正文、文档名、联系方式、IP 或个人信息。
+                可在下方开关或{" "}
                 <Link href="/settings#analytics-setting" className="text-primary hover:underline">
                   设置页
                 </Link>{" "}
-                一键关闭，且自动尊重浏览器「请勿追踪」设置。
+                一键关闭，并自动遵循浏览器「请勿追踪」设置。
               </li>
               <li>
                 <strong className="text-foreground">公开内容页访问统计</strong>：
-                仅在首页、模板库与写作指南等公开阅读页运行，用于了解整体阅读趋势；进入我的简历、编辑器、设置、分享页或本隐私页时会彻底卸载第三方统计脚本。
+                仅在首页、模板库与写作指南等公开阅读页运行；进入我的简历、编辑器、设置、分享页或本页时会彻底卸载第三方统计脚本。
               </li>
               <li>
                 <strong className="text-foreground">GitHub 公开贡献图（可选）</strong>：
-                仅当你在「基本信息」主动填写 GitHub 用户名并开启展示时，浏览器直连{" "}
-                <code className="rounded bg-muted px-1">api.github.com</code> 拉取公开提交日历；未开启则零请求。
+                仅当你在「基本信息」填写 GitHub 用户名并开启展示时，浏览器直连{" "}
+                <code className="rounded bg-muted px-1">api.github.com</code> 拉取公开提交日历；未开启则不联网。
               </li>
               <li>
-                <strong className="text-foreground">大语言模型服务商</strong>：
-                仅在你主动调用大模型能力时接收脱敏后的任务内容，服务商与密钥完全由你自选。
+                <strong className="text-foreground">AI 模型服务商</strong>：
+                仅在你主动运行 AI 功能时接收脱敏后的任务内容，服务商与密钥由你自行选择。
               </li>
             </ul>
           </section>
 
-          {/* 公开分享快照 */}
+          {/* 公开分享报告 */}
           <section className="mt-10">
             <h2 className="flex items-center gap-2 text-xl font-bold">
-              <Share2 className="size-5 text-primary" /> 服务端唯一留存：主动发布的脱敏分享
+              <Share2 className="size-5 text-primary" /> 主动分享报告时会保存什么
             </h2>
             <div className="mt-3 space-y-3 leading-relaxed text-foreground/90">
               <p>
-                当你主动点击「分享报告」时，服务端仅保存一份脱敏后的首筛报告（含明确标注的{PREVIEW_MODE_LABEL}）或本地体检分报告卡。
-                快照只包含评语、关键词与维度分数，不包含简历正文、姓名、联系方式或修改建议原文。
+                当你主动点击「分享报告」时，服务器仅保存一份脱敏后的首筛报告（含明确标注的{PREVIEW_MODE_LABEL}）或本地体检报告卡。
+                分享页只包含评语、关键词与维度得分，不包含简历正文、姓名、联系方式或修改建议原文。
               </p>
               <ul className="list-disc space-y-1.5 pl-5 text-muted-foreground">
                 <li className="flex items-start gap-2">
@@ -208,9 +208,9 @@ export default function PrivacyPage() {
                 <Link href="/settings" className="text-primary hover:underline">
                   设置页
                 </Link>{" "}
-                导出完整 JSON 备份，并支持以新建、合并或覆盖方式重新导入。
+                导出完整备份文件，并支持按新建、合并或覆盖方式重新导入。
               </li>
-              <li>随时在下方一键关闭匿名次数统计，或一键清空本浏览器的全部本地数据。</li>
+              <li>随时在下方关闭匿名次数统计，或一键清空当前浏览器的全部本地数据。</li>
               <li>在原发布浏览器中随时撤回未过期的公开分享链接。</li>
             </ul>
           </section>
@@ -219,10 +219,7 @@ export default function PrivacyPage() {
         {/* 现场自查工具区 */}
         <div className="mt-12 border-t border-border">
           <div className="mx-auto max-w-2xl px-4 pt-8">
-            <h2 className="text-xl font-bold">匿名统计公示、本机清单与请求检查器</h2>
-            <p className="mt-1.5 text-sm text-foreground/80">
-              使用下方工具现场核对匿名计数事件清单、本机保存条目以及最近 {MAX_AI_REQUEST_RECORDS} 条实际外发记录。
-            </p>
+            <h2 className="text-xl font-bold">本机数据与网络请求自查</h2>
           </div>
           <PrivacyClient embedded />
         </div>

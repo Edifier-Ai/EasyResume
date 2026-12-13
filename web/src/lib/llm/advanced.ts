@@ -1,4 +1,4 @@
-import type { CheckupReport, Resume, ResumeLanguage, ScreeningReport } from "../types";
+import type { AgentWeights, CheckupReport, Resume, ResumeLanguage, ScreeningReport } from "../types";
 import { htmlToText } from "../richtext";
 import { useSettings } from "../settings";
 import { getAgent } from "../agents";
@@ -127,7 +127,7 @@ function unwrapArray(value: unknown): unknown[] {
     const nested = Object.values(value as Record<string, unknown>).find(Array.isArray);
     if (nested) return nested;
   }
-  throw new ModelError("parse", "模型返回的追问不是数组");
+  throw new ModelError("parse", "模型返回的追问格式有误，请重试");
 }
 
 function extractJson<T>(raw: string): T {
@@ -149,7 +149,7 @@ function extractJson<T>(raw: string): T {
   try {
     return JSON.parse(text) as T;
   } catch (error) {
-    throw new ModelError("parse", "模型返回的 JSON 无法解析", { cause: error });
+    throw new ModelError("parse", "模型返回的内容格式有误，请重试", { cause: error });
   }
 }
 
@@ -233,14 +233,14 @@ function cleanEdits(value: unknown, resume: Resume): SuggestedEdit[] {
       const evidence = String(obj.evidence ?? "").replace(/\s+/g, " ").trim();
       const warnings: string[] = [];
       if (!evidence || !original.includes(evidence)) {
-        warnings.push("模型未提供可在该条原文中核对的逐字证据");
+        warnings.push("该建议缺少本条经历的原文对应句，采纳前请仔细核对");
       }
       const originalNumbers = new Set(original.match(/\d+(?:\.\d+)?%?/g) ?? []);
       const introducedNumbers = (suggested.match(/\d+(?:\.\d+)?%?/g) ?? []).filter(
         (number) => !originalNumbers.has(number)
       );
       if (introducedNumbers.length > 0) {
-        warnings.push(`出现原条目没有的数字：${[...new Set(introducedNumbers)].join("、")}`);
+        warnings.push(`包含原文未写明的数字：${[...new Set(introducedNumbers)].join("、")}`);
       }
       const ownershipClaims = ["主导", "牵头", "独立负责", "全权负责", "从0到1"];
       const compactOriginal = original.replace(/\s+/g, "");
@@ -249,7 +249,7 @@ function cleanEdits(value: unknown, resume: Resume): SuggestedEdit[] {
         (claim) => compactSuggested.includes(claim) && !compactOriginal.includes(claim)
       );
       if (upgradedClaims.length > 0) {
-        warnings.push(`升级了原文没有的职责归属：${upgradedClaims.join("、")}`);
+        warnings.push(`出现了原文未写明的职责表述：${upgradedClaims.join("、")}`);
       }
       return [
         {
@@ -309,7 +309,7 @@ export async function runDeepCheckup(
     (raw) => {
       const parsed = extractJson<DeepCheckupResult>(raw);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new ModelError("parse", "模型返回的深度体检结构不完整");
+        throw new ModelError("parse", "模型返回的深度体检结果不完整，请重试");
       }
       return {
         summary: String(parsed.summary ?? ""),
@@ -322,7 +322,7 @@ export async function runDeepCheckup(
                 : "low";
               return {
                 title: String(risk.title ?? "待确认风险"),
-                evidence: evidence ?? "未找到可逐字核对的简历证据",
+                evidence: evidence ?? "简历原文中未找到对应内容",
                 impact: String(risk.impact ?? ""),
                 action: String(risk.action ?? ""),
                 confidence: evidence ? requestedConfidence : "low",
@@ -384,7 +384,7 @@ JD：${safeJd}
     (raw) => {
       const parsed = extractJson<JdSemanticResult>(raw);
       const fitScore = Number(parsed?.fitScore);
-      if (!Number.isFinite(fitScore)) throw new ModelError("parse", "模型输出缺少 JD 匹配分");
+      if (!Number.isFinite(fitScore)) throw new ModelError("parse", "模型未返回岗位匹配得分，请重试");
       return {
         fitScore: Math.max(0, Math.min(100, Math.round(fitScore))),
         summary: String(parsed.summary ?? ""),
@@ -397,7 +397,7 @@ JD：${safeJd}
                 requirement: String(gap.requirement ?? ""),
                 evidence: /未找到|未提供/.test(evidenceText)
                   ? "未找到"
-                  : evidence ?? "未找到可逐字核对的简历证据",
+                  : evidence ?? "简历原文中未找到对应内容",
                 priority: ["high", "medium", "low"].includes(gap.priority)
                   ? gap.priority
                   : "low",
@@ -529,7 +529,7 @@ ${round === 3 ? `第二轮回答：${JSON.stringify(nonEmptyAnswers)}` : ""}
           feedback: item.feedback ? String(item.feedback) : undefined,
         }));
       if (followups.length === 0) {
-        throw new ModelError("parse", "模型生成的追问都无法在简历或首筛意见中找到依据");
+        throw new ModelError("parse", "模型生成的追问缺少简历原文依据，请重试");
       }
       return followups;
     }
@@ -555,22 +555,22 @@ export interface ApplicationCopyMetaItem {
 export const APPLICATION_COPY_META: Record<ApplicationCopyKind, ApplicationCopyMetaItem> = {
   boss_greeting: {
     label: "BOSS 打招呼",
-    description: "直聊破冰第一条消息，简明突出岗位契合点与代表成果",
+    description: "招聘软件第一条打招呼消息，简明写出岗位匹配点与代表成果",
     targetLength: "80–150 字",
   },
   cover_letter: {
     label: "求职信",
-    description: "正式投递附信，串联核心经历、关键产出与岗位匹配度",
+    description: "正式投递附信，结合过往经历说明与目标岗位的匹配点",
     targetLength: "250–400 字",
   },
   self_intro_60s: {
     label: "一分钟自我介绍",
-    description: "面试开场口播稿，按「背景—代表成果—岗位意向」自然表达",
+    description: "面试开场口述稿，按个人背景、代表成果与求职意向展开",
     targetLength: "180–240 字（约 60 秒）",
   },
   email_body: {
     label: "投递邮件正文",
-    description: "包含推荐邮件主题与礼貌正文，适配附件 PDF 简历投递",
+    description: "含推荐邮件主题与礼貌正文，适合附带 PDF 简历投递",
     targetLength: "120–220 字",
   },
 };
@@ -645,15 +645,33 @@ function extractResumeHighlights(resume: Resume): {
   return { role, summary, facts, education };
 }
 
+const PERSONA_WEIGHT_LABELS: Record<keyof AgentWeights, string> = {
+  dataResults: "数据成果",
+  growthSpeed: "成长速度",
+  businessImpact: "业务影响",
+  stability: "履历稳定性",
+  collaboration: "团队协作",
+  techDepth: "专业深度",
+  credentials: "教育与资质",
+};
+
+export function formatPersonaWeights(weights: AgentWeights): string {
+  return (Object.entries(weights) as Array<[keyof AgentWeights, number]>)
+    .filter(([, value]) => typeof value === "number" && value > 0)
+    .sort(([, a], [, b]) => b - a)
+    .map(([key, value]) => `${PERSONA_WEIGHT_LABELS[key] ?? key} ${Math.round(value * 100)}%`)
+    .join("、");
+}
+
 function buildPersonaContext(agentId?: string): string {
   if (!agentId) return "";
   const persona = getAgent(agentId);
   if (!persona) return "";
   return [
     `参考招聘视角：${persona.displayName}`,
-    `该视角偏好权重：${JSON.stringify(persona.weights)}`,
+    `该视角关注重点：${formatPersonaWeights(persona.weights)}`,
     `该视角反感表达：${persona.petPeeves.join("、")}`,
-    "请在措辞上贴合该视角关注的证据重点，避免触发上述反感表达，同时保持自然礼貌。",
+    "请在措辞上贴合该视角关注的事实重点，避开上述反感表达，保持自然得体。",
   ].join("\n");
 }
 
@@ -763,7 +781,7 @@ export function buildApplicationCopyPreview(
   }
 
   const warnings: string[] = [
-    "当前未配置个人 API 密钥，上方为基于简历事实拼装的结构化模板，可手动补充【待补充】项或复制提示词到外部模型润色。",
+    "当前未配置个人 API 密钥，上方为按简历已有内容生成的填空模板，可手动补齐【待补充】项，或复制提示词到外部模型润色。",
   ];
   if (persona) {
     warnings.push(`配置个人 API 密钥后，可按「${persona.displayName}」的评审偏好自动定制语气与重点。`);
@@ -974,11 +992,11 @@ export function buildResumeTranslationPrompt(
   );
   const directionText =
     direction === "zh-to-en"
-      ? "将下方中文简历内容翻译为地道、专业、适合 ATS 与海外/外企招聘官阅读的英文简历"
+      ? "将下方中文简历内容翻译为地道、专业、适合简历自动筛选系统（ATS）与外企招聘方阅读的英文简历"
       : "将下方英文简历内容翻译为简洁、专业、符合中文招聘阅读习惯的中文简历";
   const styleRule =
     direction === "zh-to-en"
-      ? "- 经历正文使用强动词过去式（在职经历用现在式）和标准英文简历分点（每行以 - 开头），避免中式直译。"
+      ? "- 经历正文使用具体动作动词过去式（在职经历用现在式）和标准英文简历分点（每行以 - 开头），避免中式直译。"
       : "- 经历正文采用专业简洁的中文动宾表达，保留通用英文技术专有名词（如 React、TypeScript、Kubernetes）。";
 
   const roleHint = targetRole?.trim()
@@ -1156,7 +1174,7 @@ export async function translateResumeBilingual(
       targetLanguage,
       translatedResume: null,
       previewText:
-        "当前未配置个人 API 密钥，尚未调用模型翻译。你可以复制下方已脱敏的翻译提示词到外部对话模型使用，或在设置中配置个人 API 密钥后一键生成双语简历副本。",
+        "当前未配置个人 API 密钥，未调用模型翻译。你可以复制下方已脱敏的翻译提示词到外部对话模型使用，或配置个人 API 密钥后直接生成双语简历副本。",
       promptToCopy: prompt,
       isPreview: true,
       modeLabel: PREVIEW_MODE_LABEL,
@@ -1183,7 +1201,7 @@ export async function translateResumeBilingual(
     (raw) => {
       const parsed = extractJson<Partial<TranslatablePayload>>(raw);
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new ModelError("parse", "模型返回的翻译结构不完整");
+        throw new ModelError("parse", "模型返回的翻译结果不完整，请重试");
       }
       const restored = restorePiiInValue(parsed, restore);
       const { resume: translatedResume, previewLines } = applyTranslationToResume(

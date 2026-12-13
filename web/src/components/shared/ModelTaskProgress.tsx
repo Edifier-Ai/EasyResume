@@ -40,7 +40,7 @@ export function ModelTaskProgress({
       </div>
       <Progress indeterminate className="h-1.5" aria-label={label} />
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span>模型返回后会自动校验逐字证据，并把可采纳建议标到原文。</span>
+        <span>生成完成后可对照原文逐条查看修改建议。</span>
         <span>最长等待 {timeoutSeconds} 秒</span>
       </div>
       {onCancel && (

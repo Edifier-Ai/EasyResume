@@ -25,7 +25,7 @@ export function Hero() {
             className="mx-auto inline-flex items-center gap-1.5 rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-foreground/80 transition-colors hover:border-primary/40 hover:text-foreground"
           >
             <Lock className="size-3.5 text-primary" aria-hidden />
-            核心功能与导出永久免费 · 无需注册 · 隐私保护说明
+            核心功能与导出永久免费 · 无需注册 · 数据存本机
           </Link>
         </div>
 
@@ -37,7 +37,7 @@ export function Hero() {
             <FlipWord words={["简单", "清晰", "高效", "顺手"]} />
           </h1>
           <p className="mx-auto mt-4 max-w-2xl text-base text-muted-foreground sm:text-lg">
-            从编辑排版、本地七维体检到 5 种招聘视角首筛，帮你在投递前先过自己这一关。
+            免注册无水印，投递前把简历改扎实。
           </p>
         </div>
 
@@ -49,10 +49,10 @@ export function Hero() {
           <div className="rounded-xl border border-border bg-card/80 px-4 py-3 text-xs">
             <p className="flex items-center gap-1.5 font-semibold text-foreground">
               <Sparkles className="size-3.5 text-success" />
-              永久免费 · 开箱可用（无需密钥）
+              永久免费（无需注册与密钥）
             </p>
             <p className="mt-1 leading-relaxed text-foreground/80">
-              在线编辑、12 套模板、本地七维体检、JD 关键词匹配、旧简历导入、PDF / DOCX / JSON / Markdown 无水印导出与本地投递看板。
+              在线编辑、12 套模板、本地七维体检、岗位 JD 匹配、旧简历导入、投递看板及 PDF / Word 无水印导出。
             </p>
           </div>
           <div className="rounded-xl border border-border bg-card/80 px-4 py-3 text-xs">
@@ -74,7 +74,7 @@ export function Hero() {
               </Link>
             </Button>
             <Button size="lg" variant="outline" asChild className="h-11 px-6 text-base">
-              <Link href="#free-promise">永久免费与密钥指南</Link>
+              <Link href="#free-promise">免费承诺与密钥领取</Link>
             </Button>
           </div>
           <p className="mt-3 text-xs text-muted-foreground">

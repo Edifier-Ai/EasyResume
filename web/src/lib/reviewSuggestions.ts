@@ -113,7 +113,7 @@ function normalizeSuggestion(
     sectionId,
     itemId,
     evidence: suggestion.evidence.trim(),
-    message: suggestion.message.trim() || "这里有一条可审阅建议",
+    message: suggestion.message.trim() || "修改建议",
     suggested,
     warnings: [...suggestion.warnings],
     isPreview: Boolean(suggestion.isPreview),

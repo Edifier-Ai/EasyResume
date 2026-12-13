@@ -79,7 +79,7 @@ export function ShareReportView({ snapshot }: { snapshot: ExtendedShareSnapshot 
 
           {isPreview && (
             <p className="mx-auto mt-3 max-w-lg rounded-xl bg-amber-400/10 px-4 py-2.5 text-xs leading-relaxed text-amber-200/90 ring-1 ring-amber-400/25">
-              该分享为无密钥状态下的效果预览示例（未调用 AI 模型），仅展示评估形式，不代表真实模型结论。
+              当前为未配置密钥时的示例预览，仅用于展示报告版式，未调用真实模型。
             </p>
           )}
         </div>
@@ -194,7 +194,7 @@ export function ShareReportView({ snapshot }: { snapshot: ExtendedShareSnapshot 
                         )}
                       </div>
                     </div>
-                    <p className="mt-3 leading-relaxed text-slate-200">“{r.roast}”</p>
+                    <p className="mt-3 leading-relaxed text-slate-200">「{r.roast}」</p>
                   </div>
                 );
               })}
@@ -210,7 +210,7 @@ export function ShareReportView({ snapshot }: { snapshot: ExtendedShareSnapshot 
           免费体检我的简历 →
         </Link>
 
-        {/* 次入口：进入工作台 */}
+        {/* 次入口：进入我的简历 */}
         <Link
           href="/dashboard"
           className="group mt-4 flex items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 py-3 text-sm ring-1 ring-white/10 transition-colors hover:bg-white/[0.08]"
@@ -218,10 +218,10 @@ export function ShareReportView({ snapshot }: { snapshot: ExtendedShareSnapshot 
           <span className="text-slate-400">
             由 <span className="font-medium text-slate-200">Easy Resume</span> 生成
             <span className="mx-1.5 text-slate-600">·</span>
-            本地优先制作简历、七维体检与 5 种招聘视角首筛
+            免费在线简历制作、本地七维体检与 5 种招聘视角首筛
           </span>
           <span className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-300">
-            进入工作台
+            进入我的简历
             <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
           </span>
         </Link>

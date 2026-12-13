@@ -330,7 +330,7 @@ export async function generateScreeningCard(
   ctx.fillText(`${SITE_NAME} · ${SITE_NAME_ZH}`, 144, 94);
   ctx.font = `26px ${FONT}`;
   ctx.fillStyle = "#94a3b8";
-  ctx.fillText("AI 简历陪练 · 本地优先", 144, 132);
+  ctx.fillText("免费在线简历制作 · AI 简历陪练", 144, 132);
 
   // 效果预览 / 示例角标
   if (isPreview) {
@@ -454,7 +454,7 @@ export async function generateScreeningCard(
     ctx.fillStyle = "#e2e8f0";
     ctx.font = `30px ${FONT}`;
     const maxW = W - 120 - 80;
-    let line1 = `“${quote}”`;
+    let line1 = `「${quote}」`;
     let line2 = "";
     while (ctx.measureText(line1).width > maxW && line1.length > 1) {
       const cut = Math.max(1, Math.floor(line1.length * (maxW / ctx.measureText(line1).width)) - 1);

@@ -335,7 +335,7 @@ export function CheckupPanel() {
         if (deltaTimerRef.current) clearTimeout(deltaTimerRef.current);
         deltaTimerRef.current = setTimeout(() => setDelta(null), 2500);
         if (prev.total < MILESTONE_GOOD && next.total >= MILESTONE_GOOD) {
-          toast.success("体检分达到 60 分，基础结构已站稳");
+          toast.success("体检分达到 60 分，基础信息与模块已齐全");
         }
         if (prev.total < MILESTONE_GREAT && next.total >= MILESTONE_GREAT) {
           toast.success("体检分达到 80 分，可以进入 5 种招聘视角首筛");
@@ -478,7 +478,7 @@ export function CheckupPanel() {
       toast.info(
         secHidden
           ? `「${sec?.title ?? "该模块"}」当前隐藏，已定位到编辑区`
-          : "该条目当前隐藏，已定位到编辑区"
+          : "该段内容当前隐藏，已定位到编辑区"
       );
     }
     locateResumeTarget(issue.targetSectionId, issue.targetItemId);
@@ -492,7 +492,7 @@ export function CheckupPanel() {
   const runJdMatch = () => {
     const trimmed = jdText.trim();
     if (!trimmed) {
-      setJdError("请先粘贴岗位 JD 再分析");
+      setJdError("请粘贴目标岗位要求（JD）");
       setJdResult(null);
       return;
     }
@@ -837,7 +837,7 @@ export function CheckupPanel() {
                       <Sparkles className="size-3.5" />
                       {running
                         ? byokActive
-                          ? "5 种招聘视角正在并发首筛…"
+                          ? "5 种招聘视角正在同时看简历…"
                           : "正在加载效果预览…"
                         : byokActive
                           ? "开始 5 种招聘视角首筛"
@@ -852,7 +852,7 @@ export function CheckupPanel() {
                       <Lock className="size-3 shrink-0" />
                       {byokActive
                         ? `真实模型（${model}）· 发送前自动脱敏`
-                        : `${PREVIEW_MODE_LABEL} · 数据不离开本机`}
+                        : PREVIEW_MODE_LABEL}
                     </span>
                     {!byokActive && (
                       <button
@@ -926,7 +926,7 @@ export function CheckupPanel() {
                   <textarea
                     value={jdText}
                     onChange={(e) => setActiveJdText(e.target.value)}
-                    placeholder="粘贴岗位职责与任职要求，纯本地分析关键词覆盖度并自动保存。"
+                    placeholder="粘贴目标岗位的职责与任职要求，自动对比关键词覆盖情况"
                     rows={4}
                     className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-xs leading-relaxed placeholder:text-muted-foreground/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
@@ -1032,7 +1032,7 @@ export function CheckupPanel() {
 
                       {jdResult.requirements.length > 0 && (
                         <div className="space-y-1.5 border-t border-border/60 pt-2">
-                          <p className="text-[11px] font-medium">逐条要求与本地证据</p>
+                          <p className="text-[11px] font-medium">逐条要求核对</p>
                           {jdResult.requirements.slice(0, 8).map((requirement, index) => (
                             <div
                               key={`${requirement.text}-${index}`}
@@ -1061,8 +1061,8 @@ export function CheckupPanel() {
                                 覆盖 {requirement.coverage}%
                                 {requirement.sourceLabel ? ` · ${requirement.sourceLabel}` : ""}
                                 {requirement.evidence
-                                  ? ` · 证据：${requirement.evidence}`
-                                  : " · 未找到可核对证据"}
+                                  ? ` · 对应原文：${requirement.evidence}`
+                                  : " · 简历中暂未体现"}
                               </p>
                             </div>
                           ))}
@@ -1082,15 +1082,12 @@ export function CheckupPanel() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {byokActive ? "先修几处，再开始首筛？" : "先修几处，再查看效果预览？"}
+              {byokActive ? "建议改完以下问题再测首筛" : "建议改完以下问题再看预览"}
             </DialogTitle>
-            <DialogDescription className="text-xs leading-relaxed">
-              建议先处理
-              {gateIssues.length > 0 ? ` ${gateIssues.length} 项关键问题` : "以下问题"}
+            <DialogDescription className="text-xs">
               {belowGate && report
-                ? `（当前总分 ${report.total}，低于建议线 ${SCREENING_GATE_MIN_TOTAL}）`
-                : ""}
-              ，再进入下一步。
+                ? `当前 ${report.total} 分，建议满 ${SCREENING_GATE_MIN_TOTAL} 分再测`
+                : `还有 ${gateIssues.length} 处关键问题待补充`}
             </DialogDescription>
           </DialogHeader>
           {gateIssues.length > 0 && (

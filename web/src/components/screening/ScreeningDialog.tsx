@@ -66,29 +66,29 @@ const ShareDialog = dynamic(
 
 const WAITING_LINES: Record<string, string[]> = {
   "universe-factory": [
-    "老王正在核对简历里的关键数字与体量…",
-    "老王在看核心产出有没有写清增长幅度…",
-    "老王正在评估你的成长速度与业务结果…",
+    "老王在看简历里的关键数字和业务规模…",
+    "老王在找每段经历的前后提升幅度…",
+    "老王在看你的成长速度与实际产出…",
   ],
   "penguin-factory": [
-    "阿May 正在查看团队协作与个人边界…",
-    "阿May 在寻找产品思考与跨部门协同证据…",
-    "阿May 正在核对经历稳定性与协作细节…",
+    "阿May 在看你在团队里的具体分工与配合…",
+    "阿May 在看项目推进中的跨部门协作细节…",
+    "阿May 在核对各段经历的衔接与稳定性…",
   ],
   "orange-factory": [
-    "彭哥正在看问题拆解思路与业务结果…",
-    "彭哥在找主动推进与方法论证据…",
-    "彭哥正在评估业务影响与投入产出…",
+    "彭哥在看你遇到难题是怎么拆解推进的…",
+    "彭哥在看你主动拿下了哪些业务结果…",
+    "彭哥在评估项目的实际业务价值与投入产出…",
   ],
   "foreign-capital": [
-    "Vivian 正在查看你的职业主线是否连贯…",
-    "Vivian 正在核对技术深度与代表项目产出…",
-    "Vivian 正在梳理你的核心专业叙事…",
+    "Vivian 在看你的过往经历能不能串成一条主线…",
+    "Vivian 在看核心项目的专业深度与具体产出…",
+    "Vivian 在看过往经验与目标岗位的匹配程度…",
   ],
   "system-factory": [
-    "赵科正在逐月核对经历时间线…",
-    "赵科正在检查学历、专业与证书完整性…",
-    "赵科正在查看稳定性与时间衔接情况…",
+    "赵科在逐月核对各段经历的起止时间…",
+    "赵科在检查学历、专业与资格证书是否齐全…",
+    "赵科在看履历连贯性与空窗期说明…",
   ],
 };
 
@@ -124,7 +124,7 @@ function screeningRewriteWarnings(original: string, suggested: string): string[]
     (fact) => !originalFacts.has(fact)
   );
   if (newFacts.length > 0) {
-    warnings.push(`建议中出现原文没有的数据：${newFacts.join("、")}，采纳前请核实。`);
+    warnings.push(`包含原文未写明的数据：${newFacts.join("、")}，替换前请确认属实。`);
   }
 
   const ownershipClaims = ["主导", "独立负责", "带领", "从0到1", "从 0 到 1"];
@@ -132,7 +132,7 @@ function screeningRewriteWarnings(original: string, suggested: string): string[]
     (claim) => suggested.includes(claim) && !original.includes(claim)
   );
   if (upgradedClaims.length > 0) {
-    warnings.push(`建议增强了职责归属（${upgradedClaims.join("、")}），请确认与事实一致。`);
+    warnings.push(`出现了原文未写明的职责表述（${upgradedClaims.join("、")}），请确认与实际经历一致。`);
   }
   return warnings;
 }
@@ -353,7 +353,7 @@ function AgentCard({
         </div>
       )}
 
-      <p className="mt-3 text-sm leading-relaxed text-foreground/95">“{r.roast}”</p>
+      <p className="mt-3 text-sm leading-relaxed text-foreground/95">「{r.roast}」</p>
 
       <button
         type="button"
@@ -368,8 +368,8 @@ function AgentCard({
           {resolvedTarget && (
             <span className="mt-1 block font-medium text-primary">
               {isPreview
-                ? `前往「${resolvedTarget.sectionTitle}」对照修改 →`
-                : `已标到原文（${resolvedTarget.sectionTitle}）→ 点击前往审阅${r.suggestion.suggested ? "并采纳" : ""}`}
+                ? `去「${resolvedTarget.sectionTitle}」对照修改 →`
+                : `去「${resolvedTarget.sectionTitle}」查看改写建议 →`}
             </span>
           )}
         </span>
@@ -689,7 +689,9 @@ export function ScreeningDialog({
 
   const handleBackToEdit = () => {
     onOpenChange(false);
-    useEditor.getState().setMobileView("edit");
+    const state = useEditor.getState();
+    state.setMobileView("edit");
+    state.setEditorLeftTab("content");
   };
 
   const handleExportPDF = async () => {
@@ -699,7 +701,7 @@ export function ScreeningDialog({
       const result = await exportResumePDF(resume);
       if (!result.fittedToOnePage) {
         toast.warning(`PDF 已导出为 ${result.pageCount} 页`, {
-          description: "内容在保证可读性的下限下未能压进一页，未截断任何正文。",
+          description: "内容较多，为保证字号清晰已自动分页，未截断正文。",
         });
       } else {
         toast.success("PDF 已导出");
@@ -745,6 +747,7 @@ export function ScreeningDialog({
     <>
       <Dialog open={open} onOpenChange={handleOpenChange}>
         <DialogContent
+          aria-describedby={undefined}
           busy={busy}
           className="flex max-h-[86vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         >
@@ -855,7 +858,7 @@ export function ScreeningDialog({
                           <span className="font-medium" role="status" aria-live="polite">
                             {isPreviewMode
                               ? "正在展示 5 种招聘视角效果预览（未调用模型）"
-                              : "5 种招聘视角正在并发首筛"}
+                              : "5 种招聘视角正在同时看简历"}
                           </span>
                           <span className="tabular-nums text-muted-foreground">
                             已完成 {settledAgents}/{AGENTS.length} 位
@@ -884,7 +887,9 @@ export function ScreeningDialog({
                     {status === "done" && fromCache && (
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-xs text-muted-foreground">
                         <span>
-                          简历与参数未变化 · 复用 {cachedAt ? fmtDateTime(cachedAt) : "上次"} 的结果
+                          {cachedAt
+                            ? `简历内容未改动，直接展示上次评估结果（${fmtDateTime(cachedAt)}）`
+                            : "简历内容未改动，直接展示上次评估结果"}
                         </span>
                         <Button
                           size="sm"

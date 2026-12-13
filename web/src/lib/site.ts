@@ -26,7 +26,7 @@ export const SITE_FEATURE = "5 种招聘视角的 AI 模拟首筛";
 
 /** 默认分享描述（无 PII，用于 OG / Twitter / 分享兜底） */
 export const SITE_DESCRIPTION =
-  "隐私优先的 AI 简历陪练：免费在线编辑、12 套模板、本地七维体检、JD 关键词匹配与 PDF/OCR 导入导出开箱可用；配置个人 API 密钥后可开启 5 种招聘视角真实首筛、深度体检与对话改写。数据只存浏览器本地，无需注册。";
+  "免注册的免费在线简历制作与 AI 简历陪练：12 套模板、本地七维体检、岗位 JD 匹配、旧 PDF 导入及 PDF / Word 无水印导出永久免费，数据仅存本地浏览器；配置个人 API 密钥可启用 5 种招聘视角首筛、深度体检与改写。";
 
 /** 默认 OG / Twitter 图（绝对 URL，1200×630） */
 export const SITE_OG_IMAGE = `${SITE_URL}/opengraph-image.png`;
@@ -34,15 +34,16 @@ export const SITE_OG_IMAGE = `${SITE_URL}/opengraph-image.png`;
 /** 默认关键词（首页为主，内容页各自再补） */
 export const SITE_KEYWORDS: string[] = [
   "简历",
+  "免费在线简历制作",
   "在线简历制作",
-  "免费简历制作",
-  "简历模板",
-  "AI 简历",
-  "AI 简历体检",
+  "免费简历模板",
+  "简历怎么写",
+  "应届生简历",
+  "简历范文",
   "简历体检",
-  "ATS 简历",
-  "ATS 优化",
-  "简历首筛",
+  "AI 简历",
+  "ATS 简历检查",
+  "简历导出 Word",
   "Easy Resume",
 ];
 
@@ -56,8 +57,8 @@ export const SITE_PROJECT_STORY_URL = "https://summer2077.com/projects/easy-resu
  * 动态内容集合的实际内容更新时间。
  * 仅在模板/示例正文发生实质变化时更新；不要使用构建时间冒充页面更新时间。
  */
-export const TEMPLATE_CONTENT_LAST_MODIFIED = "2026-08-10";
-export const EXAMPLE_CONTENT_LAST_MODIFIED = "2026-08-10";
+export const TEMPLATE_CONTENT_LAST_MODIFIED = "2026-12-13";
+export const EXAMPLE_CONTENT_LAST_MODIFIED = "2026-12-13";
 
 export type PublicStaticRoute = {
   path: string;
@@ -72,23 +73,23 @@ export type PublicStaticRoute = {
  * 私密路由（/dashboard /editor /settings /r）刻意不在此列。
  */
 export const PUBLIC_STATIC_ROUTES: PublicStaticRoute[] = [
-  { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-11-13" },
-  { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-11-13" },
-  { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-11-13" },
-  { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-11-13" },
-  { path: "/resume-templates", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-08-10" },
-  { path: "/resume-examples", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-10" },
-  { path: "/guides", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-08-14" },
-  { path: "/guides/work-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
-  { path: "/guides/project-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
-  { path: "/guides/quantify-achievements", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
-  { path: "/guides/fresh-graduate-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
-  { path: "/guides/career-change-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
-  { path: "/guides/ats-keywords", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
-  { path: "/guides/one-page-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-08-14" },
-  { path: "/methodology/resume-checkup", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-11" },
-  { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-08-11" },
-  { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-11-13" },
+  { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-12-13" },
+  { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-13" },
+  { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-13" },
+  { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-13" },
+  { path: "/resume-templates", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-13" },
+  { path: "/resume-examples", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/guides", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-12-13" },
+  { path: "/guides/work-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/guides/project-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/guides/quantify-achievements", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/guides/fresh-graduate-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/guides/career-change-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/guides/ats-keywords", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/guides/one-page-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
+  { path: "/methodology/resume-checkup", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-13" },
+  { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-13" },
+  { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-12-13" },
 ];
 
 /** 按静态路由读取与 sitemap 完全一致的内容更新时间（单一事实来源） */

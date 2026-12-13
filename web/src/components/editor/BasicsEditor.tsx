@@ -37,6 +37,11 @@ import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { useEditor } from "@/lib/store";
+import {
+  pinPreviewTarget,
+  setOverlayPreviewTarget,
+  usePreviewFocus,
+} from "@/lib/previewFocus";
 import { defaultFieldOrder } from "@/lib/schema";
 import { fileToPhotoDataUrl } from "@/lib/photo";
 import { webFontStack } from "@/lib/layout";
@@ -129,12 +134,14 @@ function BasicFieldRow({
   basics,
   index,
   count,
+  active,
   onMove,
 }: {
   field: { key: BasicFieldKey; visible: boolean; icon: string };
   basics: Basics;
   index: number;
   count: number;
+  active: boolean;
   onMove: (from: number, to: number) => void;
 }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({
@@ -153,8 +160,13 @@ function BasicFieldRow({
   return (
     <div
       ref={setNodeRef}
+      data-basic-field={field.key}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn("flex items-start gap-1", !field.visible && "opacity-50")}
+      className={cn(
+        "-mx-1.5 flex items-start gap-1 rounded-lg px-1.5 py-1 transition-colors",
+        active && "bg-primary/[0.06] ring-1 ring-primary/30",
+        !field.visible && "opacity-50"
+      )}
     >
       {coarse && !fixed ? (
         /* 移动/触屏：拖拽降级为上移/下移按钮 */
@@ -194,7 +206,13 @@ function BasicFieldRow({
       )}
       {!fixed && (
         <div className="mt-1">
-          <IconSelector value={field.icon} onChange={(icon) => updateFieldMeta(field.key, { icon })} />
+          <IconSelector
+            value={field.icon}
+            onChange={(icon) => {
+              updateFieldMeta(field.key, { icon });
+              pinPreviewTarget({ sectionId: "basics", basicField: field.key });
+            }}
+          />
         </div>
       )}
       <div className="flex-1 space-y-0.5">
@@ -203,14 +221,17 @@ function BasicFieldRow({
           <Textarea
             value={value}
             onChange={(e) => updateBasics({ summary: e.target.value })}
-            placeholder="一句话概括你的核心竞争力…"
+            placeholder="简述过往经历亮点与目标岗位匹配之处…"
             rows={2}
             className="resize-none text-sm"
           />
         ) : field.key === "birthDate" ? (
           <ChineseDatePicker
             value={value}
-            onChange={(next) => updateBasics({ birthDate: next })}
+            onChange={(next) => {
+              updateBasics({ birthDate: next });
+              pinPreviewTarget({ sectionId: "basics", basicField: "birthDate" });
+            }}
             ariaLabel="生日"
             allowDay
             minYear={1950}
@@ -246,7 +267,14 @@ function BasicFieldRow({
         variant="ghost"
         size="icon-xs"
         className="mt-5"
-        onClick={() => updateFieldMeta(field.key, { visible: !field.visible })}
+        onClick={() => {
+          const nextVisible = !field.visible;
+          updateFieldMeta(field.key, { visible: nextVisible });
+          pinPreviewTarget({
+            sectionId: "basics",
+            basicField: nextVisible ? field.key : undefined,
+          });
+        }}
         aria-label={field.visible ? "隐藏字段" : "显示字段"}
       >
         {field.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
@@ -254,13 +282,16 @@ function BasicFieldRow({
       {!fixed && (
         <ConfirmDialog
           title={`删除字段「${FIELD_LABELS[field.key]}」？`}
-          description="删除后可点顶部「撤销」找回；也可用「隐藏」临时不显示。"
+          description="删除后可点击顶部「撤销」恢复，也可改用「隐藏」暂不展示。"
           trigger={
             <Button variant="ghost" size="icon-xs" className="mt-5" aria-label="删除字段">
               <Trash2 className="size-3.5 text-destructive" />
             </Button>
           }
-          onConfirm={() => removeBasicField(field.key)}
+          onConfirm={() => {
+            removeBasicField(field.key);
+            pinPreviewTarget({ sectionId: "basics" });
+          }}
         />
       )}
     </div>
@@ -271,11 +302,13 @@ function CustomFieldRow({
   id,
   index,
   count,
+  active,
   onMove,
 }: {
   id: string;
   index: number;
   count: number;
+  active: boolean;
   onMove: (from: number, to: number) => void;
 }) {
   const field = useEditor((s) => s.resume?.basics.customFields.find((c) => c.id === id));
@@ -284,82 +317,111 @@ function CustomFieldRow({
   const removeCustomField = useEditor((s) => s.removeCustomField);
   const coarse = useCoarsePointer();
   if (!field) return null;
+  const fieldKey = `custom:${id}`;
 
   return (
     <div
       ref={setNodeRef}
+      data-basic-field={fieldKey}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "flex flex-wrap items-center gap-1.5 rounded-md border border-border/50 p-1.5 sm:flex-nowrap sm:border-0 sm:p-0",
+        "space-y-1.5 rounded-lg border border-border/60 bg-card/40 p-2 transition-colors",
+        active && "border-primary/40 bg-primary/[0.06] ring-1 ring-primary/30",
         !field.visible && "opacity-50"
       )}
     >
-      {coarse ? (
-        /* 移动/触屏：拖拽降级为上移/下移按钮 */
-        <div className="flex flex-col">
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="上移字段"
-            title="上移"
-            disabled={index === 0}
-            onClick={() => onMove(index, index - 1)}
+      <div className="flex items-center gap-1.5">
+        {coarse ? (
+          /* 移动/触屏：拖拽降级为上移/下移按钮 */
+          <div className="flex shrink-0 flex-col">
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="上移字段"
+              title="上移"
+              disabled={index === 0}
+              onClick={() => onMove(index, index - 1)}
+            >
+              <ArrowUp className="size-3.5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="下移字段"
+              title="下移"
+              disabled={index === count - 1}
+              onClick={() => onMove(index, index + 1)}
+            >
+              <ArrowDown className="size-3.5" />
+            </Button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            {...attributes}
+            {...listeners}
+            className="shrink-0 cursor-grab rounded p-0.5 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
+            aria-label="拖动排序"
           >
-            <ArrowUp className="size-3.5" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="下移字段"
-            title="下移"
-            disabled={index === count - 1}
-            onClick={() => onMove(index, index + 1)}
-          >
-            <ArrowDown className="size-3.5" />
-          </Button>
-        </div>
-      ) : (
-        <button
-          type="button"
-          {...attributes}
-          {...listeners}
-          className="cursor-grab rounded p-0.5 text-muted-foreground/50 hover:bg-muted hover:text-muted-foreground active:cursor-grabbing"
-          aria-label="拖动排序"
-        >
-          <GripVertical className="size-3.5" />
-        </button>
-      )}
-      <IconSelector value={field.icon} onChange={(icon) => updateCustomField(id, { icon })} />
-      <Input
-        value={field.label}
-        onChange={(e) => updateCustomField(id, { label: e.target.value })}
-        placeholder="标签"
-        className="h-8 min-w-[76px] flex-1 text-xs sm:w-24 sm:flex-none"
-      />
-      <Input
-        value={field.value}
-        onChange={(e) => updateCustomField(id, { value: e.target.value })}
-        placeholder="值，例：https://…"
-        className="h-8 min-w-[140px] flex-[2] text-xs"
-      />
-      <div className="ml-auto flex shrink-0 items-center gap-1">
-        <div className="flex items-center gap-1" title="预览中显示标签文字">
+            <GripVertical className="size-3.5" />
+          </button>
+        )}
+        <IconSelector
+          value={field.icon}
+          onChange={(icon) => {
+            updateCustomField(id, { icon });
+            pinPreviewTarget({ sectionId: "basics", basicField: fieldKey });
+          }}
+        />
+        <Input
+          value={field.label}
+          onChange={(e) => updateCustomField(id, { label: e.target.value })}
+          placeholder="名称，例：微信号"
+          className="h-8 w-28 shrink-0 text-xs"
+        />
+        <Input
+          value={field.value}
+          onChange={(e) => updateCustomField(id, { value: e.target.value })}
+          placeholder="内容，例：微信号或作品集链接"
+          className="h-8 min-w-0 flex-1 text-xs"
+        />
+      </div>
+      <div className="flex items-center justify-end gap-1.5">
+        <label className="inline-flex cursor-pointer items-center gap-1" title="在简历中显示字段名称">
           <Switch
             checked={field.displayLabel}
-            onCheckedChange={(v) => updateCustomField(id, { displayLabel: v })}
+            onCheckedChange={(v) => {
+              updateCustomField(id, { displayLabel: v });
+              pinPreviewTarget({ sectionId: "basics", basicField: fieldKey });
+            }}
             className="scale-75"
           />
-          <span className="text-[11px] text-muted-foreground">显示标签</span>
-        </div>
+          <span className="text-[11px] text-muted-foreground">显示名称</span>
+        </label>
         <Button
           variant="ghost"
           size="icon-xs"
-          onClick={() => updateCustomField(id, { visible: !field.visible })}
+          onClick={() => {
+            const nextVisible = !(field.visible ?? true);
+            updateCustomField(id, { visible: nextVisible });
+            pinPreviewTarget({
+              sectionId: "basics",
+              basicField: nextVisible ? fieldKey : undefined,
+            });
+          }}
           aria-label={field.visible ? "隐藏字段" : "显示字段"}
         >
           {field.visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
         </Button>
-        <Button variant="ghost" size="icon-xs" onClick={() => removeCustomField(id)} aria-label="删除字段">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => {
+            removeCustomField(id);
+            pinPreviewTarget({ sectionId: "basics" });
+          }}
+          aria-label="删除字段"
+        >
           <Trash2 className="size-3.5 text-destructive" />
         </Button>
       </div>
@@ -385,6 +447,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
   const restoreBasicField = useEditor((s) => s.restoreBasicField);
   const reorderCustomFields = useEditor((s) => s.reorderCustomFields);
   const addCustomField = useEditor((s) => s.addCustomField);
+  const activeBasicField = usePreviewFocus()?.basicField;
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [photoDialog, setPhotoDialog] = useState(false);
@@ -409,7 +472,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
     } else if (activeId.startsWith("custom:") && overId.startsWith("custom:")) {
       const from = basics.customFields.findIndex((c) => `custom:${c.id}` === activeId);
       const to = basics.customFields.findIndex((c) => `custom:${c.id}` === overId);
-      if (from >= 0 && to >= 0) reorderCustomFields(from, to);
+      if (from >= 0 && to >= 0) moveCustomField(from, to);
     }
   };
 
@@ -420,6 +483,16 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     setFieldOrder(next);
+    pinPreviewTarget({ sectionId: "basics", basicField: moved.key });
+  };
+
+  const moveCustomField = (from: number, to: number) => {
+    if (to < 0 || to >= basics.customFields.length || from === to) return;
+    const moved = basics.customFields[from];
+    reorderCustomFields(from, to);
+    if (moved) {
+      pinPreviewTarget({ sectionId: "basics", basicField: `custom:${moved.id}` });
+    }
   };
 
   const handlePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -430,6 +503,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
       setUploading(true);
       const dataUrl = await fileToPhotoDataUrl(file);
       setPhoto(dataUrl);
+      pinPreviewTarget({ sectionId: "basics", basicField: "photo" });
       toast.success("证件照已添加");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "图片处理失败");
@@ -440,47 +514,90 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
 
   const content = (
     <>
-      <div className="mb-3 space-y-1" style={{ fontFamily: webFontStack(fontFamily ?? "sans") }}>
-        <Label className="text-xs text-muted-foreground">头像布局</Label>
-        <LayoutPicker value={basics.layout} onChange={(layout) => updateBasics({ layout })} />
-      </div>
-
-      {/* 头像 */}
-      <div className="mb-3 flex items-center gap-2 rounded-lg border border-border/60 bg-card p-2">
-        {basics.photo && basics.photoConfig.visible ? (
-          <img
-            src={basics.photo}
-            alt="证件照"
-            className="object-cover ring-1 ring-border"
-            style={{ width: 40, height: Math.round((40 * basics.photoConfig.height) / basics.photoConfig.width) }}
-          />
-        ) : (
-          <div className="flex size-10 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground">
-            <Camera className="size-4" />
-          </div>
+      <div
+        data-basic-field="photo"
+        className={cn(
+          "-mx-1.5 mb-3 rounded-lg px-1.5 py-1.5 transition-colors",
+          activeBasicField === "photo" && "bg-primary/[0.06] ring-1 ring-primary/30"
         )}
-        <div className="flex flex-1 items-center justify-end gap-1">
-          <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
-            {uploading ? "处理中…" : basics.photo ? "更换" : "上传证件照"}
-          </Button>
-          <Button variant="ghost" size="icon" onClick={() => setPhotoDialog(true)} aria-label="头像设置">
-            <Settings2 className="size-4" />
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={() => setPhotoConfig({ visible: !basics.photoConfig.visible })}
-            aria-label={basics.photoConfig.visible ? "隐藏头像" : "显示头像"}
-          >
-            {basics.photoConfig.visible ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
-          </Button>
-          {basics.photo && (
-            <Button variant="ghost" size="icon" onClick={() => setPhoto(undefined)} aria-label="移除照片">
-              <Trash2 className="size-4 text-destructive" />
-            </Button>
-          )}
+      >
+        <div className="mb-2.5 space-y-1" style={{ fontFamily: webFontStack(fontFamily ?? "sans") }}>
+          <Label className="text-xs text-muted-foreground">头像布局</Label>
+          <LayoutPicker
+            value={basics.layout}
+            onChange={(layout) => {
+              updateBasics({ layout });
+              pinPreviewTarget({
+                sectionId: "basics",
+                basicField: basics.photoConfig.visible ? "photo" : undefined,
+              });
+            }}
+          />
         </div>
-        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
+
+        {/* 头像 */}
+        <div className="flex items-center gap-2 rounded-lg border border-border/60 bg-card p-2">
+          {basics.photo && basics.photoConfig.visible ? (
+            <img
+              src={basics.photo}
+              alt="证件照"
+              className="object-cover ring-1 ring-border"
+              style={{ width: 40, height: Math.round((40 * basics.photoConfig.height) / basics.photoConfig.width) }}
+            />
+          ) : (
+            <div className="flex size-10 items-center justify-center rounded-md border border-dashed border-border text-muted-foreground">
+              <Camera className="size-4" />
+            </div>
+          )}
+          <div className="flex flex-1 items-center justify-end gap-1">
+            <Button variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={uploading}>
+              {uploading ? "处理中…" : basics.photo ? "更换" : "上传证件照"}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                setPhotoDialog(true);
+                setOverlayPreviewTarget({ sectionId: "basics", basicField: "photo" });
+              }}
+              aria-label="头像设置"
+            >
+              <Settings2 className="size-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                const nextVisible = !basics.photoConfig.visible;
+                setPhotoConfig({ visible: nextVisible });
+                pinPreviewTarget({
+                  sectionId: "basics",
+                  basicField: nextVisible ? "photo" : undefined,
+                });
+              }}
+              aria-label={basics.photoConfig.visible ? "隐藏头像" : "显示头像"}
+            >
+              {basics.photoConfig.visible ? <Eye className="size-4" /> : <EyeOff className="size-4" />}
+            </Button>
+            {basics.photo && (
+              <Button
+                variant="ghost"
+                size="icon"
+                onClick={() => {
+                  setPhoto(undefined);
+                  pinPreviewTarget({
+                    sectionId: "basics",
+                    basicField: basics.photoConfig.visible ? "photo" : undefined,
+                  });
+                }}
+                aria-label="移除照片"
+              >
+                <Trash2 className="size-4 text-destructive" />
+              </Button>
+            )}
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePhoto} />
+        </div>
       </div>
 
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
@@ -491,7 +608,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
             items={basics.fieldOrder.map((f) => `field:${f.key}`)}
             strategy={verticalListSortingStrategy}
           >
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {basics.fieldOrder.map((f, idx) => (
                 <BasicFieldRow
                   key={f.key}
@@ -499,6 +616,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
                   basics={basics}
                   index={idx}
                   count={basics.fieldOrder.length}
+                  active={activeBasicField === f.key}
                   onMove={moveBasicField}
                 />
               ))}
@@ -518,7 +636,10 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
                     variant="outline"
                     size="sm"
                     className="h-6 px-2 text-[11px]"
-                    onClick={() => restoreBasicField(f.key)}
+                    onClick={() => {
+                      restoreBasicField(f.key);
+                      pinPreviewTarget({ sectionId: "basics", basicField: f.key });
+                    }}
                   >
                     <Plus className="size-3" /> {FIELD_LABELS[f.key]}
                   </Button>
@@ -535,14 +656,15 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
             items={basics.customFields.map((c) => `custom:${c.id}`)}
             strategy={verticalListSortingStrategy}
           >
-            <div className="space-y-2">
+            <div className="space-y-1.5">
               {basics.customFields.map((c, idx) => (
                 <CustomFieldRow
                   key={c.id}
                   id={c.id}
                   index={idx}
                   count={basics.customFields.length}
-                  onMove={reorderCustomFields}
+                  active={activeBasicField === `custom:${c.id}`}
+                  onMove={moveCustomField}
                 />
               ))}
             </div>
@@ -551,7 +673,16 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
             variant="outline"
             size="sm"
             className="w-full border-dashed"
-            onClick={() => addCustomField()}
+            onClick={() => {
+              const newId = addCustomField();
+              pinPreviewTarget({ sectionId: "basics", basicField: `custom:${newId}` });
+              window.requestAnimationFrame(() => {
+                const input = document.querySelector<HTMLInputElement>(
+                  `[data-edit-panel] [data-basic-field="custom:${globalThis.CSS.escape(newId)}"] input`
+                );
+                input?.focus();
+              });
+            }}
           >
             <Plus className="size-4" /> 添加自定义字段
           </Button>
@@ -559,12 +690,24 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
       </DndContext>
 
       {/* GitHub 贡献 */}
-      <div className="mt-4 space-y-2 border-t border-border/60 pt-3">
+      <div
+        data-basic-field="github"
+        className={cn(
+          "-mx-1.5 mt-4 space-y-2 rounded-lg border-t border-border/60 px-1.5 pt-3 pb-1 transition-colors",
+          activeBasicField === "github" && "bg-primary/[0.06] ring-1 ring-primary/30"
+        )}
+      >
         <div className="flex items-center justify-between">
           <Label className="text-xs font-medium">GitHub 贡献</Label>
           <Switch
             checked={basics.githubContributionsVisible}
-            onCheckedChange={(v) => updateBasics({ githubContributionsVisible: v })}
+            onCheckedChange={(v) => {
+              updateBasics({ githubContributionsVisible: v });
+              pinPreviewTarget({
+                sectionId: "basics",
+                basicField: v ? "github" : undefined,
+              });
+            }}
           />
         </div>
         {basics.githubContributionsVisible && (
@@ -572,7 +715,7 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
             <Input
               value={basics.githubKey}
               onChange={(e) => updateBasics({ githubKey: e.target.value })}
-              placeholder="GitHub 访问令牌（仅存本机）"
+              placeholder="GitHub 只读访问码（仅存本地）"
               type="password"
               className="h-8 text-xs"
             />
@@ -583,19 +726,30 @@ export function BasicsEditor({ bare = false }: { bare?: boolean }) {
               className="h-8 text-xs"
             />
             <p className="text-[11px] text-muted-foreground">
-              贡献图由浏览器直连 GitHub 获取，访问令牌仅保存在本机。
+              由浏览器直接向 GitHub 拉取，只读访问码仅保存在当前浏览器。
             </p>
           </div>
         )}
       </div>
 
-      <PhotoConfigDialog open={photoDialog} onOpenChange={setPhotoDialog} />
+      <PhotoConfigDialog
+        open={photoDialog}
+        onOpenChange={(nextOpen) => {
+          setPhotoDialog(nextOpen);
+          if (nextOpen) {
+            setOverlayPreviewTarget({ sectionId: "basics", basicField: "photo" });
+          } else {
+            setOverlayPreviewTarget(null);
+            pinPreviewTarget({ sectionId: "basics", basicField: "photo" });
+          }
+        }}
+      />
     </>
   );
 
   if (bare) return <div>{content}</div>;
   return (
-    <section className="rounded-xl border border-border bg-card/50 p-3">
+    <section data-section-id="basics" className="rounded-xl border border-border bg-card/50 p-3">
       <h2 className="mb-3 text-sm font-semibold">基本信息</h2>
       {content}
     </section>

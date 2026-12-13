@@ -123,13 +123,13 @@ export function TryCheckup() {
       <div className="mx-auto max-w-5xl px-4 py-16 sm:py-20">
         <div className="mx-auto max-w-2xl text-center">
           <Badge variant="secondary">
-            <Activity className="size-3" /> 先试后写 · 开箱免费
+            <Activity className="size-3" /> 免注册 · 当场试测
           </Badge>
           <h2 className="mt-3 text-3xl font-bold tracking-tight">
             粘贴一段经历，当场体检
           </h2>
-          <p className="mt-3 text-foreground/80">
-            无需注册或配置个人 API 密钥。本地规则引擎即时检查空泛套话、成果证据与段落可读性。
+          <p className="mt-2 text-sm text-muted-foreground">
+            即时挑出空话套话与缺失数据
           </p>
         </div>
 
@@ -170,7 +170,7 @@ export function TryCheckup() {
                   className="inline-flex items-center gap-1 text-xs text-foreground/75 transition-colors hover:text-foreground"
                 >
                   <Lock className="size-3.5" aria-hidden />
-                  本地规则运行 · 隐私说明
+                  本地检测不上传 · 隐私说明
                 </Link>
               )}
               <Button onClick={handleRun} disabled={!canRun || analyzing}>
@@ -199,7 +199,7 @@ export function TryCheckup() {
                   className="flex h-full min-h-64 flex-col items-center justify-center gap-3 text-foreground/85"
                 >
                   <Loader2 className="size-6 animate-spin text-primary" />
-                  <p className="text-sm font-medium">本地规则引擎逐条检测中…</p>
+                  <p className="text-sm font-medium">正在逐句检查…</p>
                 </motion.div>
               )}
 
@@ -244,8 +244,8 @@ export function TryCheckup() {
                       </p>
                       <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
                         {actionable.length > 0
-                          ? `发现 ${actionable.length} 处表达/证据可优化；进编辑器还可检查完整七维（含时间线、ATS 与篇幅）`
-                          : "这段表达清晰扎实；进编辑器可继续做完整七维体检与 JD 关键词匹配"}
+                          ? `有 ${actionable.length} 处表达或成果可改进；进编辑器可查齐全部 7 项（含时间线、网申兼容与篇幅）`
+                          : "表达清楚实在；进编辑器可查齐全部 7 项并核对岗位关键词"}
                       </p>
                     </div>
                   </div>
@@ -306,9 +306,6 @@ export function TryCheckup() {
                       带这段内容进编辑器，做完整七维体检
                       <ArrowRight className="size-4" />
                     </Button>
-                    <p className="mt-2 text-center text-xs text-foreground/75">
-                      编辑器、12 套模板与本地七维体检永久免费；配置个人 API 密钥可开启 5 种招聘视角首筛与深度体检。
-                    </p>
                   </motion.div>
                 </motion.div>
               )}

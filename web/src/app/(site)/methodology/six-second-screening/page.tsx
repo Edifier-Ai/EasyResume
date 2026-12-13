@@ -15,22 +15,26 @@ import { HrAvatar } from "@/components/screening/HrAvatar";
 import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
-  title: "六秒首筛方法论：5 种招聘视角如何产生结论（非真人）",
+  title: "5 种招聘视角首筛：AI 模拟审阅标准与边界",
   description:
-    "Easy Resume 的 5 种招聘视角 AI 模拟首筛如何工作：模拟数据导向、协作导向、业务导向、技术深度导向与稳定导向 5 种典型招聘关注点，明确说明非真人且结论仅供参考。",
+    "Easy Resume 的 5 种招聘视角首筛如何工作：通过大模型模拟数据增长、协作体验、业务推进、技术深度与履历稳定 5 类典型筛选关注点，输出第一印象分、修改建议与二三轮追问。",
   path: "/methodology/six-second-screening",
   ogDescription:
-    "5 种招聘视角的 AI 模拟首筛：每个视角关注什么、怎么打分，以及为什么它们不是真人。结论仅供自查参考。",
-  keywords: ["六秒首筛", "AI 模拟首筛", "简历首筛", "招聘视角", "AI 简历筛选"],
+    "5 种招聘视角首筛：五类模拟筛选角色的关注侧重、脱敏评估流程与使用边界。",
+  keywords: ["5 种招聘视角首筛", "AI 简历首筛", "简历模拟审阅", "招聘视角评估", "简历追问演练"],
 });
 
-/** 各视角关注点一句话（从 weights/toneGuide 抽象，不复制 prompt） */
 const FOCUS: Record<string, string> = {
-  "universe-factory": "极度结果导向：盯数据成果、成长速度与业务体量，反感没有数字的「核心系统」。",
-  "penguin-factory": "协作与产品感：数「我」和「我们」的比例，看重团队贡献与产品思考。",
-  "orange-factory": "业务结果与方法论：看业务影响与主动担当，反感「完成任务式」被动表达。",
-  "foreign-capital": "技术深度与职业叙事：看职业故事的连贯与深度，反感只有技能清单。",
-  "system-factory": "稳定与完整：逐月核对时间线，看重学历与稳定性，追问每段空窗。",
+  "universe-factory":
+    "重数据与增长幅度：优先找百分比提升、前后指标对比与业务体量，对缺少数字支撑的「核心项目」打分严格。",
+  "penguin-factory":
+    "重团队协同与产品体验：关注个人分工在团队中的位置、用户场景细节以及跨职能配合产出。",
+  "orange-factory":
+    "重业务推进与问题拆解：关注遇到阻力时如何主动拿结果、总结出什么实用做法，排斥按部就班的任务流水账。",
+  "foreign-capital":
+    "重专业深度与履历连贯性：关注技术或专业选型背后的权衡依据，以及多段经历之间的能力主线。",
+  "system-factory":
+    "重规范完整与时间线稳定：逐月核对教育背景与任职起止时间，重点排查频繁跳槽与未说明的长期空窗。",
 };
 
 export default function ScreeningMethodologyPage() {
@@ -38,53 +42,35 @@ export default function ScreeningMethodologyPage() {
   return (
     <div>
       <ContentHero
-        badge="方法论 · 首筛"
-        title="六秒首筛方法论：5 种招聘视角，先说清它们不是真人"
-        desc="投递前很难同时找五位不同背景的招聘官帮你看简历。本页说明模拟首筛的工作方式、各自关注点以及使用边界。"
+        badge="功能说明 · 首筛"
+        title="5 种招聘视角首筛原理：AI 模拟审阅标准与边界"
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
           updated={updated}
-          method="视角关注点抽象自各模拟角色的权重与语气设定"
-          article={{ title: "六秒首筛方法论：5 种招聘视角，先说清它们不是真人", path: "/methodology/six-second-screening" }}
+          method="各视角侧重点归纳自站内模拟角色的评分权重配置"
+          article={{
+            title: "5 种招聘视角首筛原理：AI 模拟审阅标准与边界",
+            path: "/methodology/six-second-screening",
+          }}
         />
 
         <Tldr>
-          5 种招聘视角首筛包含 5 个大模型模拟角色（宇宙厂、企鹅厂、福报厂、外企、体制内），
-          各自按不同的关注权重扫读简历，输出记住的关键词、第一印象分、通过结果与改进建议，并支持二/三轮追问。
-          它们为虚构模拟角色，结论仅供自查参考；真实运行需配置个人 API 密钥（API Key），无密钥时展示效果预览（未调用模型）。
+          5 种招聘视角首筛由你配置的大模型同时扮演 5 类典型筛选偏好角色（宇宙厂、企鹅厂、福报厂、外企、体制内），对自动剔除个人联系方式后的简历文本独立打分，输出记住的关键词、第一印象分、过筛判断与逐段修改建议，并支持继续发起二、三轮面试追问。真实运行需在设置页配置个人 API 密钥（API Key）；未配置密钥时固定展示效果预览（未调用模型）。
         </Tldr>
 
-        {/* 非真人声明（最重要，置顶） */}
-        <section className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-5">
-          <SubTitle>
-            <span className="inline-flex items-center gap-2">
-              <AlertTriangle className="size-4 text-amber-500" /> 首先：它们不是真人
-            </span>
-          </SubTitle>
-          <Prose>
-            <p>
-              这 5 种招聘视角<strong>不是</strong>任何真实公司的 HR，也不是真人招聘官，
-              更不代表「大厂真的这样筛人」。它们是基于对真实筛选流程的<strong>抽象与归纳</strong>
-              做出的 AI 模拟角色——把「数据导向」「深度导向」「稳定导向」等典型关注点具象化，帮你从多个角度自查简历。
-            </p>
-            <p className="text-sm text-muted-foreground">{AGENT_DISCLAIMER}</p>
-          </Prose>
-        </section>
-
-        {/* 怎么产生结论 */}
         <section className="space-y-4">
           <SectionTitle>
             <span className="inline-flex items-center gap-2">
-              <ScanLine className="size-5 text-primary" /> 一次首筛如何产生
+              <ScanLine className="size-5 text-primary" /> 一次首筛的完整运行流程
             </span>
           </SectionTitle>
           <ol className="space-y-3">
             {[
-              "触发真实首筛前，浏览器会先剥离隐藏字段与联系方式，再将脱敏后的经历正文发给你配置的模型",
-              "5 种招聘视角按各自的关注权重与扫读时长独立评估，产出关键词、印象分、过/不过与改进建议",
-              "5 份结果并排展示，一眼看出「简历在哪种招聘偏好下最容易被卡住」",
-              "首筛后可继续发起二/三轮面试式追问，并把追问补充的真实事实转入 AI 简历陪练写回简历",
+              "本地自动脱敏：发起请求前，浏览器自动剔除已隐藏条目及手机号、邮箱、微信号等个人联系方式，仅发送可见的经历文本与目标岗位说明",
+              "五类视角同时评估：5 个模拟角色按各自的评分侧重独立审阅简历，分别生成首筛记住的 3–5 个关键词、印象分、过筛意见与具体改法",
+              "横向并排对照：5 份结果同屏展示，方便对比同一份简历在不同企业偏好下的短板位置",
+              "二、三轮追问与改写：针对某位角色的质疑可继续问答补齐项目细节，确认属实后整理成改写稿替换到简历正文",
             ].map((s, i) => (
               <li key={s} className="flex gap-3">
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
@@ -96,11 +82,10 @@ export default function ScreeningMethodologyPage() {
           </ol>
         </section>
 
-        {/* 5 种招聘视角 */}
         <section className="space-y-4">
           <SectionTitle>
             <span className="inline-flex items-center gap-2">
-              <Users className="size-5 text-primary" /> 5 种招聘视角各盯什么
+              <Users className="size-5 text-primary" /> 5 种招聘视角的关注侧重
             </span>
           </SectionTitle>
           <div className="space-y-3">
@@ -114,34 +99,38 @@ export default function ScreeningMethodologyPage() {
               </div>
             ))}
           </div>
-          <p className="text-sm text-muted-foreground">
-            5 种招聘视角统一采用行业黑话代称（宇宙厂/企鹅厂/福报厂/外企/体制内），
-            仅用于区分评估风格，与任何真实公司无关。
-          </p>
         </section>
 
-        {/* 怎么用结论 */}
         <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-5">
-          <SubTitle>怎么正确看待结论</SubTitle>
+          <SubTitle>结果查看与复测建议</SubTitle>
           <ul className="space-y-1.5 text-sm text-muted-foreground">
-            <li>· 把通过结果用作信号参考：被某个视角卡住，往往说明对应维度的信息写得不够明确。</li>
-            <li>· 重点看「首筛记住的关键词」，确认它们与你最希望突出的优势一致。</li>
-            <li>· 每条点评均附具体修改建议并定位到段落，改完后可再次运行核对变化。</li>
-            <li>· 模拟首筛无法替代真人面试，适合作为投递前的读感自查工具。</li>
+            <li>· 核对「首筛记住的关键词」是否与你最想突出的代表项目一致；若记住的全是次要杂活，说明重点经历位置靠后或缺少数字。</li>
+            <li>· 结合你实际准备投递的目标企业类型看分：投互联网业务岗重点参考数据与推进视角，投国企或银行重点核对时间线与规范视角。</li>
+            <li>· 每条修改建议均绑定对应模块，改完正文后可重新运行对比印象分变化。</li>
           </ul>
         </section>
 
-        <ContentCta
-          title="体验 5 种招聘视角首筛"
-          desc="无需注册。未配置个人 API 密钥时展示效果预览（未调用模型）；配置密钥后并行运行 5 种招聘视角首筛与追问。"
-        />
+        <section className="space-y-2 rounded-xl border border-amber-500/30 bg-amber-500/5 p-5">
+          <SubTitle>
+            <span className="inline-flex items-center gap-2">
+              <AlertTriangle className="size-4 text-amber-500" /> 模拟角色边界说明
+            </span>
+          </SubTitle>
+          <Prose>
+            <p className="text-sm text-foreground/90">
+              「宇宙厂、企鹅厂、福报厂、外企、体制内」均为区分审阅风格的职场代称，由大模型按预设关注权重生成模拟点评，与任何特定真实企业的招聘部门及录用标准无关。{AGENT_DISCLAIMER}
+            </p>
+          </Prose>
+        </section>
+
+        <ContentCta title="打开简历工作台，体验 5 种招聘视角首筛" />
 
         <RelatedLinks
           links={[
-            { href: "/methodology/resume-checkup", label: "简历体检方法论" },
-            { href: "/ai-resume-review", label: "简历体检：适用范围与局限" },
-            { href: "/privacy", label: "隐私政策：数据如何流动" },
-            { href: "/resume-builder", label: "免费在线简历制作器" },
+            { href: "/methodology/resume-checkup", label: "简历体检评分标准与 ATS 实测" },
+            { href: "/ai-resume-review", label: "免费本地七维简历体检" },
+            { href: "/privacy", label: "隐私与数据流向说明" },
+            { href: "/resume-builder", label: "免费在线简历制作" },
           ]}
         />
       </div>

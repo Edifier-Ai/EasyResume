@@ -80,8 +80,8 @@ function SuggestionCard({
       normalizeReviewText(htmlToText(currentItem.text)) !==
         normalizeReviewText(suggestion.baseItemText)
     ) {
-      toast.error("原文已变化，这条建议已过期", {
-        description: "为避免覆盖你的新编辑，请重新运行分析。",
+      toast.error("原文已改动，这条建议已失效", {
+        description: "请重新运行检测以防覆盖最新内容。",
       });
       return;
     }
@@ -90,7 +90,7 @@ function SuggestionCard({
       text: rewriteStructuredHtmlForItem(suggestion.suggested),
     });
     clearItem(suggestion.resumeId, suggestion.sectionId, suggestion.itemId);
-    toast.success("已采纳并写回原文", {
+    toast.success("已替换到简历正文", {
       action: {
         label: "撤销",
         onClick: () => useEditor.getState().undo(),
@@ -114,7 +114,7 @@ function SuggestionCard({
             </span>
             {suggestion.isPreview && (
               <span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
-                <Eye className="size-3" /> {PREVIEW_MODE_LABEL} · 不可写回
+                <Eye className="size-3" /> {PREVIEW_MODE_LABEL} · 仅供对照参考
               </span>
             )}
           </div>
@@ -153,7 +153,7 @@ function SuggestionCard({
       {suggestion.warnings.length > 0 && (
         <div className="mt-2 rounded-md border border-warning/35 bg-warning/10 p-2">
           <p className="flex items-center gap-1 text-[11px] font-semibold text-warning">
-            <AlertTriangle className="size-3" /> 应用前核实事实边界
+            <AlertTriangle className="size-3" /> 采纳前请核对内容真实性
           </p>
           <ul className="mt-1 space-y-0.5 text-[11px] leading-relaxed text-warning">
             {suggestion.warnings.map((warning) => (
@@ -175,7 +175,7 @@ function SuggestionCard({
 
       {stale && (
         <p className="mt-2 rounded bg-warning/10 px-2 py-1.5 text-[11px] text-warning" role="status">
-          原文已变化，请重新生成建议后再采纳。
+          原文已改动，请重新生成建议。
         </p>
       )}
 
@@ -193,7 +193,7 @@ function SuggestionCard({
           />
         )}
         {suggestion.suggested && !suggestion.itemId && (
-          <span className="text-[11px] text-muted-foreground">需要先定位到具体条目才能采纳</span>
+          <span className="text-[11px] text-muted-foreground">定位到具体条目后才可替换</span>
         )}
         {suggestion.suggested && suggestion.itemId && (
           <Button
@@ -206,7 +206,7 @@ function SuggestionCard({
               (requiresVerification && !verified)
             }
           >
-            <Check className="size-3.5" /> 一键采纳并写回
+            <Check className="size-3.5" /> 采纳并替换原文
           </Button>
         )}
       </div>
@@ -254,7 +254,7 @@ export function ReviewSuggestionRail({
         aria-controls={regionId}
       >
         <ArrowRight className="size-3.5 shrink-0 text-warning" aria-hidden />
-        <span>此处 {suggestions.length} 条建议</span>
+        <span>{suggestions.length} 条修改建议</span>
         <span className="flex-1" />
         {expanded ? (
           <ChevronUp className="size-3.5 text-muted-foreground" aria-hidden />

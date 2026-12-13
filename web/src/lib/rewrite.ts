@@ -74,10 +74,10 @@ function demoRewrite(originalText: string, kind: RewriteKind): string {
   const core = extractCore(originalText, kind);
   const opener = REWRITE_OPENERS[kind];
   const templates: Record<RewriteKind, string> = {
-    buzz: `${opener}${core}，补充【本人具体动作】、【作用对象/范围】与【可核对产出】。`,
-    vague: `${opener}${core}，说明【采取的方法】和【实际产出】；如有可靠口径，再补【基线】到【结果】。`,
-    weakVerb: `${opener}${core}，明确【本人负责的边界】、【执行动作】与【产出/结果】。`,
-    adjective: `${opener}${core}，删除自评形容词，改用【具体事实】与【可核对证据】说明效果。`,
+    buzz: `${opener}${core}，补充【你具体做了什么】、【业务场景或规模】与【实际产出】。`,
+    vague: `${opener}${core}，说明【采取的做法】和【实际结果】；如有数据，可补【修改前】到【修改后】的对比。`,
+    weakVerb: `${opener}${core}，写明【你负责的具体部分】、【执行动作】与【最终产出】。`,
+    adjective: `${opener}${core}，删去主观自评词，改用【具体做法】与【实际成果】说明效果。`,
   };
   return templates[kind];
 }
@@ -203,14 +203,14 @@ function findRewriteWarnings(original: string, suggested: string): string[] {
     (value) => !originalNumbers.has(value)
   );
   if (newNumbers.length > 0) {
-    warnings.push(`出现原文没有的数字：${[...new Set(newNumbers)].join("、")}`);
+    warnings.push(`包含原文未写明的数字：${[...new Set(newNumbers)].join("、")}`);
   }
   const ownershipClaims = ["主导", "牵头", "独立负责", "全权负责", "从0到1"];
   const upgrades = ownershipClaims.filter(
     (claim) => suggested.includes(claim) && !original.includes(claim)
   );
   if (upgrades.length > 0) {
-    warnings.push(`升级了原文没有的职责归属：${upgrades.join("、")}`);
+    warnings.push(`出现了原文未写明的职责表述：${upgrades.join("、")}`);
   }
   return warnings;
 }

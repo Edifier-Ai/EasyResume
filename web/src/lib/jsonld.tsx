@@ -126,3 +126,58 @@ export function faqPageJsonLd(faqs: { q: string; a: string }[]) {
     })),
   };
 }
+
+/** 子页面包屑层级（BreadcrumbList 富摘要，辅助搜索引擎与答案引擎理解站点树） */
+export function breadcrumbJsonLd(items: { name: string; path: string }[]) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((item, idx) => ({
+      "@type": "ListItem",
+      position: idx + 1,
+      name: item.name,
+      item: item.path === "/" ? SITE_URL : `${SITE_URL}${item.path}`,
+    })),
+  };
+}
+
+/** 集合目录页（模板库 / 范文库 / 指南中心）：ItemList */
+export function itemListJsonLd(opts: {
+  name: string;
+  items: { name: string; path: string; description?: string }[];
+}) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    name: opts.name,
+    numberOfItems: opts.items.length,
+    itemListElement: opts.items.map((item, idx) => ({
+      "@type": "ListItem",
+      position: idx + 1,
+      name: item.name,
+      url: `${SITE_URL}${item.path}`,
+      ...(item.description ? { description: item.description } : {}),
+    })),
+  };
+}
+
+/** 操作流程页：HowTo */
+export function howToJsonLd(opts: {
+  name: string;
+  description?: string;
+  steps: { name: string; text: string }[];
+}) {
+  return {
+    "@context": "https://schema.org",
+    "@type": "HowTo",
+    name: opts.name,
+    ...(opts.description ? { description: opts.description } : {}),
+    inLanguage: "zh-CN",
+    step: opts.steps.map((step, idx) => ({
+      "@type": "HowToStep",
+      position: idx + 1,
+      name: step.name,
+      text: step.text,
+    })),
+  };
+}

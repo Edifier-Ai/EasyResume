@@ -157,7 +157,7 @@ function CertRow({
               <Input
                 value={item.heading ?? ""}
                 onChange={(e) => updateItem(sectionId, item.id, { heading: e.target.value })}
-                placeholder="证书或奖项名称，例：全国大学生数学建模一等奖"
+                placeholder="证书或奖项名称，例：大学英语六级（CET-6）/ 校一等奖学金"
                 className="h-8 min-w-[140px] flex-1 text-xs"
               />
               <ChineseDatePicker

@@ -302,8 +302,12 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
         itemId={item.id}
         placeholder={
           type === "education"
-            ? "在校经历 / 荣誉，例如：GPA 3.7/4.0，获校级奖学金两次"
-            : "用「动词 + 做了什么 + 量化结果」描述，例如：主导首屏性能优化，加载时间从 3.2s 降至 1.1s"
+            ? "主修课程、学业表现或校内荣誉，例：专业前 10%，连续两年获校级奖学金"
+            : type === "skill"
+              ? "分条列出熟悉的工具、语言或专业能力，例：Excel 数据透视表、用户访谈、Python"
+              : type === "selfEvaluation"
+                ? "结合过往经历简述与目标岗位匹配的优势，避免空泛形容词"
+                : "按「具体动作 + 负责内容 + 实际结果」填写，例：策划迎新招新活动，到场 600 余人，报名转化率提升 25%"
         }
       />
 
@@ -319,12 +323,12 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
           >
             <span className="flex min-w-0 items-center gap-1.5">
               <Database className="size-3.5 shrink-0" aria-hidden />
-              <span className="truncate">数据与证据备注</span>
+              <span className="truncate">成果数据备忘</span>
             </span>
             <span className="flex shrink-0 items-center gap-1.5">
               {filledMetricCount > 0 && (
                 <span className="rounded bg-muted px-1.5 py-0.5 text-[11px] tabular-nums text-muted-foreground">
-                  {filledMetricCount} 项指标
+                  {filledMetricCount} 项数据
                 </span>
               )}
               {item.verified && (
@@ -345,14 +349,14 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
         <CollapsibleContent className="space-y-2.5 border-t border-border/60 px-2.5 py-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Label className="shrink-0 text-xs text-muted-foreground">证据来源</Label>
+              <Label className="shrink-0 text-xs text-muted-foreground">内容来源</Label>
               <Select
                 value={item.source ?? "user"}
                 onValueChange={(next) =>
                   updateItem(sectionId, item.id, { source: next as ContentSource })
                 }
               >
-                <SelectTrigger aria-label="证据来源" className="h-7 w-[124px] px-2 text-xs">
+                <SelectTrigger aria-label="内容来源" className="h-7 w-[124px] px-2 text-xs">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent position="popper">
@@ -393,15 +397,15 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
                     value={metric.label}
                     onChange={(e) => updateMetricField(metric.id, "label", e.target.value)}
                     onBlur={flushMetrics}
-                    placeholder="指标名称，例：首屏加载耗时"
-                    aria-label="指标名称"
+                    placeholder="数据项，例：活动报名转化率"
+                    aria-label="数据项名称"
                     className="h-7 flex-1 text-xs"
                   />
                   <Input
                     value={metric.value}
                     onChange={(e) => updateMetricField(metric.id, "value", e.target.value)}
                     onBlur={flushMetrics}
-                    placeholder="量化结果，例：降至 1.1s"
+                    placeholder="具体结果，例：提升至 28%"
                     aria-label="量化结果"
                     className="h-7 w-28 shrink-0 text-xs"
                   />
@@ -410,8 +414,8 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
                     variant="ghost"
                     size="icon-xs"
                     onClick={() => removeMetric(metric.id)}
-                    aria-label="删除量化指标"
-                    title="删除量化指标"
+                    aria-label="删除这条数据"
+                    title="删除这条数据"
                   >
                     <Trash2 className="size-3.5 text-destructive" />
                   </Button>
@@ -420,8 +424,8 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
                   value={metric.baseline ?? ""}
                   onChange={(e) => updateMetricField(metric.id, "baseline", e.target.value)}
                   onBlur={flushMetrics}
-                  placeholder="基线或统计口径，例：优化前 3.2s（选填）"
-                  aria-label="基线或统计口径"
+                  placeholder="对比基准，例：往期平均 18%（选填）"
+                  aria-label="对比基准"
                   className="h-7 text-xs"
                 />
               </div>
@@ -434,7 +438,7 @@ export function ItemEditor({ sectionId, item, showDates, type }: ItemEditorProps
               className="h-7 w-full border-dashed text-xs"
               onClick={addMetric}
             >
-              <Plus className="size-3.5" /> 添加量化指标
+              <Plus className="size-3.5" /> 添加成果数据
             </Button>
           </div>
         </CollapsibleContent>

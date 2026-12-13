@@ -117,7 +117,31 @@ test("paste, correct, undo, save, export (PDF/DOCX/JSON/MD/ATS) and reimport pre
   await importText(page);
   const firstUrl = page.url();
 
-  // 1280×712 desktop first screen shows live preview canvas without scrolling
+  // 1280×712 desktop first screen shows merged left editor (no duplicate header Design button) + live preview canvas
+  const header = page.locator("header").first();
+  await expect(header.getByRole("button", { name: /设计/ })).toHaveCount(0);
+  await expect(page.getByRole("separator", { name: "调整编辑栏宽度" })).toHaveCount(1);
+  await expect(page.getByRole("tab", { name: "内容", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true"
+  );
+  await page.getByRole("tab", { name: "设计", exact: true }).click();
+  await expect(page.locator("#desktop-panel-design")).toBeVisible();
+  await page.getByRole("tab", { name: "内容", exact: true }).click();
+  await expect(page.locator("#desktop-panel-content")).toBeVisible();
+
+  // Single-open accordion: expanding 工作经历 collapses 基本信息, clicking 基本信息 expands it back
+  const workHeader = page
+    .locator("#desktop-panel-content [data-section-id]")
+    .filter({ hasText: "工作经历" })
+    .locator("> [aria-expanded]");
+  await workHeader.click();
+  await expect(page.getByPlaceholder("请输入姓名")).toHaveCount(0);
+  await page
+    .locator('#desktop-panel-content [data-section-id="basics"] > [aria-expanded]')
+    .click();
+  await expect(page.getByPlaceholder("请输入姓名")).toBeVisible();
+
   const previewTab = page.getByRole("tab", { name: /实时预览/ });
   await expect(previewTab).toHaveAttribute("aria-selected", "true");
   const previewPanel = page.locator("#desktop-panel-preview");
@@ -442,18 +466,19 @@ test("invalid, oversized and overlong PDFs recover to an editable import dialog"
   await expect(page.getByRole("button", { name: "导入为新简历" })).toBeEnabled();
 });
 
-test("mobile editor keeps single-row header with truncated title, floating preview, and full-width design drawer without overflow", async ({
+test("mobile editor keeps single-row header with truncated title, floating preview, and full-width design tab without overflow", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await importText(page);
 
-  // Single-row compact top header (no 3-line wrap) + truncated document title preserved
+  // Single-row compact top header (no duplicate design button) + truncated document title preserved
   const header = page.locator("header").first();
   const headerBox = await header.boundingBox();
   expect(headerBox).not.toBeNull();
   expect(headerBox!.height).toBeLessThanOrEqual(68);
   await expect(header.getByRole("button", { name: /编辑文档名/ })).toBeVisible();
+  await expect(header.getByRole("button", { name: /设计/ })).toHaveCount(0);
 
   await page.getByPlaceholder("请输入姓名").filter({ visible: true }).first().fill("移动验收");
   await expect(page.getByText(/已保存到本地/)).toBeVisible();
@@ -465,16 +490,16 @@ test("mobile editor keeps single-row header with truncated title, floating previ
   await expect(page.getByRole("dialog", { name: "实时预览" })).toBeVisible();
   await page.getByRole("button", { name: "关闭实时预览" }).click();
 
-  // Design drawer opens full-width without horizontal overflow
-  await page.getByRole("button", { name: "排版与模板设计" }).click();
-  const designDrawer = page.getByRole("dialog", { name: "模板与排版" });
-  await expect(designDrawer).toBeVisible();
-  const drawerBox = await designDrawer.boundingBox();
-  expect(drawerBox).not.toBeNull();
-  expect(drawerBox!.width).toBeGreaterThanOrEqual(370);
-  expect(drawerBox!.width).toBeLessThanOrEqual(376);
+  // Design tab renders full-width without horizontal overflow
+  await page.getByRole("tab", { name: "设计", exact: true }).click();
+  const designPanel = page.locator("#panel-design");
+  await expect(designPanel).toBeVisible();
+  const panelBox = await designPanel.boundingBox();
+  expect(panelBox).not.toBeNull();
+  expect(panelBox!.width).toBeGreaterThanOrEqual(340);
+  expect(panelBox!.width).toBeLessThanOrEqual(376);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole("button", { name: "关闭设计面板" }).click();
+  await page.getByRole("tab", { name: "编辑", exact: true }).click();
 
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 });

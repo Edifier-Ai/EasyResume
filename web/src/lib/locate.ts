@@ -1,3 +1,4 @@
+import { pinPreviewTarget } from "./previewFocus";
 import { useEditor } from "./store";
 
 /**
@@ -34,7 +35,15 @@ function findVisibleBySelector(selector: string): HTMLElement | null {
   return null;
 }
 
-function findTarget(sectionId?: string, itemId?: string): HTMLElement | null {
+function findTarget(
+  sectionId?: string,
+  itemId?: string,
+  basicField?: string
+): HTMLElement | null {
+  if (basicField) {
+    const basicEl = findVisibleBySelector(`[data-basic-field="${CSS.escape(basicField)}"]`);
+    if (basicEl) return basicEl;
+  }
   if (itemId) {
     const item = findVisibleBySelector(`[data-item-id="${CSS.escape(itemId)}"]`);
     if (item) return item;
@@ -43,6 +52,25 @@ function findTarget(sectionId?: string, itemId?: string): HTMLElement | null {
     return findVisibleBySelector(`[data-section-id="${CSS.escape(sectionId)}"]`);
   }
   return null;
+}
+
+function focusEditableInside(el: HTMLElement): void {
+  const textControl = el.querySelector<HTMLElement>(
+    'input:not([type="file"]):not([type="hidden"]):not(:disabled), textarea:not(:disabled)'
+  );
+  if (textControl) {
+    textControl.focus({ preventScroll: true });
+    return;
+  }
+  const widgetControl = el.querySelector<HTMLElement>(
+    '[role="combobox"]:not(:disabled), [role="switch"]:not(:disabled)'
+  );
+  if (widgetControl) {
+    widgetControl.focus({ preventScroll: true });
+    return;
+  }
+  const buttonControl = el.querySelector<HTMLElement>("button:not(:disabled)");
+  buttonControl?.focus({ preventScroll: true });
 }
 
 function highlight(el: HTMLElement, isItem: boolean): void {
@@ -70,14 +98,19 @@ function highlight(el: HTMLElement, isItem: boolean): void {
 /**
  * 定位并高亮编辑器中的分区或条目。
  */
-export function locateSection(sectionId?: string, itemId?: string): void {
-  if ((!sectionId && !itemId) || typeof document === "undefined") return;
+export function locateSection(
+  sectionId?: string,
+  itemId?: string,
+  basicField?: string
+): void {
+  if ((!sectionId && !itemId && !basicField) || typeof document === "undefined") return;
 
   let tries = 0;
   const attempt = () => {
-    const el = findTarget(sectionId, itemId);
+    const el = findTarget(sectionId, itemId, basicField);
     if (el) {
-      highlight(el, Boolean(itemId));
+      highlight(el, Boolean(itemId || basicField));
+      if (basicField) focusEditableInside(el);
       return;
     }
     if (++tries < 12) window.setTimeout(attempt, 50);
@@ -91,11 +124,15 @@ export function locateSection(sectionId?: string, itemId?: string): void {
  * 2) 选中并展开目标模块（不误折叠）
  * 3) 等待 DOM 渲染后滚动并高亮可见编辑节点
  */
-export function locateResumeTarget(sectionId?: string, itemId?: string): void {
+export function locateResumeTarget(
+  sectionId?: string,
+  itemId?: string,
+  basicField?: string
+): void {
   const st = useEditor.getState();
   if (st.mobileView !== "edit") st.setMobileView("edit");
 
-  let resolvedSectionId = sectionId;
+  let resolvedSectionId = sectionId ?? (basicField ? "basics" : undefined);
   if (!resolvedSectionId && itemId && st.resume) {
     const owner = st.resume.sections.find((s) => s.items.some((i) => i.id === itemId));
     if (owner) resolvedSectionId = owner.id;
@@ -103,10 +140,15 @@ export function locateResumeTarget(sectionId?: string, itemId?: string): void {
   if (resolvedSectionId) {
     st.selectModuleForEdit(resolvedSectionId);
   }
+  pinPreviewTarget({
+    sectionId: resolvedSectionId,
+    itemId,
+    basicField,
+  });
 
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      locateSection(resolvedSectionId, itemId);
+      locateSection(resolvedSectionId, itemId, basicField);
     });
   });
 }

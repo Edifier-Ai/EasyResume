@@ -129,14 +129,14 @@ export function EditorOnboarding({ onOpenCheckup }: EditorOnboardingProps) {
         },
       };
       setActive(merged);
-      toast.success("已填入示例内容（保留当前模板）", {
-        description: "可直接在示例上修改，或点顶部「清空示例」重置",
+      toast.success("已载入示例内容", {
+        description: "可直接修改，或点击顶部「清空示例」重置",
       });
       setDismissed(true);
     } catch (err) {
       console.warn("[onboarding] 填示例失败", err);
       toast.error("示例加载失败", {
-        description: isDbUnavailable(err) ? "本地存储暂不可用，稍后再试" : "请重试",
+        description: isDbUnavailable(err) ? "当前浏览器无法读取本地存储" : "请重试",
       });
     } finally {
       setBusy(false);
@@ -185,7 +185,7 @@ export function EditorOnboarding({ onOpenCheckup }: EditorOnboardingProps) {
           </button>
 
           <h2 id="editor-onboarding-title" className="text-center text-lg font-bold sm:text-xl">
-            3 步完成一份好简历
+            开始准备你的简历
           </h2>
 
           {/* 3 步流程概览 */}
@@ -235,10 +235,10 @@ export function EditorOnboarding({ onOpenCheckup }: EditorOnboardingProps) {
                   <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground">
                     2
                   </span>
-                  <span className="text-sm font-semibold">本地体检</span>
+                  <span className="text-sm font-semibold">本地七维体检</span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  实时核查七维分数、ATS 兼容与岗位关键词覆盖。
+                  实时查看得分与关键词匹配
                 </p>
               </div>
               <Button
@@ -264,7 +264,7 @@ export function EditorOnboarding({ onOpenCheckup }: EditorOnboardingProps) {
                   <span className="text-sm font-semibold">{SCREENING_FEATURE_NAME}</span>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-                  按不同招聘视角模拟首筛并演练追问，支持无密钥预览。
+                  模拟首筛点评与面试追问
                 </p>
               </div>
               <Button
@@ -275,7 +275,7 @@ export function EditorOnboarding({ onOpenCheckup }: EditorOnboardingProps) {
                 onClick={handleJumpToCheckup}
               >
                 <span className="inline-flex items-center gap-1.5">
-                  <Users className="size-3.5 text-primary" /> 前往首筛入口
+                  <Users className="size-3.5 text-primary" /> 查看首筛面板
                 </span>
                 <ArrowRight className="size-3.5" />
               </Button>
@@ -300,7 +300,7 @@ export function EditorOnboarding({ onOpenCheckup }: EditorOnboardingProps) {
               onClick={() => void handleBackToList()}
               disabled={busy}
             >
-              先回列表看看
+              返回我的简历
             </Button>
           </div>
         </div>

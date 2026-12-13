@@ -166,8 +166,8 @@ export function HeroPreview() {
           <MiniResumeMock />
         </div>
 
-        {/* 5 种招聘视角首筛示意 —— 浮在左上角 */}
-        <div className="absolute -left-3 top-6 flex items-center gap-2 rounded-full border border-border bg-background/95 py-1.5 pl-2 pr-3 shadow-lg backdrop-blur sm:-left-8">
+        {/* 5 种招聘视角首筛示意 */}
+        <div className="absolute -left-2 -top-4 flex items-center gap-2 rounded-full border border-border bg-background/95 py-1.5 pl-2 pr-3 shadow-lg backdrop-blur sm:-left-6">
           <AgentAvatarGroup active size={24} />
           <span className="text-xs font-medium text-muted-foreground">
             5 种招聘视角首筛

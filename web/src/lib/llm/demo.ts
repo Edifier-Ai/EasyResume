@@ -3,19 +3,13 @@ import { htmlToText } from "../richtext";
 import type { RoastLevel } from "./client";
 
 /**
- * 演示模式结果生成器。
- * 仅在未配置任何 API Key（BYOK 关闭且代理无服务端密钥）时使用，
- * 让首筛全流程可被体验；UI 上会明确标注"演示结果"。
- * 结果由简历内容启发式生成，人格语气各异，非真实 LLM 输出。
- *
- * Q5：roast 文案按犀利度分两套——
- * sharp 保留毒舌本色；mild 去攻击性措辞，先肯定后建议（与 client.ts 的语气指令同义）。
+ * 效果预览模式结果生成器。
+ * 仅在未配置个人 API 密钥时使用，UI 明确标注为效果预览（未调用模型）。
+ * 点评仅针对简历写法、结构与信息完整性，不评价候选人个人。
  */
 
 /**
- * 演示关键词只取技能项：技能是「HR 真正记住的东西」，且无个人识别性。
- * 绝不用 basics.name / basics.label / 条目标题（公司名/岗位名）——
- * 那些会随 rememberedKeywords 进分享快照，泄漏姓名/公司/岗位（P0 隐私）。
+ * 预览关键词只取技能项，不使用姓名、求职意向或条目标题，避免进入分享报告时泄露个人信息。
  */
 const KEYWORD_SOURCES = [
   (r: Resume) => r.sections.find((s) => s.type === "skill")?.items[0]?.text,
@@ -41,45 +35,45 @@ function hasNumbers(resume: Resume): boolean {
   return /\d/.test(text);
 }
 
-/** 犀利版：毒舌本色（默认档位） */
+/** 犀利版：直指简历写法问题（默认档位） */
 function sharpRoasts(numeric: boolean): Record<string, string> {
   return {
     "universe-factory": numeric
-      ? "有点数据，但看不出你撬动了多大的盘子——体量呢？"
-      : "6 秒扫完，一个数字都没记住，只看到一堆'负责'。",
+      ? "写了几个数字，但没交代业务盘子有多大，看不出实际体量与提升幅度。"
+      : "扫完一整页没记住任何结果数据，满篇都是「负责」开头的日常事务罗列。",
     "penguin-factory": numeric
-      ? "成果有了，但全文都是'我'，你的队友呢？"
-      : "我看到的是一串任务清单，不是一个能协作的人。",
+      ? "结果数据有了，但通篇只写单兵作战，看不出你在团队里和谁配合、推动了什么协作。"
+      : "整份经历写成了日常待办清单，看不出跨角色配合与实际交付产出。",
     "orange-factory": numeric
-      ? "有结果，但看不到你怎么想的——方法论在哪？"
-      : "'完成本职工作'不是卖点，我要的是把事当自己生意做的人。",
+      ? "结果列出来了，但没写面对业务难题时你是怎么拆解和推进落地的。"
+      : "通篇都在写按部就班完成任务，看不出你主动推进了什么业务结果。",
     "foreign-capital": numeric
-      ? "I see results, but the narrative is fragmented——讲清楚你的主线。"
-      : "I see a list of duties, not an engineer. Depth, please.",
+      ? "单点成果都能看到，但几段经历各写各的，缺少一条连贯的职业方向主线。"
+      : "经历只列了岗位职责，缺少能体现专业深度的代表项目与决策细节。",
     "system-factory": numeric
-      ? "材料还行，但时间线我要逐月核一遍，空窗记得解释。"
-      : "信息不够完整，经历和学历都得再补齐才能过会。",
+      ? "主要经历都有了，但起止月份和衔接处还得逐段核对，有空窗期要提前写明原因。"
+      : "基础履历要素不全，教育背景与各段经历的起止时间都需要补齐后才好进入评审。",
   };
 }
 
-/** 温和版：去攻击性措辞，先肯定后建议（同一人格视角，不毒舌） */
+/** 温和版：措辞克制，聚焦具体补充方向 */
 function mildRoasts(numeric: boolean): Record<string, string> {
   return {
     "universe-factory": numeric
-      ? "数字有了，这是好的开始——再补上体量和增幅，我能给到更高的分。"
-      : "6 秒里我没抓到数字——补一点数据，这份简历会立刻精神起来。",
+      ? "已经列出了部分成果数字，如果再补上业务规模和前后对比幅度，说服力会更强。"
+      : "工作职责交代得比较清楚，建议在关键经历后补上处理规模或结果数据，方便快速抓住重点。",
     "penguin-factory": numeric
-      ? "成果看得到——再加一点团队协作的细节，故事会更动人。"
-      : "目前读起来像一份任务清单——加一些和他人协作的瞬间，会更有温度。",
+      ? "个人产出写得比较明确，建议再补充一两句跨部门配合或协同推进的细节。"
+      : "目前侧重罗列日常职责，建议补充和团队配合解决具体问题的过程与产出。",
     "orange-factory": numeric
-      ? "结果有了——如果能讲讲你当时的思路，会是加分项。"
-      : "除了完成工作，我还想看到你如何定义和拆解问题——这才是亮点。",
+      ? "业务结果已经写出来了，建议再简要说明当时遇到的问题和拆解思路。"
+      : "日常执行内容写得比较完整，建议挑一两个代表项目，写清你是怎么主动定位问题并推进落地的。",
     "foreign-capital": numeric
-      ? "Results are visible——叙事线还可以更聚焦，一条主线会让我更容易记住你。"
-      : "经历都列出来了，但主线还不够清晰——一条清楚的职业叙事会加分不少。",
+      ? "各段经历的产出都能看到，建议把前后经历往目标岗位方向收拢，让职业主线更清晰。"
+      : "履历框架已经齐备，建议在核心项目中补充专业深度与具体决策细节，减少纯职责描述。",
     "system-factory": numeric
-      ? "材料尚可——把时间线补完整、空窗说明一下，更容易过审。"
-      : "信息还差一点——补齐学历和时间线，空窗处加一句说明即可。",
+      ? "整体材料比较规整，建议再核对一遍各段经历的起止月份，空窗期可附一句简要说明。"
+      : "主要经历已列出，建议把教育背景与每段经历的起止时间补齐，方便资格核验。",
   };
 }
 
@@ -104,11 +98,11 @@ export function generateDemoResult(
 
   // 建议与档位无关：两档都是可直接执行的改进项
   const suggestions: Record<string, string> = {
-    "universe-factory": "给每条经历补上体量和增幅：从多少到多少、影响多少用户。",
-    "penguin-factory": "把'我'换成团队视角：和谁协作、推动了什么共识。",
-    "orange-factory": "写清你的方法论和 ownership：遇到什么问题、怎么拆解、带来什么业务结果。",
-    "foreign-capital": "用一条清晰的职业主线串起经历，突出技术深度与 impact。",
-    "system-factory": "补齐学历与完整时间线，超过 3 个月的空窗加一句说明。",
+    "universe-factory": "在核心经历后补上业务规模与前后对比：处理了多少量级、从多少提升到多少。",
+    "penguin-factory": "补充团队协作细节：和哪些角色配合、你在其中承担的具体分工与交付物。",
+    "orange-factory": "挑一段代表经历，按「遇到什么问题、怎么拆解推进、带来什么实际结果」改写。",
+    "foreign-capital": "围绕目标岗位收拢各段经历重点，补充能体现专业深度的方案取舍或代表成果。",
+    "system-factory": "补齐教育背景与精确到月的起止时间，超过 3 个月的空窗期可加一句说明。",
   };
 
   const targetSection = resume.sections.find((s) => s.items.length > 0);
@@ -118,9 +112,9 @@ export function generateDemoResult(
     rememberedKeywords: pickKeywords(resume, agent),
     firstImpressionScore: score,
     passed,
-    roast: roasts[agent.id] ?? "简历信息还不够，让我看到更多干货。",
+    roast: roasts[agent.id] ?? "简历有效信息偏少，建议补充具体负责的工作内容与实际产出。",
     suggestion: {
-      text: suggestions[agent.id] ?? "补充量化结果与具体动作。",
+      text: suggestions[agent.id] ?? "补充具体动作与实际产出。",
       targetSectionId: targetSection?.id,
     },
   };

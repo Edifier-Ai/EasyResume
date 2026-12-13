@@ -103,9 +103,9 @@ const SECTION_LABEL: Record<string, string> = {
 };
 
 const FORMAT_LABELS: Record<ExternalImportFormat, string> = {
-  "easy-resume": "Easy Resume JSON",
-  "json-resume": "JSON Resume 标准格式",
-  "linkedin-json": "LinkedIn JSON",
+  "easy-resume": "Easy Resume 备份文件",
+  "json-resume": "JSON Resume 格式",
+  "linkedin-json": "LinkedIn 导出文件",
   "linkedin-text": "LinkedIn 导出文本",
 };
 
@@ -368,25 +368,25 @@ export function ImportResumeDialog({
     setEnhanceStartedAt(Date.now());
     setActivity({
       phase: "llm",
-      label: "AI 结构增强",
-      detail: "本地结果已可预览微调；模型完成后会自动补充细节（联系方式已自动脱敏）",
+      label: "AI 智能整理",
+      detail: "可随时修改下方内容，整理完成后会自动补齐遗漏项（联系方式已脱敏）",
     });
 
     void enhanceResumeWithLlm(rawText, { signal: controller.signal })
       .then((enhanced) => {
         if (!enhanced || controller.signal.aborted || !isCurrentRun(runId)) return;
         setParsed(mergeParsedResumeResults(fallback, enhanced));
-        setEnhancementMessage("AI 结构增强已完成，预览已更新；本地已识别内容也已保留。");
+        setEnhancementMessage("AI 智能整理已完成，识别结果已更新。");
       })
       .catch((err) => {
         if (controller.signal.aborted || !isCurrentRun(runId)) return;
-        console.warn("[import] 智能结构增强失败，保留本地结果", err);
+        console.warn("[import] 智能结构整理失败，保留本地结果", err);
         const detail =
           err instanceof LlmError && err.kind === "http"
-            ? "模型服务暂时不可用，已保留本地解析结果，可直接导入。"
-            : "智能增强未完成，已保留本地解析结果，可直接导入。";
+            ? "模型服务暂不可用，已保留本地识别结果，可直接导入。"
+            : "AI 智能整理未完成，已保留本地识别结果，可直接导入。";
         setEnhancementMessage(detail);
-        toast.warning("智能增强未完成", { description: detail });
+        toast.warning("AI 智能整理未完成", { description: detail });
       })
       .finally(() => {
         if (!isCurrentRun(runId)) return;
@@ -416,8 +416,8 @@ export function ImportResumeDialog({
       console.warn("[import] 本地解析失败", err);
       setStage("input");
       setActivity(null);
-      toast.error("这次没解析出来", {
-        description: "内容可能太长或格式异常，换一段文本重试",
+      toast.error("未能识别出简历内容", {
+        description: "文本过长或格式不完整，请调整后重试",
       });
     }
   };
@@ -441,7 +441,7 @@ export function ImportResumeDialog({
 
   const handleParsePaste = () => {
     if (!text.trim()) {
-      toast.error("先贴点内容", { description: "把简历全文粘贴到上面的文本框" });
+      toast.error("请粘贴简历内容");
       return;
     }
     const run = beginRun();
@@ -504,8 +504,8 @@ export function ImportResumeDialog({
     setEnhanceStartedAt(null);
     setActivity({
       phase: "pdf",
-      label: "读取 PDF 文字层",
-      detail: "正在加载本地 PDF 解析器",
+      label: "正在读取 PDF 内容",
+      detail: "全程在当前浏览器本地处理",
       value: 0,
     });
     try {
@@ -532,8 +532,8 @@ export function ImportResumeDialog({
         setUsedOcr(true);
         setActivity({
           phase: "ocr",
-          label: "准备本地 OCR",
-          detail: "首次使用需要下载并缓存中英文字库",
+          label: "正在准备扫描件文字识别",
+          detail: "全程在本地识别，首次使用需加载中英文字库",
           value: 0,
         });
         const ocr = await ocrPdf(
@@ -558,8 +558,8 @@ export function ImportResumeDialog({
       if (!rawText.trim()) {
         setStage("input");
         setActivity(null);
-        toast.error("没读到文字", {
-          description: "已尝试文字层和本地 OCR，仍未识别到内容。可换更清晰的 PDF 或改用粘贴文本。",
+        toast.error("未识别到文字内容", {
+          description: "请换用更清晰的 PDF 文件，或直接粘贴简历文本。",
         });
         return;
       }
@@ -705,8 +705,8 @@ export function ImportResumeDialog({
         FORMAT_LABELS[format]
       );
     } catch {
-      toast.error("无法读取这个 JSON 文件", {
-        description: "支持 Easy Resume 导出、完整备份、JSON Resume 及 LinkedIn JSON",
+      toast.error("无法读取该备份文件", {
+        description: "请选择 Easy Resume 备份、JSON Resume 或 LinkedIn 导出文件",
       });
     } finally {
       setImporting(false);
@@ -735,7 +735,7 @@ export function ImportResumeDialog({
     setEnhancing(false);
     setEnhanceStartedAt(null);
     setActivity(null);
-    setEnhancementMessage("已停止智能增强，当前本地解析结果仍可直接导入。");
+    setEnhancementMessage("已停止 AI 智能整理，当前识别结果可直接导入。");
   };
 
   const handleBack = () => {
@@ -799,7 +799,7 @@ export function ImportResumeDialog({
       importMode === "overwrite" &&
       !overwriteConfirmed
     ) {
-      toast.error("请先勾选覆盖确认");
+      toast.error("请勾选覆盖确认");
       return;
     }
 
@@ -810,13 +810,13 @@ export function ImportResumeDialog({
     setImporting(true);
     setActivity({
       phase: "saving",
-      label: "保存到本机",
+      label: "正在保存到本地",
       detail:
         reuseDraft || importMode === "overwrite"
           ? "正在写入当前简历…"
           : importMode === "merge"
             ? "正在合并到当前简历…"
-            : "正在创建一份新的简历，不会覆盖已有内容",
+            : "正在创建新简历，不改动已有内容",
     });
 
     try {
@@ -831,7 +831,7 @@ export function ImportResumeDialog({
       const sourceNote = externalFormat
         ? FORMAT_LABELS[externalFormat]
         : current.mode === "rules"
-          ? "本地规则解析 · 导入后可在编辑器中微调"
+          ? "本地识别 · 导入后可继续修改"
           : "已生成新简历";
 
       await commitImportedResume(
@@ -862,11 +862,9 @@ export function ImportResumeDialog({
         <DialogHeader>
           <DialogTitle>导入简历</DialogTitle>
           <DialogDescription>
-            {stage === "input" &&
-              "支持粘贴全文、上传 PDF（含扫描件本地识别）、JSON Resume 与 LinkedIn 导出。"}
-            {stage === "parsing" && "正在解析，请稍候…"}
-            {stage === "preview" &&
-              "可直接微调识别结果（含教育专业、学历与起止时间），再确认导入。"}
+            {stage === "input" && "支持文本、PDF 与备份文件"}
+            {stage === "parsing" && "正在识别简历内容…"}
+            {stage === "preview" && "核对并微调后即可导入"}
           </DialogDescription>
         </DialogHeader>
 
@@ -904,12 +902,12 @@ export function ImportResumeDialog({
                 aria-label="旧简历全文"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder="粘贴旧简历全文、LinkedIn 个人主页文本，或 JSON Resume / LinkedIn JSON…"
+                placeholder="粘贴旧简历全文、LinkedIn 个人主页文本或导出内容…"
                 className="field-sizing-fixed h-56 min-h-32 max-h-[40dvh] resize-none overflow-y-auto"
               />
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
                 <span>
-                  开箱免费使用本地规则解析；配置个人 API 密钥后可叠加 AI 结构增强（发送前自动脱敏）。
+                  默认在浏览器本地识别；配置个人 API 密钥后可开启 AI 智能整理（联系方式自动脱敏）。
                 </span>
                 {!isResumeLlmEnabled() && (
                   <Button
@@ -917,12 +915,12 @@ export function ImportResumeDialog({
                     variant="outline"
                     onClick={() =>
                       openAiConfig({
-                        reason: "导入简历时叠加 AI 结构增强",
+                        reason: "导入简历时开启 AI 智能整理",
                         returnLabel: "返回导入弹窗",
                       })
                     }
                   >
-                    <KeyRound className="size-3.5" /> 快捷配置 API
+                    <KeyRound className="size-3.5" /> 配置密钥
                   </Button>
                 )}
               </div>
@@ -1019,9 +1017,9 @@ export function ImportResumeDialog({
                 )}
               >
                 <FileJson className="size-8" aria-hidden />
-                <span>点击选择或拖拽 JSON 文件</span>
+                <span>点击选择或拖拽备份文件</span>
                 <span className="text-center text-xs">
-                  支持 Easy Resume 备份、JSON Resume 标准格式与 LinkedIn 导出 JSON
+                  支持 Easy Resume 备份、JSON Resume 与 LinkedIn 导出文件
                 </span>
               </div>
               <input
@@ -1043,7 +1041,7 @@ export function ImportResumeDialog({
             {activity ? (
               <ActivityProgress activity={activity} />
             ) : (
-              <p className="text-sm text-muted-foreground">准备本地解析…</p>
+              <p className="text-sm text-muted-foreground">正在准备识别…</p>
             )}
           </div>
         )}
@@ -1071,8 +1069,8 @@ export function ImportResumeDialog({
                 {externalFormat
                   ? FORMAT_LABELS[externalFormat]
                   : parsed.mode === "llm"
-                    ? "AI 结构解析"
-                    : "本地规则解析"}
+                    ? "AI 智能整理"
+                    : "本地识别"}
               </Badge>
               <Badge variant={parsed.confidence >= 0.6 ? "secondary" : "destructive"}>
                 识别完整度 {Math.round(parsed.confidence * 100)}%
@@ -1098,7 +1096,7 @@ export function ImportResumeDialog({
             {showRawEditor && (
               <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
                 <Label htmlFor="raw-extracted-text" className="text-xs">
-                  提取原文（可先修正识别错字或换行，再重新解析）
+                  提取原文（修正错字或换行后可重新识别）
                 </Label>
                 <Textarea
                   id="raw-extracted-text"
@@ -1114,7 +1112,7 @@ export function ImportResumeDialog({
                   onClick={handleReparseRaw}
                   disabled={enhancing}
                 >
-                  <RefreshCw className="size-3.5" /> 按编辑后的原文重新解析
+                  <RefreshCw className="size-3.5" /> 按修改后的原文重新识别
                 </Button>
               </div>
             )}
@@ -1122,9 +1120,9 @@ export function ImportResumeDialog({
             {usedOcr && (
               <div className="rounded-lg border border-warning/30 bg-warning/10 p-2 text-xs leading-relaxed text-warning">
                 <p>
-                  扫描页已在浏览器本地 OCR
-                  {ocrConfidence !== null ? `（文字识别平均清晰度 ${ocrConfidence}%）` : ""}。
-                  表格和双栏布局仍可能造成顺序错乱，可直接修改下方字段或点右上角「查看 / 编辑提取原文」。
+                  扫描页已通过浏览器本地 OCR 识别
+                  {ocrConfidence !== null ? `（平均清晰度 ${ocrConfidence}%）` : ""}。
+                  双栏或表格排版可能影响文字顺序，可直接在下方修改，或点右上角「查看 / 编辑提取原文」。
                 </p>
                 {lowConfidencePages.length > 0 && (
                   <p className="mt-1 font-medium">
@@ -1163,7 +1161,7 @@ export function ImportResumeDialog({
                   <Input
                     value={b.label}
                     onChange={(e) => updateParsedBasics("label", e.target.value)}
-                    placeholder="例：前端工程师"
+                    placeholder="例：产品运营 / 前端开发"
                     className="mt-1 h-8 text-xs"
                   />
                 </div>
@@ -1413,7 +1411,7 @@ export function ImportResumeDialog({
               </Button>
               {enhancing && (
                 <Button variant="outline" onClick={cancelEnhancement}>
-                  取消 AI 增强
+                  停止 AI 整理
                 </Button>
               )}
               <Button

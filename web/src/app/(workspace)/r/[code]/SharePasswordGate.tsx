@@ -46,9 +46,6 @@ export function SharePasswordGate({ meta }: { meta: LockedShareMeta }) {
           <h1 className="text-xl font-bold">
             {meta.shareKind === "checkup" ? "输入密码查看体检报告卡" : "输入密码查看首筛报告"}
           </h1>
-          <p className="mt-2 text-xs text-slate-400">
-            分享者设置了访问密码，验证通过后即可查看脱敏报告内容。
-          </p>
 
           {isPreview && (
             <div className="mt-3 flex items-center justify-center gap-2">

@@ -27,7 +27,6 @@ import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -54,12 +53,12 @@ const PROMISES = [
   {
     icon: Lock,
     title: "简历与投递记录默认保存在当前浏览器",
-    body: "简历正文、首筛历史、体检记录、投递看板与设置偏好默认存放在本机，无需账号、不静默上传。",
+    body: "简历正文、首筛历史、体检记录、投递看板与设置偏好默认存放在本机，无需账号、不自动上传。",
   },
   {
     icon: Bot,
-    title: "外发模型前自动脱敏，通道清晰可核对",
-    body: "仅主动启用大模型功能时发送脱敏后的任务内容。预设服务商经本站临时转发不留存，自定义接口由浏览器直连。",
+    title: "发送给模型前自动脱敏，去向可查",
+    body: "仅主动运行 AI 功能时发送脱敏后的任务内容。预设服务商经官方接口中转（不保存记录），自定义接口由浏览器直连。",
   },
   {
     icon: KeyRound,
@@ -74,7 +73,7 @@ function recordChannelLabel(r: AiRequestRecord): string {
       r.provider && r.provider in PROVIDER_PRESETS
         ? PROVIDER_PRESETS[r.provider as Provider].label
         : r.provider ?? "模型服务商";
-    const routeTag = r.provider === "openai-compatible" ? "自定义直连" : "预设转发";
+    const routeTag = r.provider === "openai-compatible" ? "自定义直连" : "官方接口中转";
     return `${label} · ${routeTag}`;
   }
   return formatAuditModeLabel(r);
@@ -180,15 +179,14 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
 
   const copyRecord = async (r: AiRequestRecord) => {
     const ok = await copyToClipboard(r.sentContent);
-    if (ok) toast.success("已复制这条记录的实际载荷内容");
+    if (ok) toast.success("已复制实际发送内容");
     else toast.error("复制失败：请手动展开内容选择复制");
   };
 
-  // 将原 170-172 行超长句拆分为简明分段说明，并去除技术黑话
   const wipeWarningDescription = [
     "将清除本浏览器中的全部简历、首筛报告、AI 简历陪练记录、体检记录、个人 API 密钥与界面偏好。",
     "若曾发布公开分享链接，清空后将失去当前浏览器的撤回权限，未过期链接会按原有效期到期后自动删除。",
-    "如需保留简历，请先前往设置页导出 JSON 备份。",
+    "如需保留简历，请先前往设置页导出备份文件。",
   ].join("\n");
 
   const renderInventoryBlock = () =>
@@ -351,19 +349,14 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
           </div>
         )}
 
-        {/* 工作台纯计数匿名事件统计公示与一键开关 */}
+        {/* 匿名功能次数统计公示与一键开关 */}
         <Card id="analytics-catalog" className="scroll-mt-4">
           <CardHeader>
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <BarChart3 className="size-4 text-primary" />
-                  工作台匿名次数统计公示（共 {WORKSPACE_EVENT_CATALOG.length} 项）
-                </CardTitle>
-                <CardDescription className="mt-1">
-                  仅累计下方 11 项白名单功能的使用次数，严禁采集简历正文、文档名、联系方式、IP 或个人标识。
-                </CardDescription>
-              </div>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <BarChart3 className="size-4 text-primary" />
+                匿名功能使用次数统计（共 {WORKSPACE_EVENT_CATALOG.length} 项）
+              </CardTitle>
               <div className="flex items-center gap-2">
                 <Label htmlFor="privacy-analytics-switch" className="text-xs font-medium">
                   {analyticsEnabled ? "已开启" : "已关闭"}
@@ -376,7 +369,7 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
                     toast.success(
                       checked
                         ? "已开启匿名次数统计"
-                        : "已关闭匿名次数统计，后续操作均跳过上报并记录在下方检查器"
+                        : "已关闭匿名次数统计，后续操作不再上报"
                     );
                   }}
                 />
@@ -401,7 +394,7 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              每次事件发送或因关闭开关 / 开启浏览器「请勿追踪」而跳过时，都会在下方的网络请求检查器留痕，随时可核对实际发送载荷。
+              仅记录上方 {WORKSPACE_EVENT_CATALOG.length} 项基础操作次数，不含简历正文、文档名、联系方式或个人信息。每次发送或跳过均记录在下方检查器中。
             </p>
           </CardContent>
         </Card>
@@ -410,9 +403,6 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
           <Card>
             <CardContent className="p-4">
               <p className="font-semibold">本机存储清单与一键清除</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                现场核对当前浏览器中保存的条目数量，并可随时一键清空。
-              </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <Button variant="outline" size="sm" onClick={toggleInventory} disabled={invLoading}>
                   {invLoading ? (
@@ -451,7 +441,7 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="flex items-center gap-2 text-base">
-                <Eye className="size-4 text-primary" /> 网络请求检查器
+                <Eye className="size-4 text-primary" /> 网络请求检查器（最近 {MAX_AI_REQUEST_RECORDS} 条）
               </CardTitle>
               <Button
                 type="button"
@@ -463,15 +453,11 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
                 <RefreshCw className="size-3.5" /> 刷新记录
               </Button>
             </div>
-            <CardDescription>
-              自动记录本机发起的全部大模型请求、本地预览与匿名次数统计（含已发送和已跳过），固定保留最近{" "}
-              {MAX_AI_REQUEST_RECORDS} 条供你随时核对。
-            </CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
             {records.length === 0 ? (
               <p className="text-sm text-foreground/80">
-                暂无记录。当你运行大模型功能、查看本地预览或触发匿名计数后，这里会如实展示方式、目标通道与实际发送内容。
+                暂无记录。使用 AI 功能、查看效果预览或触发次数统计后，这里会列出请求去向与实际发送内容。
               </p>
             ) : (
               <>
@@ -489,7 +475,7 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
                               : "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/60 dark:text-emerald-300"
                           }
                         >
-                          {r.skipped ? "已跳过 · 未联网" : "已发送 · 纯计数"}
+                          {r.skipped ? "已跳过 · 未联网" : "已发送 · 仅计次数"}
                         </Badge>
                       )}
                       {r.model && (
@@ -573,32 +559,34 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
           </CardContent>
         </Card>
 
-        {/* 外部服务与服务端留存边界清单 */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Globe className="size-4 text-primary" /> 外部服务与服务端边界速览
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-2 text-xs leading-relaxed text-muted-foreground">
-            <p>
-              <span className="font-medium text-foreground">1. 大模型接口：</span>
-              预设服务商经本站接口临时转发不落盘，自定义兼容接口由浏览器直连；未配置个人 API 密钥时仅在本地运行效果预览。
-            </p>
-            <p>
-              <span className="font-medium text-foreground">2. 工作台匿名纯计数：</span>
-              仅向本站累计 11 项白名单功能次数，不含正文与个人信息；关闭上方开关即停止发送。
-            </p>
-            <p>
-              <span className="font-medium text-foreground">3. GitHub 贡献图（可选）：</span>
-              仅在主动填写用户名并开启时请求 <code className="rounded bg-muted px-1">api.github.com</code>；未开启则零请求。
-            </p>
-            <p>
-              <span className="font-medium text-foreground">4. 公开分享快照：</span>
-              仅在主动发布分享时暂存脱敏报告（支持 7/30/90 天到期自动删除与可选访问密码）；首次发布后本机才会显示「我的分享」管理入口。
-            </p>
-          </CardContent>
-        </Card>
+        {/* 哪些操作会联网（仅在独立页面展示，避免与隐私页上文重复） */}
+        {!embedded && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Globe className="size-4 text-primary" /> 哪些操作会联网？
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-2 text-xs leading-relaxed text-muted-foreground">
+              <p>
+                <span className="font-medium text-foreground">1. 调用 AI 模型：</span>
+                预设服务商经官方接口中转（不保存记录），自定义接口由浏览器直连；未配置个人 API 密钥时仅在本地运行效果预览。
+              </p>
+              <p>
+                <span className="font-medium text-foreground">2. 功能次数统计：</span>
+                仅记录 11 项基础操作次数，不含简历正文与个人信息；关闭上方开关即停止发送。
+              </p>
+              <p>
+                <span className="font-medium text-foreground">3. GitHub 贡献图（可选）：</span>
+                仅在填写用户名并开启展示时连接 <code className="rounded bg-muted px-1">api.github.com</code>；未开启则不联网。
+              </p>
+              <p>
+                <span className="font-medium text-foreground">4. 公开分享报告：</span>
+                仅在主动点击分享时保存脱敏报告（7 / 30 / 90 天到期自动删除，支持设密码）；首次发布后本机才会显示「我的分享」管理入口。
+              </p>
+            </CardContent>
+          </Card>
+        )}
       </BodyWrapper>
     </div>
   );

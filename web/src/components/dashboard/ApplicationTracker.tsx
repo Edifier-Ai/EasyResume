@@ -27,7 +27,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -340,7 +339,7 @@ export function ApplicationTracker({
           </span>
           <p className="mt-3 font-medium text-foreground">还没有投递记录</p>
           <p className="mt-1 text-sm text-foreground/80">
-            记录已投岗位、使用的简历版本与面试进度，所有数据仅保存在当前浏览器。
+            跟进已投岗位与面试进度
           </p>
           <Button className="mt-5" onClick={openCreate}>
             <Plus className="size-4" /> 添加第一条投递
@@ -493,12 +492,12 @@ export function ApplicationTracker({
 
       {/* 新增 / 编辑投递记录弹窗 */}
       <Dialog open={dialogOpen} onOpenChange={(o) => !saving && setDialogOpen(o)}>
-        <DialogContent className="max-h-[88dvh] overflow-y-auto sm:max-w-lg">
+        <DialogContent
+          aria-describedby={undefined}
+          className="max-h-[88dvh] overflow-y-auto sm:max-w-lg"
+        >
           <DialogHeader>
             <DialogTitle>{editingId ? "编辑投递记录" : "新增投递记录"}</DialogTitle>
-            <DialogDescription>
-              关联你投递时使用的简历版本，便于复盘面试与按岗位迭代。
-            </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
@@ -518,7 +517,7 @@ export function ApplicationTracker({
                   id="app-role"
                   value={form.role}
                   onChange={(e) => setForm((f) => ({ ...f, role: e.target.value }))}
-                  placeholder="例：2026 届前端开发工程师（校招）"
+                  placeholder="例：2026 届产品运营 / 管培生（校招）"
                 />
               </div>
             </div>
@@ -574,7 +573,7 @@ export function ApplicationTracker({
                   id="app-salary"
                   value={form.salaryRange}
                   onChange={(e) => setForm((f) => ({ ...f, salaryRange: e.target.value }))}
-                  placeholder="例：18k–25k · 15 薪"
+                  placeholder="例：12k–18k · 14 薪"
                 />
               </div>
               <div className="space-y-1.5">

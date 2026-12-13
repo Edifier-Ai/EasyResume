@@ -111,7 +111,7 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     model: "qwen-plus",
     models: ["qwen-plus", "qwen-turbo", "qwen-max", "deepseek-v3"],
     keyPlaceholder: "sk-…",
-    hint: "兼容标准对话接口，中文表达自然",
+    hint: "响应稳定，适合中文简历润色与岗位匹配",
     freeQuotaSummary: "新开通百炼可领取主力模型百万级免费 Token 体验额度",
     freeQuotaUrl: "https://help.aliyun.com/zh/model-studio/new-free-quota",
     docsUrl: "https://bailian.console.aliyun.com/",
@@ -177,12 +177,12 @@ export const PROVIDER_PRESETS: Record<Provider, ProviderPreset> = {
     docsUrl: "https://console.volcengine.com/ark",
   },
   "openai-compatible": {
-    label: "自定义兼容接口（本机 Ollama / 中转服务）",
+    label: "自定义接口（本机 Ollama / 第三方中转）",
     baseUrl: "",
     model: "",
     models: [],
-    keyPlaceholder: "输入兼容接口密钥（本机模型可填任意占位字符）",
-    hint: "浏览器直接请求你填写的接口地址，支持本机 Ollama / LM Studio 或自建服务",
+    keyPlaceholder: "本机模型随便填几个字母即可",
+    hint: "浏览器直接请求你填写的地址，支持本机 Ollama / LM Studio 或第三方中转",
     freeQuotaSummary: "接入本机 Ollama / LM Studio 完全免费，数据全程留在本机",
     freeQuotaUrl: "https://ollama.com",
   },
@@ -309,6 +309,25 @@ export function extractModelText(
   return text;
 }
 
+export function formatHttpErrorMessage(status: number, fallback?: string): string {
+  if (status === 401 || status === 403) {
+    return "个人 API 密钥无效、已过期或缺少权限，请在设置中核对后重试";
+  }
+  if (status === 400 || status === 404) {
+    return "模型名称填写有误，或当前密钥无权调用该模型，请更换推荐模型后重试";
+  }
+  if (status === 429) {
+    return "请求过于频繁或模型额度已用完，请稍后再试";
+  }
+  if (status >= 500) {
+    return "模型服务暂时不可用，请稍后再试";
+  }
+  if (fallback && /[\u4e00-\u9fff]/.test(fallback) && !/[{}]/.test(fallback)) {
+    return fallback.trim();
+  }
+  return "模型服务请求未成功，请检查配置或稍后重试";
+}
+
 /**
  * 解析 SSE 流，把增量文本交给 onDelta，并在结束时返回完整拼接文本。
  */
@@ -358,9 +377,18 @@ async function consumeSseText(
         }
         if (choice?.finish_reason) stopReason = choice.finish_reason;
       } else if (typeof parsed.error === "string") {
+        const errStatus = typeof parsed.status === "number" ? parsed.status : undefined;
+        const errKind = isModelErrorKind(parsed.kind) ? parsed.kind : "http";
+        const errMsg =
+          errStatus !== undefined
+            ? formatHttpErrorMessage(errStatus, parsed.error)
+            : /[\u4e00-\u9fff]/.test(parsed.error) && !/[{}]/.test(parsed.error)
+              ? parsed.error
+              : "模型服务请求未成功，请稍后重试";
         throw new ModelError(
-          isModelErrorKind(parsed.kind) ? parsed.kind : "http",
-          parsed.error
+          errKind,
+          errMsg,
+          errStatus !== undefined ? { status: errStatus } : undefined
         );
       }
       if (typeof parsed.stopReason === "string") stopReason = parsed.stopReason;
@@ -406,8 +434,8 @@ export async function callModelText(params: {
   if (isBrowser && !params.skipAudit) {
     const endpoint =
       config.provider === "openai-compatible"
-        ? `${config.baseUrl.trim() || "自定义兼容接口"}（浏览器直连）`
-        : `/api/llm → ${PROVIDER_PRESETS[config.provider]?.label ?? config.provider}（仅中转不留存）`;
+        ? `${config.baseUrl.trim() || "自定义接口"}（浏览器直连）`
+        : `/api/llm → ${PROVIDER_PRESETS[config.provider]?.label ?? config.provider}（官方接口中转，不保存记录）`;
     const auditPayload = system ? `[系统指令]\n${system}\n\n[请求内容]\n${prompt}` : prompt;
     recordLastAiRequest({
       at: new Date().toISOString(),
@@ -448,7 +476,7 @@ export async function callModelText(params: {
       if ((error as { name?: string })?.name === "TimeoutError") {
         throw new ModelError("network", "模型响应超时，请稍后重试", { cause: error });
       }
-      throw new ModelError("network", "网络请求未发出", { cause: error });
+      throw new ModelError("network", "网络连接失败，请检查网络或接口地址后重试", { cause: error });
     }
 
     const contentType = proxied.headers.get("content-type") ?? "";
@@ -463,7 +491,13 @@ export async function callModelText(params: {
     };
     if (!proxied.ok) {
       const kind = isModelErrorKind(data.kind) && data.kind !== "config" ? data.kind : "http";
-      throw new ModelError(kind, data.error || `模型服务返回 ${proxied.status}`, {
+      const message =
+        kind === "http"
+          ? formatHttpErrorMessage(proxied.status, data.error)
+          : data.error && /[\u4e00-\u9fff]/.test(data.error) && !/[{}]/.test(data.error)
+            ? data.error
+            : formatHttpErrorMessage(proxied.status);
+      throw new ModelError(kind, message, {
         status: proxied.status,
       });
     }
@@ -525,16 +559,13 @@ export async function callModelText(params: {
     if ((error as { name?: string })?.name === "TimeoutError") {
       throw new ModelError("network", "模型响应超时，请稍后重试", { cause: error });
     }
-    throw new ModelError("network", "网络请求未发出", { cause: error });
+    throw new ModelError("network", "网络连接失败，请检查网络或接口地址后重试", { cause: error });
   }
 
   if (!response.ok) {
-    const detail = await response.text().catch(() => "");
-    throw new ModelError(
-      "http",
-      `模型服务返回 ${response.status}${detail ? `：${detail.slice(0, 160)}` : ""}`,
-      { status: response.status }
-    );
+    throw new ModelError("http", formatHttpErrorMessage(response.status), {
+      status: response.status,
+    });
   }
 
   const ct = response.headers.get("content-type") ?? "";

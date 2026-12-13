@@ -41,10 +41,10 @@ import {
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 export type SaveErrorReason = "quota" | "unavailable" | "conflict" | null;
 
-/** 编辑器移动端三页签（I2：提升进 store，供 CheckupPanel 等跨组件切换） */
-export type MobileView = "edit" | "checkup" | "preview";
+export type MobileView = "edit" | "design" | "checkup" | "preview";
 
-/** 模块分块导航（E①）：当前选中编辑的模块。"basics" 或分区 id；null=未选中 */
+export type EditorLeftTab = "content" | "design";
+
 export type SelectedModule = string | null;
 
 const HISTORY_LIMIT = 60;
@@ -52,29 +52,25 @@ const SAVE_DEBOUNCE_MS = 700;
 const JD_SAVE_DEBOUNCE_MS = 400;
 const TEXT_BURST_MS = 800;
 
-/** 三栏分隔条拖动（E①）：左栏/中栏宽度，localStorage 持久化 */
 const PANEL_W_KEY = "er:editor-panels";
-const DEFAULT_PANEL_W = { side: 256, center: 384 };
+export const DEFAULT_EDITOR_PANEL_W = 480;
 
-function readPanelW(): { side: number; center: number } {
-  if (typeof window === "undefined") return { ...DEFAULT_PANEL_W };
+function readEditorPanelW(): number {
+  if (typeof window === "undefined") return DEFAULT_EDITOR_PANEL_W;
   try {
     const raw = window.localStorage.getItem(PANEL_W_KEY);
-    if (!raw) return { ...DEFAULT_PANEL_W };
-    const p = JSON.parse(raw) as Partial<{ side: number; center: number }>;
-    return {
-      side: typeof p.side === "number" ? p.side : DEFAULT_PANEL_W.side,
-      center: typeof p.center === "number" ? p.center : DEFAULT_PANEL_W.center,
-    };
+    if (!raw) return DEFAULT_EDITOR_PANEL_W;
+    const parsed = JSON.parse(raw) as Partial<{ editor: number }>;
+    return typeof parsed.editor === "number" ? parsed.editor : DEFAULT_EDITOR_PANEL_W;
   } catch {
-    return { ...DEFAULT_PANEL_W };
+    return DEFAULT_EDITOR_PANEL_W;
   }
 }
 
-function persistPanelW(w: { side: number; center: number }) {
+function persistEditorPanelW(editor: number) {
   if (typeof window === "undefined") return;
   try {
-    window.localStorage.setItem(PANEL_W_KEY, JSON.stringify(w));
+    window.localStorage.setItem(PANEL_W_KEY, JSON.stringify({ editor }));
   } catch {
     /* 忽略持久化失败 */
   }
@@ -154,18 +150,12 @@ interface EditorState {
   /** 最近一次成功保存（IndexedDB）的时间戳 ms；null=本次会话尚未保存成功 */
   lastSaved: number | null;
   loaded: boolean;
-  /** 移动端三页签当前项（I2：体检定位前可先切回编辑页签） */
   mobileView: MobileView;
-  /** 模块分块导航：当前选中编辑的模块（"basics" 或分区 id，null=未选中） */
+  editorLeftTab: EditorLeftTab;
   selectedModule: SelectedModule;
-  /** 选中卡是否折叠收起（true=只保留选中态，隐藏展开编辑器） */
   moduleCollapsed: boolean;
-  /** 选中模块时锁定编辑面板滚动（滚动锁定 + 底部填充至高，E①） */
   editLocked: boolean;
-  /** 三栏左/中栏宽度（px，分隔条拖动，E①） */
-  sidePanelW: number;
-  centerPanelW: number;
-  /** 当前简历共享的目标 JD 文本（供 CheckupPanel 与 AiCoachDialog 实时同步并持久化） */
+  editorPanelW: number;
   activeJdText: string;
 
   // internal concurrency & coalescing state
@@ -191,13 +181,12 @@ interface EditorState {
     options?: ForkResumeForJdOptions & { switchToFork?: boolean }
   ) => Promise<Resume | null>;
   setMobileView: (view: MobileView) => void;
+  setEditorLeftTab: (tab: EditorLeftTab) => void;
   setSelectedModule: (id: SelectedModule) => void;
-  /** 始终选中并展开目标模块（不切换折叠），供问题定位与预览点击使用 */
   selectModuleForEdit: (id: string) => void;
   toggleModuleCollapsed: () => void;
   setEditLocked: (locked: boolean) => void;
-  setSidePanelW: (px: number) => void;
-  setCenterPanelW: (px: number) => void;
+  setEditorPanelW: (px: number) => void;
 
   undo: () => void;
   redo: () => void;
@@ -439,11 +428,11 @@ export const useEditor = create<EditorState>()((set, get) => {
     lastSaved: null,
     loaded: false,
     mobileView: "edit",
+    editorLeftTab: "content",
     selectedModule: "basics",
     moduleCollapsed: false,
     editLocked: false,
-    sidePanelW: readPanelW().side,
-    centerPanelW: readPanelW().center,
+    editorPanelW: readEditorPanelW(),
     activeJdText: "",
     _lastEditKey: null,
     _lastEditAt: 0,
@@ -493,6 +482,7 @@ export const useEditor = create<EditorState>()((set, get) => {
           saveErrorReason: null,
           remoteConflictVersion: null,
           lastSaved: Date.now(),
+          editorLeftTab: "content",
           selectedModule: "basics",
           moduleCollapsed: false,
           _lastEditKey: null,
@@ -528,6 +518,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         saveStatus: "saving",
         saveErrorReason: null,
         remoteConflictVersion: null,
+        editorLeftTab: "content",
         selectedModule: "basics",
         moduleCollapsed: false,
         _lastEditKey: null,
@@ -564,6 +555,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         saveStatus: "saving",
         saveErrorReason: null,
         remoteConflictVersion: null,
+        editorLeftTab: "content",
         selectedModule: "basics",
         moduleCollapsed: false,
         _lastEditKey: null,
@@ -651,6 +643,7 @@ export const useEditor = create<EditorState>()((set, get) => {
           saveErrorReason: null,
           remoteConflictVersion: null,
           lastSaved: Date.now(),
+          editorLeftTab: "content",
           selectedModule: "basics",
           moduleCollapsed: false,
           _lastEditKey: null,
@@ -662,6 +655,8 @@ export const useEditor = create<EditorState>()((set, get) => {
 
     setMobileView: (view) => set({ mobileView: view }),
 
+    setEditorLeftTab: (tab) => set({ editorLeftTab: tab }),
+
     setSelectedModule: (id) =>
       set((s) => {
         if (id === null) return { selectedModule: null, moduleCollapsed: false };
@@ -672,23 +667,20 @@ export const useEditor = create<EditorState>()((set, get) => {
       }),
 
     selectModuleForEdit: (id) =>
-      set({ selectedModule: id, moduleCollapsed: false }),
+      set({
+        selectedModule: id,
+        moduleCollapsed: false,
+        editorLeftTab: "content",
+      }),
 
     toggleModuleCollapsed: () => set((s) => ({ moduleCollapsed: !s.moduleCollapsed })),
     setEditLocked: (locked) => set({ editLocked: locked }),
 
-    setSidePanelW: (px) =>
-      set((s) => {
-        const sidePanelW = Math.round(px);
-        persistPanelW({ side: sidePanelW, center: s.centerPanelW });
-        return { sidePanelW };
-      }),
-
-    setCenterPanelW: (px) =>
-      set((s) => {
-        const centerPanelW = Math.round(px);
-        persistPanelW({ side: s.sidePanelW, center: centerPanelW });
-        return { centerPanelW };
+    setEditorPanelW: (px) =>
+      set(() => {
+        const editorPanelW = Math.round(px);
+        persistEditorPanelW(editorPanelW);
+        return { editorPanelW };
       }),
 
     undo: () => {
@@ -958,8 +950,19 @@ export const useEditor = create<EditorState>()((set, get) => {
       return section.id;
     },
 
-    removeSection: (id) =>
-      commit((r) => ({ ...r, sections: r.sections.filter((s) => s.id !== id) })),
+    removeSection: (id) => {
+      const { resume, selectedModule } = get();
+      let nextSelected = selectedModule;
+      if (resume && selectedModule === id) {
+        const idx = resume.sections.findIndex((s) => s.id === id);
+        const remaining = resume.sections.filter((s) => s.id !== id);
+        nextSelected = remaining[idx]?.id ?? remaining[idx - 1]?.id ?? "basics";
+      }
+      commit((r) => ({ ...r, sections: r.sections.filter((s) => s.id !== id) }));
+      if (nextSelected !== selectedModule) {
+        set({ selectedModule: nextSelected, moduleCollapsed: false });
+      }
+    },
 
     renameSection: (id, title) =>
       commitText(`section-title:${id}`, (r) =>

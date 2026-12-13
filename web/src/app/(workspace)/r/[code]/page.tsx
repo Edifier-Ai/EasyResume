@@ -26,7 +26,7 @@ const BASE_ROBOTS = {
 function genericShareMetadata(): Metadata {
   const title = "简历体检与 5 种招聘视角首筛报告";
   const description =
-    "Easy Resume：本地优先简历制作、七维体检与 5 种招聘视角首筛。欢迎免费体检你的简历。";
+    "Easy Resume：免费在线简历制作、本地七维体检与 5 种招聘视角首筛，数据仅存本地浏览器。";
   return {
     title,
     description,
@@ -65,7 +65,7 @@ export async function generateMetadata({
   if (lookup.status === "expired") {
     const title = "这份简历报告已过期";
     const description =
-      "该分享快照已按约定有效期自动删除。Easy Resume：免费本地七维体检与 5 种招聘视角首筛。";
+      "该分享链接已到期并自动删除。Easy Resume 提供免费在线简历制作、本地七维体检与 5 种招聘视角首筛。";
     return {
       title,
       description,
@@ -84,7 +84,7 @@ export async function generateMetadata({
 
   if (lookup.status === "locked") {
     const title = "受密码保护的简历评估报告";
-    const description = "该分享报告已启用访问密码保护，输入密码后即可查看脱敏报告。";
+    const description = "输入访问密码后即可查看这份脱敏评估报告。";
     return {
       title,
       description,
@@ -106,7 +106,7 @@ export async function generateMetadata({
       ? `简历本地七维体检报告：${snapshot.checkupSummary.total} 分${previewSuffix}`
       : `简历 5 种招聘视角首筛：${snapshot.passCount}/${snapshot.total} 个视角通过${previewSuffix}`;
   const description =
-    "Easy Resume：本地优先简历制作、七维体检与 5 种招聘视角首筛。免费体检我的简历，无需注册。";
+    "Easy Resume：免费在线简历制作、本地七维体检与 5 种招聘视角首筛，无需注册。";
 
   return {
     title,
@@ -164,11 +164,9 @@ function RateLimitedShare({
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">
           <Clock className="size-6 text-slate-400" />
         </div>
-        <h1 className="text-2xl font-bold">访问有点快，请稍后再试</h1>
-        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400">
-          为保护历史分享链接，请约 {retryAfterSeconds} 秒后重新打开本页。
-          这不会影响新版高强度分享链接。
-        </p>
+        <h1 className="text-2xl font-bold">
+          访问过于频繁，请约 {retryAfterSeconds} 秒后再试
+        </h1>
         <Link
           href={`/r/${code}`}
           prefetch={false}
@@ -180,7 +178,7 @@ function RateLimitedShare({
           href="/dashboard"
           className="mt-4 block text-sm text-slate-400 underline-offset-4 hover:text-slate-200 hover:underline"
         >
-          返回 Easy Resume
+          进入我的简历
         </Link>
       </div>
     </div>
@@ -194,10 +192,7 @@ function ExpiredShare() {
         <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 ring-1 ring-white/10">
           <Clock className="size-6 text-slate-400" />
         </div>
-        <h1 className="text-2xl font-bold">这份分享报告已到期并自动删除</h1>
-        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400">
-          报告快照已按发布时设定的有效期自动清理，服务端不再保留任何内容。
-        </p>
+        <h1 className="text-2xl font-bold">分享报告已到期，服务端记录已自动清除</h1>
 
         <div className="mt-8 flex justify-center -space-x-2">
           {AGENTS.map((a) => (
@@ -207,7 +202,7 @@ function ExpiredShare() {
           ))}
         </div>
         <p className="mt-4 text-sm text-slate-300">
-          本地七维体检开箱免费，5 种招聘视角首筛随时体验。
+          免费在线做简历与本地七维体检，无需注册。
         </p>
 
         <Link
@@ -227,7 +222,7 @@ function ExpiredShare() {
             免费在线简历制作 + 本地七维体检 + 5 种招聘视角首筛
           </span>
           <span className="inline-flex shrink-0 items-center gap-1 font-medium text-sky-300">
-            进入工作台
+            进入我的简历
             <ArrowRight className="size-4 transition-transform group-hover:translate-x-0.5" />
           </span>
         </Link>

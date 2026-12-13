@@ -144,18 +144,18 @@ function explainBelowFullScore(dimension: DimensionScore): string {
   const deficit = Math.max(1, 100 - dimension.score);
   if (dimension.dimension === "ats") {
     const prefix = notes[0] ? `${notes[0]}；` : "";
-    return `${prefix}未达满分（-${deficit} 分）：静态规则仅检查版式结构，导出后仍需核对 PDF 文字层与解析顺序`;
+    return `${prefix}未达满分（-${deficit} 分）：当前仅检查排版结构，导出 PDF 后建议复制文字确认顺序正常`;
   }
   if (notes.length > 0) {
     return `${notes.join("；")}（当前 ${dimension.score} 分，距满分差 ${deficit} 分）`;
   }
-  return `当前得分 ${dimension.score} 分（距满分差 ${deficit} 分），仍存在细项扣分或可优化空间`;
+  return `当前得分 ${dimension.score} 分（距满分差 ${deficit} 分），仍有细节可继续改进`;
 }
 
 function fallbackSummary(dimension: DimensionScore) {
   const actionable = dimension.issues.filter((issue) => !isPositiveNote(issue));
   if (actionable.length > 0) {
-    return `发现 ${actionable.length} 处可核对问题，点击维度查看证据与建议`;
+    return `有 ${actionable.length} 处可改进，点击查看具体位置与改法`;
   }
   if (dimension.score < 100) {
     return explainBelowFullScore(dimension);
@@ -203,17 +203,17 @@ export function AnalysisProfileCard({
       aria-labelledby="checkup-profile-title"
       className="rounded-xl border border-border/80 bg-background/65 p-2.5 [container-type:inline-size]"
     >
-      <div className="flex items-start gap-2">
-        <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+      <div className="flex items-center gap-2">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
           <ChartSpline className="size-3.5" />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-1.5">
             <h3 id="checkup-profile-title" className="text-xs font-semibold">
-              七维分析画像
+              七维得分明细
             </h3>
             <Badge variant="secondary" className="h-5 px-1.5 text-[11px]">
-              本地规则 · 实时
+              实时计算
             </Badge>
             {report.methodologyVersion && (
               <span className="text-[11px] text-muted-foreground">
@@ -221,9 +221,6 @@ export function AnalysisProfileCard({
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-            仅反映简历写法与结构，不评价个人能力。
-          </p>
         </div>
         <span className="shrink-0 whitespace-nowrap rounded-full bg-muted px-2 py-1 text-xs tabular-nums text-muted-foreground">
           {actionableIssues.length} 处待处理
@@ -326,7 +323,6 @@ export function AnalysisProfileCard({
           <p className="text-xs font-semibold">
             {focusedDimension ? "该维度建议" : "优先建议"}
           </p>
-          <span className="text-[11px] text-muted-foreground">先处理影响最大的 3 项</span>
         </div>
         {priorityIssues.length > 0 ? (
           <div className="space-y-1.5">

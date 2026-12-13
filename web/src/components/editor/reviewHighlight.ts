@@ -84,7 +84,7 @@ export function createReviewDecorations(
                   ? "rounded-sm bg-muted underline decoration-dashed underline-offset-2"
                   : "rounded-sm bg-warning/25 underline decoration-warning decoration-wavy underline-offset-2",
                 "data-review-suggestion-id": suggestion.id,
-                title: "此处有可审阅建议",
+                title: "点击查看修改建议",
               },
               {
                 inclusiveStart: false,

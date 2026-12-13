@@ -117,7 +117,7 @@ export const TemplateThumb = memo(function TemplateThumb({
             transform: `scale(${scale})`,
           }}
         >
-          <ResumePreview resume={sample} minSheetHeight={A4_HEIGHT_PX} />
+          <ResumePreview resume={sample} minSheetHeight={A4_HEIGHT_PX} disableLinks />
         </div>
       )}
     </div>
@@ -138,7 +138,7 @@ export const TemplateGallery = memo(function TemplateGallery({
   return (
     <div className="space-y-3">
       <p className="rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-xs text-emerald-900 dark:border-emerald-800/50 dark:bg-emerald-950/40 dark:text-emerald-200">
-        推荐：经典单栏（ATS 低风险·推荐）适合应届生与通用网申；中/高风险双栏与侧边栏更适合直接发给招聘方。
+        应届生与官网网申优先选「经典单栏」（简历自动筛选系统（ATS）解析低风险）；双栏与侧边栏模板更适合直接发给 HR 或现场面试。
       </p>
       <div
         className={cn(

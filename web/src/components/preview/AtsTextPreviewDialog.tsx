@@ -66,7 +66,7 @@ export function AtsTextPreviewDialog({
         setState({
           key: requestKey,
           result: null,
-          error: err instanceof Error ? err.message : "文字层提取失败，请重试",
+          error: err instanceof Error ? err.message : "提取纯文本失败，请重试",
         });
       });
     return () => controller.abort();
@@ -82,7 +82,7 @@ export function AtsTextPreviewDialog({
     if (!displayedText) return;
     void navigator.clipboard
       .writeText(displayedText)
-      .then(() => toast.success("已复制 ATS 提取纯文本"))
+      .then(() => toast.success("已复制解析纯文本"))
       .catch(() => toast.error("复制失败，请手动选中复制"));
   };
 
@@ -92,10 +92,10 @@ export function AtsTextPreviewDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileSearch className="size-4 text-primary" aria-hidden />
-            HR / ATS 看到的内容
+            简历自动筛选系统（ATS）解析预览
           </DialogTitle>
           <DialogDescription>
-            还原导出 PDF 后的实际文字层阅读顺序，便于核对双栏乱序或漏字风险。
+            检查网申系统读到的文字顺序
           </DialogDescription>
         </DialogHeader>
 
@@ -103,7 +103,7 @@ export function AtsTextPreviewDialog({
           {loading && (
             <div className="flex flex-col items-center justify-center gap-2.5 py-12 text-xs text-muted-foreground">
               <Loader2 className="size-6 animate-spin text-primary" aria-hidden />
-              <span>正在生成 PDF 并读取实际文字层…</span>
+              <span>正在生成 PDF 并提取网申系统可读文本…</span>
             </div>
           )}
 
@@ -125,7 +125,7 @@ export function AtsTextPreviewDialog({
             <>
               <div className="flex flex-wrap items-center gap-2 text-xs">
                 <Badge variant={result.source === "pdf-text-layer" ? "default" : "secondary"}>
-                  {result.source === "pdf-text-layer" ? "PDF 真实文字层" : "结构化纯文本预览"}
+                  {result.source === "pdf-text-layer" ? "按导出 PDF 实测" : "按简历文本预览"}
                 </Badge>
                 <span className="tabular-nums text-muted-foreground">
                   共 {result.pageCount} 页 · {result.charCount} 字 · {result.lineCount} 行
@@ -144,7 +144,7 @@ export function AtsTextPreviewDialog({
               ) : (
                 <div className="flex items-center gap-1.5 rounded-lg bg-success/10 px-2.5 py-2 text-xs text-success">
                   <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
-                  <span>文字层完整可读，未发现姓名缺失或双栏串行风险。</span>
+                  <span>文本完整可读，未发现姓名漏读或左右栏串行。</span>
                 </div>
               )}
 

@@ -16,6 +16,13 @@ import { AtsTextPreviewDialog } from "./AtsTextPreviewDialog";
 import { Button } from "@/components/ui/button";
 import { useEditor } from "@/lib/store";
 import { locateResumeTarget } from "@/lib/locate";
+import {
+  clearPreviewFocus,
+  pinPreviewTarget,
+  setDomPreviewTarget,
+  usePreviewFocus,
+  type PreviewFocusTarget,
+} from "@/lib/previewFocus";
 import { A4_WIDTH_PX, A4_HEIGHT_PX } from "@/lib/layout";
 import type { Resume } from "@/lib/types";
 
@@ -74,6 +81,37 @@ interface PreviewPaneProps {
   onLocated?: () => void;
 }
 
+const OVERLAY_PORTAL_SELECTOR = [
+  "[data-radix-popper-content-wrapper]",
+  '[data-slot="select-content"]',
+  '[data-slot="popover-content"]',
+  '[data-slot="dialog-content"]',
+  '[data-slot="alert-dialog-content"]',
+  '[data-slot="dropdown-menu-content"]',
+  '[role="listbox"]',
+  '[role="dialog"]',
+  '[role="alertdialog"]',
+].join(", ");
+
+const TEXT_FOCUS_CONTROL_SELECTOR =
+  'input:not([type="file"]):not([type="hidden"]), textarea, select, [contenteditable="true"]';
+
+function isOverlayPortalElement(el: Element | null): boolean {
+  return Boolean(el?.closest(OVERLAY_PORTAL_SELECTOR));
+}
+
+function readEditorTargetFromElement(el: Element | null): PreviewFocusTarget | null {
+  if (!el || el.closest(".resume-page")) return null;
+  const basicField =
+    el.closest("[data-basic-field]")?.getAttribute("data-basic-field") ?? undefined;
+  const itemId = el.closest("[data-item-id]")?.getAttribute("data-item-id") ?? undefined;
+  const sectionId =
+    el.closest("[data-section-id]")?.getAttribute("data-section-id") ??
+    (basicField ? "basics" : undefined);
+  if (!basicField && !itemId && !sectionId) return null;
+  return { sectionId, itemId, basicField };
+}
+
 export function PreviewPane({
   resume,
   fitToViewport = true,
@@ -86,10 +124,14 @@ export function PreviewPane({
   );
   const [boxMetrics, setBoxMetrics] = useState({ width: 520, availHeight: 560 });
   const setLayout = useEditor((s) => s.setLayout);
+  const selectedModule = useEditor((s) => s.selectedModule);
+  const moduleCollapsed = useEditor((s) => s.moduleCollapsed);
 
-  const [focusTarget, setFocusTarget] = useState<{ sectionId?: string; itemId?: string } | null>(
-    null
-  );
+  const focusTarget = usePreviewFocus();
+  const basicsEditing =
+    (!moduleCollapsed && selectedModule === "basics") ||
+    focusTarget?.sectionId === "basics" ||
+    Boolean(focusTarget?.basicField);
   const [measure, setMeasure] = useState<{ h: number; k: number } | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [atsOpen, setAtsOpen] = useState(false);
@@ -123,39 +165,89 @@ export function PreviewPane({
   }, []);
 
   useEffect(() => {
-    const onFocusIn = (e: FocusEvent) => {
+    let focusOutRaf = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
       const t = e.target instanceof Element ? e.target : null;
       if (!t) return;
-      if (containerRef.current?.contains(t)) return;
-      const itemEl = t.closest("[data-item-id]");
-      const sectionEl = t.closest("[data-section-id]");
-      const itemId = itemEl?.getAttribute("data-item-id") ?? undefined;
-      const sectionId = sectionEl?.getAttribute("data-section-id") ?? undefined;
-      setFocusTarget(itemId || sectionId ? { sectionId, itemId } : null);
-    };
-    const onFocusOut = (e: FocusEvent) => {
-      const next = e.relatedTarget instanceof Element ? e.relatedTarget : null;
-      if (
-        !next ||
-        !next.closest("[data-item-id], [data-section-id]") ||
-        containerRef.current?.contains(next)
-      ) {
-        setFocusTarget(null);
+      if (containerRef.current?.contains(t) || isOverlayPortalElement(t)) return;
+      const target = readEditorTargetFromElement(t);
+      if (target) {
+        if (t.closest(TEXT_FOCUS_CONTROL_SELECTOR)) {
+          setDomPreviewTarget(target);
+        } else {
+          pinPreviewTarget(target);
+        }
+        return;
+      }
+      if (!t.closest("[data-edit-panel]")) {
+        clearPreviewFocus();
       }
     };
+
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t || containerRef.current?.contains(t) || isOverlayPortalElement(t)) return;
+      const target = readEditorTargetFromElement(t);
+      if (target) setDomPreviewTarget(target);
+    };
+
+    const onFocusOut = () => {
+      window.cancelAnimationFrame(focusOutRaf);
+      focusOutRaf = window.requestAnimationFrame(() => {
+        const active = document.activeElement;
+        if (containerRef.current && active && containerRef.current.contains(active)) return;
+        if (isOverlayPortalElement(active)) return;
+        setDomPreviewTarget(readEditorTargetFromElement(active));
+      });
+    };
+
+    document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("focusout", onFocusOut);
     return () => {
+      window.cancelAnimationFrame(focusOutRaf);
+      document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
     };
   }, []);
 
+  useEffect(() => {
+    if (!focusTarget) return;
+    const slot = paperSlotRef.current;
+    if (!slot) return;
+    const scroller = slot.closest<HTMLElement>(".overflow-y-auto");
+    if (!scroller) return;
+
+    const selector = focusTarget.basicField
+      ? `[data-basic-field="${CSS.escape(focusTarget.basicField)}"]`
+      : focusTarget.itemId
+        ? `[data-item-id="${CSS.escape(focusTarget.itemId)}"]`
+        : focusTarget.sectionId
+          ? `[data-section-id="${CSS.escape(focusTarget.sectionId)}"]`
+          : null;
+    if (!selector) return;
+
+    const targetEl = slot.querySelector<HTMLElement>(selector);
+    if (!targetEl) return;
+
+    const scrollerRect = scroller.getBoundingClientRect();
+    const targetRect = targetEl.getBoundingClientRect();
+    const outAbove = targetRect.top < scrollerRect.top + 16;
+    const outBelow = targetRect.bottom > scrollerRect.bottom - 16;
+    if (!outAbove && !outBelow) return;
+
+    const nextTop =
+      targetRect.top - scrollerRect.top + scroller.scrollTop - scrollerRect.height * 0.25;
+    scroller.scrollTo({ top: Math.max(0, nextTop), behavior: "smooth" });
+  }, [focusTarget]);
+
   const handleLocate = useCallback(
-    (sectionId?: string, itemId?: string) => {
+    (sectionId?: string, itemId?: string, basicField?: string) => {
       setZoomOpen(false);
       onLocated?.();
-      locateResumeTarget(sectionId, itemId);
+      locateResumeTarget(sectionId, itemId, basicField);
     },
     [onLocated]
   );
@@ -243,8 +335,8 @@ export function PreviewPane({
             <>
               <span className="text-foreground">
                 {clamped
-                  ? `已缩至 60% 下限，按 ${visiblePages} 页完整展示`
-                  : `自动一页纸缩放 ${Math.round((measure?.k ?? 1) * 100)}%（原约 ${pages} 页）`}
+                  ? `已缩至最小可读比例，按 ${visiblePages} 页完整展示`
+                  : `已自动缩放至 ${Math.round((measure?.k ?? 1) * 100)}%（原约 ${pages} 页）`}
               </span>
               <Button
                 size="sm"
@@ -284,7 +376,7 @@ export function PreviewPane({
             className="h-6 shrink-0 gap-1 px-2 text-xs"
             onClick={() => setAtsOpen(true)}
             aria-label="HR / ATS 看到的内容"
-            title="查看 HR / ATS 提取的真实文字层"
+            title="查看网申系统（ATS）读到的纯文本顺序"
           >
             <FileSearch className="size-3.5" aria-hidden />
             <span>ATS 视角</span>
@@ -326,6 +418,8 @@ export function PreviewPane({
               interactive
               activeSectionId={focusTarget?.sectionId}
               activeItemId={focusTarget?.itemId}
+              activeBasicField={focusTarget?.basicField}
+              expandBasicsPlaceholders={basicsEditing}
               onLocate={handleLocate}
               onMeasure={handleMeasure}
               minSheetHeight={previewHeight}
@@ -401,6 +495,10 @@ export function PreviewPane({
                   <ResumePreview
                     resume={resume}
                     interactive
+                    activeSectionId={focusTarget?.sectionId}
+                    activeItemId={focusTarget?.itemId}
+                    activeBasicField={focusTarget?.basicField}
+                    expandBasicsPlaceholders={basicsEditing}
                     onLocate={handleLocate}
                     minSheetHeight={previewHeight}
                   />

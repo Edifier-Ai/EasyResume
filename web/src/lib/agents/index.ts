@@ -21,6 +21,6 @@ export function getAgent(id: string): AgentPersona | undefined {
   return AGENTS.find((a) => a.id === id);
 }
 
-/** 页面底部固定免责声明（商标/名誉风险规避） */
+/** 页面底部固定说明（商标与模拟角色边界声明） */
 export const AGENT_DISCLAIMER =
-  "所有 HR 形象为虚构人格，仅供娱乐与参考，与任何真实公司无关。";
+  "以上 5 种招聘视角均为虚构模拟角色，点评仅针对简历文本写法供修改参考，与任何真实企业无关。";

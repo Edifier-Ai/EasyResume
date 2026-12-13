@@ -33,7 +33,7 @@ export function OfflineBanner() {
       className="flex items-center justify-center gap-2 bg-warning px-4 py-1.5 text-center text-xs font-medium text-warning-foreground"
     >
       <CloudOff className="size-3.5 shrink-0" aria-hidden />
-      <span>离线模式：编辑和体检正常，首筛/分享需联网</span>
+      <span>当前处于离线状态：简历编辑与本地体检正常可用，AI 功能与分享需联网</span>
     </div>
   );
 }

@@ -14,40 +14,40 @@ import {
 import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
-  title: "ATS 简历检查：原理、检测项与常见失败案例",
+  title: "ATS 简历检查：网申系统解析原理与排版避坑",
   description:
-    "ATS（求职者追踪系统）如何解析你的简历？本文讲清 ATS 文本提取原理、Easy Resume 的自动体检覆盖项，以及双栏排版、图片文字等导致简历被误读的常见失败案例。",
+    "简历自动筛选系统（ATS）如何解析你的 PDF 简历？本文说明网申文本提取原理、Easy Resume 的自动检查项，以及双栏文字串行、纯图标联系方式等 5 类常见解析失败案例。",
   path: "/ats-resume-check",
   ogDescription:
-    "ATS 怎么读你的简历？原理 + 真实检测项 + 常见失败案例，帮你避开简历被机器误读的坑。",
-  keywords: ["ATS", "ATS 简历", "ATS 优化", "简历 ATS 检查", "求职者追踪系统"],
+    "网申系统怎么读你的简历？解析原理、自动检查项与 5 类常见排版避坑清单。",
+  keywords: ["ATS 简历检查", "简历自动筛选系统", "网申简历排版", "ATS 简历优化", "双栏简历网申"],
 });
 
 const FAILURES = [
   {
-    title: "双栏/侧边栏被交错提取",
-    bad: "左栏写经历、右栏写技能——部分 ATS 按「行」从左到右读，把公司名和技能词拼到同一行，经历结构被打乱。",
-    fix: "网申统一改用经典单栏；双栏仅用于人对人发送的 PDF。",
+    title: "双栏或侧边栏文字左右串行",
+    bad: "左栏写工作经历、右栏写专业技能时，部分网申系统按同一水平高度从左往右拼接文字，把公司名和技能词混进同一行，打乱经历结构。",
+    fix: "官网网申统一选用单栏模板；双栏模板留给直接发 HR 邮箱或打印带去面试。",
   },
   {
-    title: "用图标代替文字标签",
-    bad: "电话、邮箱只画一个图标，不写文字。很多 ATS 不读图标，联系方式直接丢失。",
-    fix: "关键字段（电话/邮箱/地点）保留文字，图标仅作装饰；Easy Resume 的图标模式会保留可读文本层。",
+    title: "用纯图标代替联系方式文字",
+    bad: "电话、邮箱只放图标不写字段或把文字做成图片，解析器跳过图标后联系方式直接缺失。",
+    fix: "电话、邮箱、城市保留可直接复制的文字；Easy Resume 开启联系方式图标时仍完整保留可读文本。",
   },
   {
-    title: "日期格式不统一或缺年份",
-    bad: "一会写「2022.03」一会写「22年3月」，或只写「3月至今」。ATS 无法归一化时间，可能判为经历断层。",
-    fix: "统一用「YYYY.MM」格式，起止都写全年份；至今留空或写「至今」。",
+    title: "日期格式混杂或漏写四位年份",
+    bad: "同一份简历混用「2022.03」「22 年 3 月」或只写「3 月至今」，系统无法统一识别起止月份，容易误判为经历断档。",
+    fix: "全文统一使用「YYYY.MM」四位年份格式，仍在职写「至今」。",
   },
   {
-    title: "把关键信息塞进图片/页眉页脚",
-    bad: "姓名、电话放在页眉，或把项目截图当正文。多数 ATS 跳过页眉页脚与图片。",
-    fix: "关键信息放正文主区；图片仅作补充，不承载文字信息。",
+    title: "关键信息放进图片或页眉页脚",
+    bad: "把姓名、电话塞进文档页眉，或把项目数据截图贴进简历当正文。多数网申解析器会直接忽略页眉页脚与图片区域。",
+    fix: "所有文字信息写在正文主区域；证件照之外不使用图片承载经历说明。",
   },
   {
-    title: "用生僻词替代标准模块名",
-    bad: "把「工作经历」写成「我的征途」。ATS 靠标准模块名归区，识别不了就会错配。",
-    fix: "用「工作经历/项目经历/教育经历/技能」等标准标题；Easy Resume 模板默认采用标准命名。",
+    title: "用自创标题替代通用模块名",
+    bad: "把「工作经历」改成「我的征途」或「成长足迹」，系统无法匹配预设分类，导致整段工作履历归档失败。",
+    fix: "使用「工作经历 / 项目经历 / 教育经历 / 专业技能 / 证书与荣誉」等标准模块标题。",
   },
 ];
 
@@ -57,83 +57,80 @@ export default function AtsResumeCheckPage() {
     <div>
       <ContentHero
         badge="ATS 简历检查"
-        title="ATS 简历检查：让机器先读懂，才轮到人"
-        desc="很多简历不是被 HR 刷掉的，而是投进网申系统后文本提取错位，导致机器根本没正确归档你的经历。"
+        title="ATS 简历检查：避开网申系统的排版误读"
+        desc="排查双栏串行与漏读隐患"
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
           updated={updated}
           method={
             <>
-              风险分级来自 12 套模板 PDF 文本提取实测，见{" "}
+              风险分级来自 12 套模板 PDF 文本提取实测，详见{" "}
               <Link href="/methodology/resume-checkup#ats-testing" className="text-primary hover:underline">
-                文本提取实测方法
+                模板文本提取实测
               </Link>
             </>
           }
-          article={{ title: "ATS 简历检查：让机器先读懂，才轮到人", path: "/ats-resume-check" }}
+          article={{
+            title: "ATS 简历检查：避开网申系统的排版误读",
+            path: "/ats-resume-check",
+          }}
         />
 
         <Tldr>
-          ATS 会先剥掉排版只提纯文本，再按模块名归位——因此「单栏线性结构 + 标准模块名 +
-          真实可选中文字层 + 关键信息不放图片」是投递网申的底线。网申优先单栏，双栏仅用于人对人发送。
+          简历自动筛选系统（ATS）会剥离简历版式与配色，只提取纯文本并按模块标题归档信息。企业官网网申投递需满足 4 条标准：自上而下单栏排版、使用通用模块标题、PDF 文字可直接选中复制、关键信息不放进图片或页眉页脚。双栏与侧边栏模板建议仅在直接发给 HR 或现场面试时使用。
         </Tldr>
 
         <section className="space-y-4">
-          <SectionTitle>ATS 是怎么「读」简历的</SectionTitle>
+          <SectionTitle>网申系统怎么解析一份 PDF 简历</SectionTitle>
           <Prose>
             <p>
-              ATS（求职者追踪系统）收到你的 PDF 后，第一步不是「看」，而是
-              <strong>提取纯文本</strong>：把排版、配色、图片全部剥掉，只留文字，
-              再按规则把文字归到「姓名 / 联系方式 / 工作经历 / 教育」等字段里。
+              企业招聘后台收到 PDF 简历后，会剥掉多栏布局、背景色块与装饰线条，提取出纯文本字符流，再按规则将内容切分填入「姓名、联系方式、工作经历、教育经历」等数据库字段。
             </p>
             <p>
-              问题就出在这一步：<strong>你眼里清晰的排版，机器眼里可能是一团乱序的文字。</strong>
-              双栏、图标、页眉、图片里的文字，都可能被漏读或错配。简历先过机器这一关，
-              才会被送到真人面前。
+              许多视觉精致的简历就折损在这一环：肉眼看着分区清楚的左右双栏、纯图标标签或页眉信息，提取成纯文本后可能左右串行、漏字或归错模块，在 HR 按关键词检索候选人库时因字段残缺而排在末尾。
             </p>
           </Prose>
           <div className="rounded-xl border border-border bg-muted/40 p-5">
-            <p className="text-sm font-semibold">一句话记住</p>
+            <p className="text-sm font-semibold">网申排版 4 条底线</p>
             <p className="mt-1 text-sm text-muted-foreground">
-              ATS 友好 = 单栏线性结构 + 标准模块名 + 文字层真实可选中 + 关键信息不放图片/页眉。
-              Easy Resume 导出的 PDF 文字层是真实可选中的文字，天然避免「整页图片型简历」。
+              自上而下单栏排版 + 通用模块标题 + 文字可直接选中复制 + 关键信息不放图片或页眉。Easy Resume 导出的 PDF 内置中文字体子集，全文可直接选中复制，避免整页变成图片导致解析器读出空白。
             </p>
           </div>
         </section>
 
         <section className="space-y-4">
-          <SectionTitle>Easy Resume 实际会帮你查哪些项目</SectionTitle>
+          <SectionTitle>Easy Resume 自动检查与保障的项目</SectionTitle>
           <Prose>
             <p className="text-sm text-muted-foreground">
-              以下如实列出本地引擎会自动检测的维度与导出保障（时间线模板等装饰性提醒则在模板详情页与实测表中标注）：
+              以下为编辑器本地体检自动覆盖的检测项与 PDF 导出保障（时间线圆点等轻微装饰符号的影响已在各模板详情页单独标明）：
             </p>
           </Prose>
           <ul className="grid gap-3 sm:grid-cols-2">
             {[
               {
-                t: "ATS 维度：双栏模板自动预警",
-                d: "引擎直接识别「现代双栏」「左侧边栏」「右侧边栏」3 套双栏模板，提示左右栏交错提取风险并建议网申改用单栏。",
+                t: "双栏模板风险预警",
+                d: "自动识别「现代双栏」「左侧边栏」「右侧边栏」3 套双栏模板，提示左右栏文字串行风险，提醒网申切换为单栏模板。",
               },
               {
-                t: "导出保障：真实 PDF 文字层",
-                d: "客户端原生排版导出 PDF，内置中文字体子集，保证姓名、日期、经历均可直接选中复制，非截图拼图。",
+                t: "原生可复制文字 PDF",
+                d: "浏览器本地直接排版生成 PDF，姓名、日期与经历文字均可选中复制；导出前还可打开解析预览核对纯文本读取顺序。",
               },
               {
-                t: "信息完整度维度：关键字段检查",
-                d: "自动检查姓名、求职意向、至少一种可见联系方式以及核心经历条目是否缺失。",
+                t: "必填信息完整度核对",
+                d: "检查姓名、求职意向、至少一种可见联系方式以及核心经历条目是否缺失。",
               },
               {
-                t: "时间线维度：日期自洽检查",
-                d: "核对起止时间倒挂、未来入职日期与超过阈值且未说明的职业空窗（并兼容在读学生预计毕业时间）。",
+                t: "起止月份自洽核对",
+                d: "检查起止时间倒挂、未来入职月份与未说明的长期职业空窗，同时兼容在读学生预计毕业月份。",
               },
               {
-                t: "结构默认：标准模块命名",
-                d: "内置默认模块标题采用「工作经历 / 项目经历 / 教育经历 / 专业技能」等常规名称，方便招聘系统归类。",
+                t: "默认通用模块标题",
+                d: "内置模块默认使用「工作经历 / 项目经历 / 教育经历 / 专业技能 / 证书与荣誉」等标准名称，便于网申系统准确归类。",
               },
               {
-                t: "阅读效率与篇幅维度",
-                d: "检查字号、行高、单段密度与估算页数，避免排得过密或过长影响机器分段与 HR 扫读。",
+                t: "阅读密度与页数控制",
+                d: "检查字号、行高、单段字数与估算页数，防止排版过密影响系统切分段落与 HR 扫读。",
               },
             ].map((c) => (
               <li key={c.t} className="rounded-xl border border-border bg-card p-4">
@@ -147,12 +144,14 @@ export default function AtsResumeCheckPage() {
         </section>
 
         <section className="space-y-4">
-          <SectionTitle>五个最常见的失败案例</SectionTitle>
+          <SectionTitle>五类常见网申解析失败案例</SectionTitle>
           <div className="space-y-4">
             {FAILURES.map((f, i) => (
               <div key={f.title} className="rounded-xl border border-border bg-card p-5">
                 <p className="font-semibold">
-                  <span className="mr-2 font-mono text-sm text-muted-foreground">{String(i + 1).padStart(2, "0")}</span>
+                  <span className="mr-2 font-mono text-sm text-muted-foreground">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
                   {f.title}
                 </p>
                 <p className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
@@ -171,30 +170,25 @@ export default function AtsResumeCheckPage() {
         <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-5">
           <SubTitle>
             <span className="inline-flex items-center gap-2">
-              <FileText className="size-4 text-primary" /> 选模板时怎么权衡
+              <FileText className="size-4 text-primary" /> 按投递渠道选模板
             </span>
           </SubTitle>
           <p className="text-sm text-muted-foreground">
-            网申走 ATS：优先「经典单栏 / 极简 / 紧凑商务」这类单栏模板（低风险）。
-            人对人传递（发 HR 微信、现场面试）：可以用双栏/侧边栏换设计感。
-            每套模板的实测 ATS 风险，见
-            <Link href="/resume-templates" className="text-primary hover:underline"> 模板总览</Link>；
-            实测过程见
-            <Link href="/methodology/resume-checkup#ats-testing" className="text-primary hover:underline"> 文本提取实测方法</Link>。
+            企业官网与招聘平台网申：优先选「经典单栏 / 极简 / 紧凑商务」等单栏低风险模板。直接发 HR 邮箱、猎头沟通或现场面试：可选双栏或侧边栏模板提升版面辨识度。12 套模板的实测结果见
+            <Link href="/resume-templates" className="text-primary hover:underline"> 简历模板总览</Link>，
+            测试样本与提取对比见
+            <Link href="/methodology/resume-checkup#ats-testing" className="text-primary hover:underline"> 模板文本提取实测</Link>。
           </p>
         </section>
 
-        <ContentCta
-          title="免费检查你的简历 ATS 兼容性"
-          desc="本地七维体检、ATS 双栏检测与文字层预览永久免费，无需注册；配置个人 API 密钥（API Key）后可开启 5 种招聘视角首筛。"
-        />
+        <ContentCta title="免费检查简历的网申 ATS 兼容性" />
 
         <RelatedLinks
           links={[
-            { href: "/resume-templates", label: "12 套模板的 ATS 风险实测" },
-            { href: "/ai-resume-review", label: "本地七维简历体检" },
-            { href: "/methodology/resume-checkup#ats-testing", label: "体检方法论与文本提取实测" },
-            { href: "/resume-builder", label: "免费在线简历制作器" },
+            { href: "/resume-templates", label: "12 套免费简历模板与 ATS 风险分级" },
+            { href: "/guides/ats-keywords", label: "简历关键词怎么匹配岗位 JD" },
+            { href: "/ai-resume-review", label: "免费本地七维简历体检" },
+            { href: "/methodology/resume-checkup#ats-testing", label: "模板文本提取实测方法" },
           ]}
         />
       </div>

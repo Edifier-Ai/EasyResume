@@ -15,13 +15,13 @@ import config from "@/lib/checkup/config.json";
 import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
-  title: "简历体检方法论：七维评分、权重、规则与 ATS 实测方法",
+  title: "简历体检评分标准：七维权重与 ATS 实测",
   description:
-    "Easy Resume 简历体检的完整方法论：表达可信度、成果证据、信息完整度、阅读效率、ATS 兼容、时间线与篇幅七个维度的公开权重、判断规则、ATS 文本提取实测方法与误判边界。",
+    "Easy Resume 本地简历体检的完整评分标准：成果数据、表达可信度、信息完整度、阅读效率、简历自动筛选系统（ATS）兼容、时间线与篇幅七项公开权重、扣分阈值、12 套模板 PDF 文本提取实测与适用边界。",
   path: "/methodology/resume-checkup",
   ogDescription:
-    "简历体检方法论：七维权重全公开、ATS 文本提取实测方法透明、误判案例如实说明。",
-  keywords: ["简历体检规则", "简历评分方法", "ATS 文本提取实测", "体检权重", "评分透明度"],
+    "简历体检评分标准：七项权重与扣分阈值公开，附 12 套模板 PDF 纯文本提取实测分级。",
+  keywords: ["简历体检评分标准", "简历评分规则", "ATS 文本提取实测", "简历体检权重", "双栏简历解析"],
 });
 
 const WEIGHTS = config.weights as Record<string, number>;
@@ -32,56 +32,78 @@ export default function CheckupMethodologyPage() {
   return (
     <div>
       <ContentHero
-        badge="方法论 · 体检"
-        title="简历体检方法论：每一分都查得到来源"
-        desc="所有权重与阈值均外置在配置文件中与代码保持同步，本页公开计算方式、ATS 文本提取实测方法与已知误判边界。"
+        badge="评分标准 · 体检"
+        title="简历体检评分标准：七维权重与模板实测"
       />
       <div className="mx-auto max-w-3xl space-y-12 px-4 py-12">
         <Byline
           updated={updated}
-          method="权重与阈值直接取自公开规则配置"
-          article={{ title: "简历体检方法论：每一分都查得到来源", path: "/methodology/resume-checkup" }}
+          method="页面权重与阈值直接读取站内公开规则配置"
+          article={{
+            title: "简历体检评分标准：七维权重与模板实测",
+            path: "/methodology/resume-checkup",
+          }}
         />
 
         <Tldr>
-          体检总分由七个维度各自 0–100 分加权汇总得出（当前规则版本 {config.methodologyVersion}）。
-          引擎在浏览器本地运行，评估写法、结构与机器可解析性，用作投递前的自查校准参考。
+          Easy Resume 本地简历体检按 7 项公开权重加权计算 0–100 总分（当前规则版本 {config.methodologyVersion}）：成果数据 {PCT("quantification")}%、表达可信度 {PCT("aiTaste")}%、信息完整度 {PCT("completeness")}%、阅读效率 {PCT("readability")}%、简历自动筛选系统（ATS）兼容 {PCT("ats")}%、时间线 {PCT("timeline")}%、篇幅 {PCT("length")}%。检测全程在当前浏览器本地运行，不上传简历；已隐藏的模块与条目不计入扣分与页数估算。
         </Tldr>
 
-        {/* 总分与权重 */}
         <section className="space-y-4">
           <SectionTitle>
             <span className="inline-flex items-center gap-2">
-              <Scale className="size-5 text-primary" /> 总分 = 七维加权和
+              <Scale className="size-5 text-primary" /> 七项评分权重与检查内容
             </span>
           </SectionTitle>
           <Prose>
             <p>
-              每个维度先独立打 0–100 分，再按下表权重加权求和得到总分。
-              权重不写死在代码里，而是外置配置，完全公开：
+              每项独立按 0–100 分评定，再按下表权重折算汇总为总分。所有参数统一维护在公开配置文件中，与编辑器右侧实时体检面板完全同步：
             </p>
           </Prose>
           <div className="overflow-hidden rounded-xl border border-border">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-border bg-muted/50 text-left">
-                  <th className="px-4 py-2.5 font-semibold">维度</th>
-                  <th className="px-4 py-2.5 font-semibold">权重</th>
-                  <th className="px-4 py-2.5 font-semibold">它在检查什么</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">评分项</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">权重</th>
+                  <th scope="col" className="px-4 py-2.5 font-semibold">检查内容</th>
                 </tr>
               </thead>
               <tbody>
                 {([
-                  ["aiTaste", "检查表达是否具体可信：句式机械对仗、空泛形容词堆叠会降低可读性（含自我评价与经历正文）"],
-                  ["quantification", "检查工作、项目与实践型自定义模块是否给出可核对的结果证据；数字、交付物、上线范围与问题闭环都算有效证据"],
-                  ["completeness", "只检查投递所需的客观字段与核心条目结构；不要求生日、性别、照片、婚育等敏感信息"],
-                  ["readability", "检查字号、行高、留白、标题层级与中英文段落密度是否便于快速扫描"],
-                  ["ats", "自动识别 3 套双栏模板（现代双栏、左侧边栏、右侧边栏）的文本交错提取风险"],
-                  ["timeline", "逐月核对起止时间倒挂、未来入职时间与未解释职业空窗（允许在读学生预计毕业时间，并用区间合并过滤在校读书期）"],
-                  ["length", `评估可见内容的估算篇幅是否落在理想区间（约 ${config.length.idealPages} 页）`],
+                  [
+                    "aiTaste",
+                    "扫描自我评价与经历正文中的空泛套话堆叠、连续等长排比句式（专业技术名词已做白名单保护）",
+                  ],
+                  [
+                    "quantification",
+                    "核对工作、项目与实践经历是否包含数值变化、交付产出或服务规模，兼容中英文常见计量单位",
+                  ],
+                  [
+                    "completeness",
+                    "检查姓名、求职意向、可见联系方式与核心经历字段是否齐全；不要求生日、性别、照片、婚育等隐私项",
+                  ],
+                  [
+                    "readability",
+                    "检查正文字号、行高、页边留白、标题层级与单段字数，评估页面是否便于快速扫读",
+                  ],
+                  [
+                    "ats",
+                    "识别现代双栏、左侧边栏、右侧边栏 3 套双栏模板在网申解析器中的左右栏文字串行风险",
+                  ],
+                  [
+                    "timeline",
+                    "按月核对起止时间倒挂、未来入职月份与未说明的长期职业空窗（兼容在读预计毕业月份并自动扣除全日制就读时段）",
+                  ],
+                  [
+                    "length",
+                    `按可见字数与排版参数折算页数，评估篇幅是否贴近建议值（约 ${config.length.idealPages} 页）`,
+                  ],
                 ] as const).map(([k, desc]) => (
                   <tr key={k} className="border-b border-border last:border-0">
-                    <td className="px-4 py-2.5 font-medium">{DIMENSION_LABELS[k as keyof typeof DIMENSION_LABELS]}</td>
+                    <td className="px-4 py-2.5 font-medium">
+                      {DIMENSION_LABELS[k as keyof typeof DIMENSION_LABELS]}
+                    </td>
                     <td className="px-4 py-2.5 font-mono text-primary">{PCT(k)}%</td>
                     <td className="px-4 py-2.5 text-muted-foreground">{desc}</td>
                   </tr>
@@ -90,140 +112,139 @@ export default function CheckupMethodologyPage() {
             </table>
           </div>
           <p className="text-xs text-muted-foreground">
-            首筛软门槛：总分低于 {config.screeningGate.minTotal} 分或存在明显错误项时，
-            会建议先修复再做首筛（软提示，不硬拦截）。已隐藏的模块和条目不参与任何维度扣分与页数估算。
+            首筛前提醒阈值：体检总分低于 {config.screeningGate.minTotal} 分或仍有明显格式硬伤时，界面会提示优先修完基础问题再运行 5 种招聘视角首筛（仅提示，不强制拦截）。
           </p>
         </section>
 
-        {/* 关键阈值 */}
         <section className="space-y-4">
           <SectionTitle>
             <span className="inline-flex items-center gap-2">
-              <FileCode2 className="size-5 text-primary" /> 关键判断阈值（同样公开）
+              <FileCode2 className="size-5 text-primary" /> 核心扣分阈值明细
             </span>
           </SectionTitle>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-sm font-semibold">篇幅</p>
+              <p className="text-sm font-semibold">篇幅折算</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                理想约 {config.length.idealPages} 页（约 {config.length.charsPerPage} 字），
-                超过约 {config.length.warnPages} 页开始提示重点被稀释。
+                建议约 {config.length.idealPages} 页（折算基准约 {config.length.charsPerPage} 字），超出约{" "}
+                {config.length.warnPages} 页时提醒精简次要内容。
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
               <p className="text-sm font-semibold">时间线空窗</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                合并重叠任职区间并扣除全日制读书阶段后，相邻经历间隔超过约 {Math.round(config.timeline.maxGapDays / 30)} 个月（{config.timeline.maxGapDays} 天）
-                且未说明，记为待解释空窗。
+                合并时间重叠的多段履历并扣除全日制读书时段后，相邻工作间隔超过约{" "}
+                {Math.round(config.timeline.maxGapDays / 30)} 个月（{config.timeline.maxGapDays} 天）且未补充说明时给出提醒。
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
-              <p className="text-sm font-semibold">成果证据</p>
+              <p className="text-sm font-semibold">成果数据占比</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                期望有可核对成果证据的工作/项目条目占比达 {Math.round(config.quantification.minNumericRatio * 100)}% 以上；
-                同时识别中文与英文动作/量化单位（%、k/M/B、$ 等）。
+                工作与项目条目中含有具体结果数据或交付实证的比例达到{" "}
+                {Math.round(config.quantification.minNumericRatio * 100)}% 及以上可获满分，同时识别中英文常见单位（%、k / M / B、元等）。
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
               <p className="text-sm font-semibold">表达可信度</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                提示连续 {config.aiTaste.symmetryWindow} 句内长度高度一致
-                （容差 {Math.round(config.aiTaste.symmetryLengthTolerance * 100)}%）的机械对仗，以及缺少具体对象的空泛套话（对技术复合词做了白名单保护）。
+                当连续 {config.aiTaste.symmetryWindow} 句字数相差不足{" "}
+                {Math.round(config.aiTaste.symmetryLengthTolerance * 100)}% 且呈现工整排比，或密集出现无具体指代对象的套话时触发提醒。
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
               <p className="text-sm font-semibold">信息完整度</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                基本信息 {Math.round(config.completeness.basicWeight * 100)}%、核心模块 {Math.round(config.completeness.coreWeight * 100)}%、
-                条目字段 {Math.round(config.completeness.itemWeight * 100)}%；至少保留一种可见联系方式。
+                内部由基础信息（{Math.round(config.completeness.basicWeight * 100)}%）、核心经历模块（
+                {Math.round(config.completeness.coreWeight * 100)}%）与条目必填字段（
+                {Math.round(config.completeness.itemWeight * 100)}%）三部分合成，至少需保留一种可见联系方式。
               </p>
             </div>
             <div className="rounded-xl border border-border bg-card p-4">
               <p className="text-sm font-semibold">阅读效率</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                正文建议不低于 {config.readability.minFontSize}px、行高不低于 {config.readability.minLineHeight}；
-                单段超过 {config.readability.warnLineChars} 字（英文按单词折算）开始提示拆分，超过 {config.readability.errorLineChars} 字升级为明显问题。
+                正文字号建议不低于 {config.readability.minFontSize}px、行高不低于{" "}
+                {config.readability.minLineHeight}；单段超过 {config.readability.warnLineChars} 字提示拆短，超过{" "}
+                {config.readability.errorLineChars} 字记为明显拥挤。
               </p>
             </div>
           </div>
         </section>
 
-        {/* ATS 文本提取实测方法 */}
         <section id="ats-testing" className="scroll-mt-20 space-y-4">
           <SectionTitle>
             <span className="inline-flex items-center gap-2">
-              <ScanLine className="size-5 text-primary" /> ATS 文本提取实测方法
+              <ScanLine className="size-5 text-primary" /> 12 套模板 PDF 文本提取实测
             </span>
           </SectionTitle>
           <Prose>
             <p>
-              站内 12 套模板的「ATS 低 / 中 / 高风险」标签并非凭主观感受标注，而是通过以下步骤对导出 PDF 做文本层提取实测得出：
+              站内 12 套模板标注的「低风险·推荐 / 中风险 / 高风险」均通过以下三步对导出 PDF 做纯文本提取实测得出：
             </p>
           </Prose>
           <ol className="space-y-2.5 text-sm text-foreground/90">
             <li className="rounded-xl border border-border bg-card p-4">
-              <strong>1. 统一基准样本导出：</strong>
-              使用同一份包含基本信息、工作经历、项目经历、教育背景与技能的中文样本简历，分别套用 12 套模板并通过站内 PDF 引擎导出标准 A4 文件。
+              <strong>1. 同一基准样本逐套导出：</strong>
+              使用同一份含基础信息、工作经历、项目经历、教育背景与专业技能的中文样本简历，依次套用 12 套模板导出标准 A4 PDF 文件。
             </li>
             <li className="rounded-xl border border-border bg-card p-4">
-              <strong>2. 文本层顺序提取核对：</strong>
-              使用 PDF 文本提取工具以及系统 PDF 阅读器全选复制为纯文本，逐行比对提取出的顺序是否保持「姓名/联系方式 → 模块标题 → 公司/职位/日期 → 正文要点」。
+              <strong>2. 纯文本读取顺序比对：</strong>
+              分别通过 PDF 文本提取工具及系统阅读器全选复制为纯文本，逐行核对文字流是否保持「姓名与联系方式 → 模块标题 → 公司、职位与起止月份 → 经历要点」的自然顺序。
             </li>
             <li className="rounded-xl border border-border bg-card p-4">
-              <strong>3. 三级风险分级与引擎规则对应：</strong>
+              <strong>3. 风险分级结果：</strong>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-                <li><strong>低风险·推荐（8 套单栏模板）</strong>：经典单栏（应届生与通用网申首选）、极简、典雅、弧形/平直/深色页眉、紧凑商务、卡片模块——纯文本提取与人类阅读顺序一致。</li>
-                <li><strong>中风险（2 套）</strong>：现代双栏（左右两栏在按行扫描解析器中存在交错风险，已纳入引擎自动提醒）；时间线（单栏线性结构，日期列装饰在部分解析器中可能与正文错行）。</li>
-                <li><strong>高风险（2 套）</strong>：左侧边栏、右侧边栏——重色侧栏与主栏并行，按水平行提取时最易将技能词拼入经历行，已纳入引擎自动预警。</li>
+                <li>
+                  <strong>低风险·推荐（8 套单栏模板）</strong>：经典单栏（应届生与官网网申首选）、极简、典雅、弧形页眉、平直页眉、深色页眉、紧凑商务、卡片模块。提取出的纯文本与视觉阅读顺序一致。
+                </li>
+                <li>
+                  <strong>中风险（2 套）</strong>：现代双栏（左右分栏在按水平行扫描的解析器中会出现左右文字串行，已在体检中自动提示）；时间线（单栏布局，左侧独立日期列与圆点在少数解析器中可能与职位标题错行）。
+                </li>
+                <li>
+                  <strong>高风险（2 套）</strong>：左侧边栏、右侧边栏。通高彩色边栏与主经历栏并列，按水平高度提取时极易把技能词混入经历句子，已在体检中自动预警。
+                </li>
               </ul>
             </li>
           </ol>
           <p className="text-xs text-muted-foreground">
-            说明：实时体检引擎的 ATS 维度当前针对 3 套双栏模板（现代双栏、左侧边栏、右侧边栏）自动扣分提醒；其他影响解析的因素（字段完整性、时间线、阅读密度）由对应独立维度负责检查。
+            补充说明：体检面板中的 ATS 兼容项主要针对 3 套双栏模板（现代双栏、左侧边栏、右侧边栏）自动扣分提醒；联系方式缺失、月份倒挂、字号过密等同样影响网申解析的问题由其余对应评分项分别把关。
           </p>
         </section>
 
-        {/* 误判说明 */}
         <section className="space-y-4 rounded-xl border border-amber-500/30 bg-amber-500/5 p-5">
           <SubTitle>
             <span className="inline-flex items-center gap-2">
-              <AlertTriangle className="size-4 text-amber-500" /> 已知的误判与边界
+              <AlertTriangle className="size-4 text-amber-500" /> 适用范围与误报说明
             </span>
           </SubTitle>
           <ul className="space-y-2 text-sm text-foreground/90">
-            <li>· 「表达可信度」是启发式判断：亲笔但句式工整的内容也可能被提示，不能据此判断内容由 AI 生成。</li>
-            <li>· 「成果证据」不要求强行编数字；没有可靠数据时，应补充交付物、范围、验证方式或可复现结果。</li>
-            <li>· 「信息完整度」不把生日、性别、年龄、照片、婚育等敏感或非必要字段计入分数。</li>
-            <li>· 「阅读效率」根据当前版式与文本密度估算；PDF 渲染、字体回退或特殊模板可能造成轻微偏差。</li>
-            <li>· 规则基于常见互联网/企业招聘场景，对学术 CV、创意作品集等特殊性覆盖有限。</li>
-            <li>· 时间线只核对到「月」，按月内的精确日期差异不在判定范围内。</li>
-            <li>· 体检分数衡量写法与结构的清晰度，用作投递前的自查校准参考。</li>
+            <li>· 「表达可信度」按词表与句长比例匹配，亲笔书写但排比工整的句子偶尔也会收到提示；该项仅用于排查空话，不用于判定文字是否由 AI 撰写。</li>
+            <li>· 「成果数据」不鼓励凑数；确实没有百分比指标的岗位，写明经办规模、交付实物或耗时对比同样计为有效实证。</li>
+            <li>· 「信息完整度」不把生日、性别、年龄、证件照、婚育等非必要个人信息纳入计分。</li>
+            <li>· 「阅读效率」与「篇幅」基于当前字数与版式参数估算，最终分页效果请以导出 PDF 预览为准。</li>
+            <li>· 整套评分面向校招与社招通用简历，不适用于学术多页履历（CV）或纯视觉作品集。</li>
+            <li>· 时间线校验精度为「月」，同月内的具体起止日不作区分。</li>
           </ul>
         </section>
 
-        {/* 版本说明 */}
         <section className="space-y-3 rounded-xl border border-border bg-muted/40 p-5">
           <SubTitle>
             <span className="inline-flex items-center gap-2">
-              <GitBranch className="size-4 text-primary" /> 规则会变，但会留痕
+              <GitBranch className="size-4 text-primary" /> 规则版本更新记录
             </span>
           </SubTitle>
           <p className="text-sm text-muted-foreground">
-            体检规则会随反馈迭代，权重与阈值按版本公开记录，每次调整都会更新本页「更新于」日期。同一份简历在不同规则版本下得分可能不同，属于预期行为。
+            权重与扣分阈值会随招聘实测反馈调整，每次变更同步递增规则版本号并更新页头日期；规则升级后，同一份本地简历的得分可能随新阈值小幅浮动。
           </p>
         </section>
 
-        <ContentCta
-          title="用透明的规则，免费测你的简历"
-          desc="无需注册，本地规则引擎实时运行，每条问题均标明所属维度、总分扣分与具体段落。"
-        />
+        <ContentCta title="按公开评分标准，免费自查你的简历" />
 
         <RelatedLinks
           links={[
-            { href: "/ai-resume-review", label: "简历体检：适用范围与局限" },
-            { href: "/methodology/six-second-screening", label: "六秒首筛方法论" },
-            { href: "/ats-resume-check", label: "ATS 检查原理与常见失败" },
-            { href: "/guides/quantify-achievements", label: "如何量化工作成果" },
+            { href: "/ai-resume-review", label: "免费简历体检：功能与适用场景" },
+            { href: "/methodology/six-second-screening", label: "5 种招聘视角首筛原理" },
+            { href: "/ats-resume-check", label: "ATS 简历检查：网申系统避坑" },
+            { href: "/guides/quantify-achievements", label: "简历没有数据怎么写：6 种量化写法" },
           ]}
         />
       </div>

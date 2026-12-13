@@ -123,7 +123,7 @@ export function ReviewRewriteCard({
             </Badge>
           ) : applied ? (
             <Badge variant="secondary" className="text-[11px] text-success">
-              <Check className="size-3" /> 已应用
+              <Check className="size-3" /> 已替换
             </Badge>
           ) : null}
         </div>
@@ -153,14 +153,14 @@ export function ReviewRewriteCard({
 
       {evidence && (
         <p className="rounded-md bg-muted/60 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-          原文证据：{evidence}
+          对应原文：{evidence}
         </p>
       )}
 
       {needsVerification && (
         <div className="space-y-1.5 rounded-md border border-warning/35 bg-warning/10 p-2.5">
           <p className="flex items-center gap-1 text-xs font-semibold text-warning">
-            <AlertTriangle className="size-3.5 shrink-0" /> 应用前请核实事实边界
+            <AlertTriangle className="size-3.5 shrink-0" /> 替换前请确认内容属实
           </p>
           <ul className="space-y-0.5 text-[11px] leading-relaxed text-warning">
             {warnings.map((warning) => (
@@ -185,14 +185,14 @@ export function ReviewRewriteCard({
 
       {stale && !applied && !isPreview && (
         <p className="rounded-md bg-warning/10 px-2.5 py-2 text-xs text-warning" role="status">
-          生成建议后原文已被修改。为避免覆盖你的新内容，请重新生成后再应用。
+          这段原文刚刚有新修改，为免覆盖，请重新生成后再替换。
         </p>
       )}
 
       {isPreview ? (
         <div className="space-y-2 rounded-md border border-warning/30 bg-warning/10 p-2.5">
           <p className="text-xs leading-relaxed text-foreground/90">
-            未配置个人 API 密钥时仅展示改写结构模板，不会直接改写原文。你可以立即选择下方任一步继续：
+            未配置个人 API 密钥时仅展示填空模板，不改动原文。
           </p>
           <div className="flex flex-wrap gap-2">
             {promptToCopy && (
@@ -208,7 +208,7 @@ export function ReviewRewriteCard({
                 ) : (
                   <Copy className="size-3.5" />
                 )}
-                {copiedPrompt ? "已复制提示词" : "复制脱敏提示词"}
+                {copiedPrompt ? "已复制提示词" : "复制提示词"}
               </Button>
             )}
             {onManualEdit && (
@@ -264,10 +264,10 @@ export function ReviewRewriteCard({
             >
               <Check className="size-3.5" />
               {applied
-                ? "已应用"
+                ? "已替换原文"
                 : needsVerification
-                  ? "核实后应用"
-                  : "确认并应用"}
+                  ? "确认属实并替换原文"
+                  : "替换原文"}
             </Button>
           )}
         </div>

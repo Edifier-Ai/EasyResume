@@ -45,15 +45,16 @@ export function itemSubheading(item: ContentItem, type: Section["type"]): string
   return item.subheading || "";
 }
 
-/** 模块分块导航：可复用的分区标题编辑（选中卡 + 模块块）。阻止冒泡避免触发外层折叠或吞键。 */
 export function TitleField({
   section,
   className,
   placeholder = "模块标题",
+  selectOnFocus = true,
 }: {
   section: Section;
   className?: string;
   placeholder?: string;
+  selectOnFocus?: boolean;
 }) {
   const renameSection = useEditor((s) => s.renameSection);
   const selectModuleForEdit = useEditor((s) => s.selectModuleForEdit);
@@ -61,7 +62,9 @@ export function TitleField({
     <input
       value={section.title}
       onClick={(e) => e.stopPropagation()}
-      onFocus={() => selectModuleForEdit(section.id)}
+      onFocus={() => {
+        if (selectOnFocus) selectModuleForEdit(section.id);
+      }}
       onKeyDown={(e) => {
         if (e.key === " " || e.key === "Enter") {
           e.stopPropagation();
@@ -155,7 +158,7 @@ function SortableItemRow({
         </Button>
         <ConfirmDialog
           title="删除这条内容？"
-          description="删除后可点顶部「撤销」恢复。"
+          description="删除后可点击顶部「撤销」恢复。"
           trigger={
             <Button
               variant="ghost"
@@ -168,7 +171,7 @@ function SortableItemRow({
           }
           onConfirm={() => {
             removeItem(sectionId, item.id);
-            toast.success("已删除，可点顶部「撤销」找回");
+            toast.success("已删除，可点击顶部「撤销」恢复");
           }}
         />
       </div>
@@ -177,14 +180,11 @@ function SortableItemRow({
   );
 }
 
-export function SectionCard({ section }: { section: Section }) {
-  const removeSection = useEditor((s) => s.removeSection);
+export function SectionCardBody({ section }: { section: Section }) {
   const addItem = useEditor((s) => s.addItem);
   const reorderItems = useEditor((s) => s.reorderItems);
-  const toggleSectionVisible = useEditor((s) => s.toggleSectionVisible);
   const resumeId = useEditor((s) => s.resume?.id);
   const showDates = SHOW_DATES.has(section.type);
-  const visible = section.visible ?? true;
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -200,36 +200,7 @@ export function SectionCard({ section }: { section: Section }) {
   };
 
   return (
-    <section
-      data-section-id={section.id}
-      className="rounded-xl border border-border bg-card p-3"
-    >
-      <div className="mb-3 flex items-center gap-1.5">
-        <TitleField section={section} className="text-sm" />
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          onClick={() => toggleSectionVisible(section.id)}
-          title={visible ? "隐藏模块" : "显示模块"}
-          aria-label={visible ? "隐藏模块" : "显示模块"}
-        >
-          {visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
-        </Button>
-        <ConfirmDialog
-          title={`删除「${section.title}」？`}
-          description="确定要删除此模块吗？删除后可点顶部「撤销」恢复。"
-          trigger={
-            <Button variant="ghost" size="icon-xs" aria-label="删除模块">
-              <Trash2 className="size-3.5 text-destructive" />
-            </Button>
-          }
-          onConfirm={() => {
-            removeSection(section.id);
-            toast.success("已删除，可点顶部「撤销」找回");
-          }}
-        />
-      </div>
-
+    <>
       <ReviewSuggestionRail resumeId={resumeId} sectionId={section.id} />
 
       {section.type === "certificates" ? (
@@ -267,6 +238,47 @@ export function SectionCard({ section }: { section: Section }) {
           </Button>
         </>
       )}
+    </>
+  );
+}
+
+export function SectionCard({ section }: { section: Section }) {
+  const removeSection = useEditor((s) => s.removeSection);
+  const toggleSectionVisible = useEditor((s) => s.toggleSectionVisible);
+  const visible = section.visible ?? true;
+
+  return (
+    <section
+      data-section-id={section.id}
+      className="rounded-xl border border-border bg-card p-3"
+    >
+      <div className="mb-3 flex items-center gap-1.5">
+        <TitleField section={section} className="text-sm" />
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => toggleSectionVisible(section.id)}
+          title={visible ? "隐藏模块" : "显示模块"}
+          aria-label={visible ? "隐藏模块" : "显示模块"}
+        >
+          {visible ? <Eye className="size-3.5" /> : <EyeOff className="size-3.5" />}
+        </Button>
+        <ConfirmDialog
+          title={`删除「${section.title}」？`}
+          description="删除后可点击顶部「撤销」恢复。"
+          trigger={
+            <Button variant="ghost" size="icon-xs" aria-label="删除模块">
+              <Trash2 className="size-3.5 text-destructive" />
+            </Button>
+          }
+          onConfirm={() => {
+            removeSection(section.id);
+            toast.success("已删除，可点击顶部「撤销」恢复");
+          }}
+        />
+      </div>
+
+      <SectionCardBody section={section} />
     </section>
   );
 }

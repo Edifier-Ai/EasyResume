@@ -2,26 +2,19 @@
 
 import { useSyncExternalStore } from "react";
 import { useTheme } from "next-themes";
-import { Moon, Sun, Monitor } from "lucide-react";
+import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 const subscribeToNothing = () => () => {};
 const getClientSnapshot = () => true;
 const getServerSnapshot = () => false;
 
 /**
- * 全局主题切换（浅色 / 深色 / 跟随系统）。
- * 注意：深色模式只作用于编辑相关 UI；简历预览（.resume-page）
- * 在 globals.css 中被钉为浅色，不随主题变化。
+ * 全局主题一键切换（浅色 / 深色）。
+ * 深色模式只作用于界面外壳，简历预览纸张（.resume-page）在 globals.css 中固定为浅色。
  */
 export function ThemeToggle() {
-  const { theme, setTheme } = useTheme();
+  const { resolvedTheme, setTheme } = useTheme();
   const mounted = useSyncExternalStore(
     subscribeToNothing,
     getClientSnapshot,
@@ -30,30 +23,26 @@ export function ThemeToggle() {
 
   if (!mounted) {
     return (
-      <Button variant="ghost" size="icon" aria-label="主题">
+      <Button type="button" variant="ghost" size="icon" aria-label="切换深浅模式">
         <Sun className="size-4" />
       </Button>
     );
   }
 
+  const isDark = resolvedTheme === "dark";
+  const label = isDark ? "切换为浅色模式" : "切换为深色模式";
+
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" aria-label="切换主题">
-          {theme === "dark" ? (
-            <Moon className="size-4" />
-          ) : theme === "light" ? (
-            <Sun className="size-4" />
-          ) : (
-            <Monitor className="size-4" />
-          )}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        <DropdownMenuItem onClick={() => setTheme("light")}>浅色</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("dark")}>深色</DropdownMenuItem>
-        <DropdownMenuItem onClick={() => setTheme("system")}>跟随系统</DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      aria-label={label}
+      aria-pressed={isDark}
+      title={label}
+      onClick={() => setTheme(isDark ? "light" : "dark")}
+    >
+      {isDark ? <Moon className="size-4" /> : <Sun className="size-4" />}
+    </Button>
   );
 }

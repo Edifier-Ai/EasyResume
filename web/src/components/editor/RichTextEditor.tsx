@@ -406,7 +406,7 @@ export function RichTextEditor({
   content,
   onChange,
   onHistorySync,
-  placeholder = "写点什么…",
+  placeholder = "请输入内容…",
   className,
   resumeId,
   sectionId,

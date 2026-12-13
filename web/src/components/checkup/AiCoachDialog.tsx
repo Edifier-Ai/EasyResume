@@ -23,7 +23,6 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -44,6 +43,7 @@ import {
 import { getCoachSession, saveCoachSession, saveResume } from "@/lib/db";
 import { copyToClipboard } from "@/lib/share";
 import { useIsApplePlatform } from "@/lib/use-media";
+import { DIMENSION_LABELS } from "@/lib/checkup/engine";
 import { analyzeJdMatch, type JdMatchResult } from "@/lib/checkup/jdMatch";
 import { resumeToPromptText } from "@/lib/llm/client";
 import { redactPiiText } from "@/lib/llm/pii";
@@ -90,15 +90,15 @@ function editKey(edit: SuggestedEdit): string {
 function buildOfflineDeepCheckupPrompt(resume: Resume, report: CheckupReport): string {
   const safeResume = resumeToPromptText(resume);
   const dimSummary = report.dimensions
-    .map((d) => `${d.dimension}: ${d.score} 分`)
+    .map((d) => `${DIMENSION_LABELS[d.dimension] ?? d.dimension} ${d.score} 分`)
     .join("，");
   return [
     "请作为资深招聘顾问，对下方已脱敏的简历做一次深度体检：",
     "1. 评估求职目标与最近经历的匹配度；",
-    "2. 指出最有说服力的 3 项优势与最影响筛选的 3 项风险（均需引用简历原文）；",
-    "3. 给出按「招聘影响 ÷ 修改成本」排序的优先修改动作，绝不编造不存在的经历或数字。",
+    "2. 指出最有说服力的 3 项亮点与最影响筛选的 3 项问题（均需引用简历原文）；",
+    "3. 按改动收益从高到低列出修改建议，不编造简历中没有的经历或数字。",
     "",
-    `本地体检基线：总分 ${report.total}（${dimSummary}）`,
+    `本地体检得分：总分 ${report.total}（${dimSummary}）`,
     "",
     "=== 简历内容（已脱敏） ===",
     safeResume,
@@ -109,8 +109,8 @@ function buildOfflineChatPrompt(resume: Resume, draft: string): string {
   const safeResume = resumeToPromptText(resume);
   const safeDraft = redactPiiText(draft.trim()).redactedText;
   return [
-    "你是循证的简历陪练。请先指出需要补充的真实事实，再给我可逐条核对的改写建议（严禁编造数字或把参与升级为主导）。",
-    safeDraft ? `\n我的问题与目标：${safeDraft}` : "\n我的目标：请先向我提 2-3 个最关键的问题，再帮我优化代表经历。",
+    "请帮我梳理并改写下方简历：如果某段经历缺少关键细节，请向我提问确认；事实清楚的段落直接给出修改前后对比（不编造数字，不把参与改成主导）。",
+    safeDraft ? `\n我的需求：${safeDraft}` : "\n我的需求：请挑出最值得优先完善的 2–3 个问题问我，帮我改好主要经历。",
     "",
     "=== 简历内容（已脱敏） ===",
     safeResume,
@@ -122,9 +122,9 @@ function buildOfflineJdPrompt(resume: Resume, jdText: string): string {
   const safeJd = redactPiiText(jdText.trim()).redactedText;
   return [
     "请对比下方已脱敏的简历与目标岗位 JD：",
-    "1. 区分必须项、岗位职责与加分项；",
-    "2. 列出已匹配的逐字证据与关键差距；",
-    "3. 仅针对已有事实给出贴合 JD 的表达改写，缺失技能只给补充建议、绝不虚构。",
+    "1. 拆解岗位硬性要求、岗位职责与加分项；",
+    "2. 列出简历中已体现的匹配点与尚未覆盖的要求；",
+    "3. 仅针对已有经历给出贴合岗位的改写建议，缺少的技能只给补充方向、不虚构经历。",
     "",
     "=== 目标岗位 JD（已脱敏） ===",
     safeJd || "【请在此粘贴目标岗位 JD】",
@@ -157,7 +157,7 @@ function EditCard({
     };
   });
 
-  const warnings = edit.warnings ?? ["这条建议来自较早会话，应用前请手动核实全部事实"];
+  const warnings = edit.warnings ?? ["这条建议生成时间较早，替换前请确认内容与当前简历一致"];
   const currentText = location.item
     ? htmlToText(location.item.text).replace(/\s+/g, " ").trim()
     : "";
@@ -184,7 +184,7 @@ function EditCard({
         );
         if (resumeId) clearReviewItem(resumeId, edit.sectionId, edit.itemId);
         onMarkApplied(editKey(edit));
-        toast.success("已应用这条改写", {
+        toast.success("已替换到简历正文", {
           action: {
             label: "撤销",
             onClick: () => undo(),
@@ -601,6 +601,7 @@ export function AiCoachDialog({
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent
+        aria-describedby={undefined}
         busy={Boolean(loading) || savingTranslation}
         className="max-h-[88vh] overflow-y-auto sm:max-w-3xl"
       >
@@ -617,9 +618,6 @@ export function AiCoachDialog({
               </Badge>
             )}
           </DialogTitle>
-          <DialogDescription className="text-xs leading-relaxed">
-            本地体检提供基线，个人 API 密钥解锁语义分析、改写、配套文案与双语翻译；无密钥也可复制脱敏提示词。
-          </DialogDescription>
         </DialogHeader>
 
         <Tabs
@@ -674,12 +672,12 @@ export function AiCoachDialog({
             {!enabled ? (
               <NoKeyActionBox
                 featureName="深度体检"
-                description="配置个人 API 密钥后，模型会结合简历逐字原文诊断岗位定位、经历叙事与招聘风险；暂不配置也可复制脱敏提示词到常用对话模型使用。"
+                description="配置个人 API 密钥后，可通读整份简历，检查岗位方向是否匹配、经历写得有没有说服力；也可复制脱敏提示词到常用 AI 工具使用。"
                 promptLabel="复制脱敏体检提示词"
                 onCopyPrompt={() =>
                   void copyPromptText(
                     buildOfflineDeepCheckupPrompt(resume, report),
-                    "脱敏深度体检提示词"
+                    "体检提示词"
                   )
                 }
                 onConfigure={() => openGlobalConfig("开启 AI 深度体检")}
@@ -709,7 +707,7 @@ export function AiCoachDialog({
                 </p>
                 {deep.strengths.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-success">证据充分的优势</p>
+                    <p className="text-xs font-semibold text-success">简历亮点</p>
                     <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
                       {deep.strengths.map((item) => (
                         <li key={item}>• {item}</li>
@@ -725,17 +723,17 @@ export function AiCoachDialog({
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-semibold">{risk.title}</p>
                       <Badge variant="outline" className="text-[11px]">
-                        依据充分度：{LEVEL_ZH[risk.confidence] ?? risk.confidence}
+                        把握度：{LEVEL_ZH[risk.confidence] ?? risk.confidence}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-muted-foreground">证据：{risk.evidence}</p>
+                    <p className="mt-1 text-muted-foreground">对应原文：{risk.evidence}</p>
                     <p className="mt-1">影响：{risk.impact}</p>
-                    <p className="mt-1 text-primary">行动：{risk.action}</p>
+                    <p className="mt-1 text-primary">改法：{risk.action}</p>
                   </div>
                 ))}
                 {deep.priorityActions.length > 0 && (
                   <div className="rounded-lg bg-primary/[0.06] p-3">
-                    <p className="text-xs font-semibold text-primary">优先动作</p>
+                    <p className="text-xs font-semibold text-primary">优先修改顺序</p>
                     <ol className="mt-1 space-y-1 text-xs">
                       {deep.priorityActions.map((item, i) => (
                         <li key={item}>
@@ -765,12 +763,12 @@ export function AiCoachDialog({
             {!enabled && (
               <NoKeyActionBox
                 featureName="对话改写"
-                description="配置个人 API 密钥即可在站内多轮追问并生成差异对比改写；你也可以先在下方写下目标，一键复制脱敏提示词到外部对话模型。"
-                promptLabel="复制脱敏对话提示词"
+                description="配置个人 API 密钥后，可通过一问一答补齐项目细节并生成对比改写稿；也可在下方输入想法后复制提示词到外部 AI 工具。"
+                promptLabel="复制提示词"
                 onCopyPrompt={() =>
                   void copyPromptText(
                     buildOfflineChatPrompt(resume, draft),
-                    "脱敏对话提示词"
+                    "对话提示词"
                   )
                 }
                 onConfigure={() => openGlobalConfig("开启多轮对话改写")}
@@ -780,7 +778,7 @@ export function AiCoachDialog({
             <div className="max-h-72 space-y-2 overflow-y-auto rounded-lg border border-border bg-muted/20 p-3">
               {messages.length === 0 && (
                 <p className="text-xs text-muted-foreground">
-                  例如：先问我 3 个问题，再帮我把项目经历改得更有说服力。
+                  例如：帮我看看项目经历哪里缺少细节，向我提问后再给一版改写。
                 </p>
               )}
               {messages.map((message, index) => (
@@ -816,7 +814,7 @@ export function AiCoachDialog({
               <Textarea
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
-                placeholder="告诉陪练你的目标岗位、真实数据或想打磨的经历…"
+                placeholder="输入目标岗位、补充项目数据，或指定想改的那段经历…"
                 rows={3}
                 className="text-xs"
                 onKeyDown={(event) => {
@@ -851,8 +849,8 @@ export function AiCoachDialog({
             <div className="flex items-center justify-between text-[11px] text-muted-foreground">
               <span>
                 {enabled
-                  ? `${isApple ? "⌘ + Enter" : "Ctrl + Enter"} 发送 · 对话自动保存在当前浏览器本地`
-                  : "配置个人 API 密钥后可直接站内发送并一键应用差异改写"}
+                  ? `${isApple ? "⌘ + Enter" : "Ctrl + Enter"} 发送`
+                  : "配置个人 API 密钥后可在站内直接对话并替换改写稿"}
               </span>
               {messages.length > 0 && (
                 <button
@@ -866,16 +864,16 @@ export function AiCoachDialog({
             </div>
           </TabsContent>
 
-          {/* Tab 3：JD 语义分析（内置 JD 输入框，与体检面板双向实时同步） */}
+          {/* Tab 3：JD 语义分析 */}
           <TabsContent value="jd" className="space-y-3 pt-2">
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <Label htmlFor="coach-jd-input" className="text-xs font-medium">
-                  目标岗位 JD（与右侧体检面板实时同步保存）
+                  目标岗位要求（JD）
                 </Label>
                 {localJdBaseline && (
                   <Badge variant="secondary" className="text-[11px]">
-                    本地关键词覆盖 {localJdBaseline.score}%（{localJdBaseline.matched.length}/
+                    关键词覆盖 {localJdBaseline.score}%（{localJdBaseline.matched.length}/
                     {localJdBaseline.jdKeywords.length}）
                   </Badge>
                 )}
@@ -884,7 +882,7 @@ export function AiCoachDialog({
                 id="coach-jd-input"
                 value={sharedJdText}
                 onChange={(event) => setActiveJdText(event.target.value)}
-                placeholder="在此粘贴目标岗位的岗位职责与任职要求，支持与体检面板共享，刷新不丢失。"
+                placeholder="粘贴目标岗位的职责与任职要求"
                 rows={4}
                 className="text-xs leading-relaxed"
               />
@@ -893,12 +891,12 @@ export function AiCoachDialog({
             {!enabled ? (
               <NoKeyActionBox
                 featureName="JD 语义分析"
-                description="上方已实时计算本地关键词覆盖；配置个人 API 密钥后可进一步做语义差距与针对性改写，或复制脱敏提示词到外部模型分析。"
-                promptLabel="复制脱敏 JD 分析提示词"
+                description="上方已算出关键词覆盖率；配置个人 API 密钥后可拆解岗位硬性要求与加分项、找出漏写的能力点并给出改法，也可复制提示词到外部 AI 工具。"
+                promptLabel="复制提示词"
                 onCopyPrompt={() =>
                   void copyPromptText(
                     buildOfflineJdPrompt(resume, sharedJdText),
-                    "脱敏 JD 分析提示词"
+                    "岗位分析提示词"
                   )
                 }
                 onConfigure={() => openGlobalConfig("开启 JD 语义分析")}
@@ -941,7 +939,7 @@ export function AiCoachDialog({
                 </div>
                 {semantic.matchedStrengths.length > 0 && (
                   <div>
-                    <p className="text-xs font-semibold text-success">已匹配的核心优势</p>
+                    <p className="text-xs font-semibold text-success">已体现的匹配点</p>
                     <ul className="mt-1 space-y-1 text-xs text-muted-foreground">
                       {semantic.matchedStrengths.map((item) => (
                         <li key={item}>• {item}</li>
@@ -960,8 +958,8 @@ export function AiCoachDialog({
                         优先级：{LEVEL_ZH[gap.priority] ?? gap.priority}
                       </Badge>
                     </div>
-                    <p className="mt-1 text-muted-foreground">证据：{gap.evidence}</p>
-                    <p className="mt-1 text-primary">建议：{gap.action}</p>
+                    <p className="mt-1 text-muted-foreground">对应原文：{gap.evidence}</p>
+                    <p className="mt-1 text-primary">改法：{gap.action}</p>
                   </div>
                 ))}
                 {semantic.rewrites.map((edit) => {
@@ -1060,7 +1058,7 @@ export function AiCoachDialog({
               )}
               {enabled
                 ? `生成${APPLICATION_COPY_META[copyKind].label}`
-                : `生成${APPLICATION_COPY_META[copyKind].label}结构模板与提示词`}
+                : `生成${APPLICATION_COPY_META[copyKind].label}填空模板与提示词`}
             </Button>
 
             {copyResult && (
@@ -1123,10 +1121,10 @@ export function AiCoachDialog({
                     variant="outline"
                     className="text-xs"
                     onClick={() =>
-                      void copyPromptText(copyResult.promptToCopy, "脱敏提示词")
+                      void copyPromptText(copyResult.promptToCopy, "提示词")
                     }
                   >
-                    <Copy className="size-3.5" /> 复制脱敏提示词
+                    <Copy className="size-3.5" /> 复制提示词
                   </Button>
                   {copyResult.isPreview && (
                     <Button
@@ -1221,16 +1219,16 @@ export function AiCoachDialog({
             </div>
 
             <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-              隐私保护：姓名、邮箱、电话与主页地址会留在当前浏览器本地，不发往模型；翻译后生成独立简历副本，不覆盖当前原稿。
+              姓名、邮箱、电话与个人主页不会发给模型；翻译结果会保存为新简历副本，不覆盖当前原稿。
             </p>
 
             {!enabled ? (
               <NoKeyActionBox
                 featureName="中英双语简历翻译"
-                description="配置个人 API 密钥后可一键生成可编辑的英文或双语简历副本；暂不配置也可复制脱敏翻译提示词到常用对话模型。"
-                promptLabel="复制脱敏翻译提示词"
+                description="配置个人 API 密钥后可直接生成英文或中英双语简历副本；也可复制提示词到外部 AI 工具翻译。"
+                promptLabel="复制提示词"
                 onCopyPrompt={() =>
-                  void copyPromptText(offlineTranslatePrompt.prompt, "脱敏翻译提示词")
+                  void copyPromptText(offlineTranslatePrompt.prompt, "翻译提示词")
                 }
                 onConfigure={() => openGlobalConfig("开启中英双语简历翻译")}
               />
