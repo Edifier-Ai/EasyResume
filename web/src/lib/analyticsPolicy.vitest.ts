@@ -4,6 +4,7 @@ import {
   canLoadBaidu,
   evaluateWorkspaceEventPolicy,
 } from "./analyticsPolicy";
+import { classifyAcquisitionSource } from "./acquisitionSource";
 import {
   WORKSPACE_EVENT_CATALOG,
   WORKSPACE_EVENTS,
@@ -141,13 +142,52 @@ describe("workspace anonymous event tracking and privacy audit trail", () => {
     vi.restoreAllMocks();
   });
 
-  it("publishes full Chinese catalog for all 11 allowlisted events", () => {
+  it("publishes full Chinese catalog for all allowlisted events", () => {
     expect(WORKSPACE_EVENT_CATALOG).toHaveLength(WORKSPACE_EVENTS.length);
+    expect(WORKSPACE_EVENTS.length).toBeGreaterThanOrEqual(26);
     for (const event of WORKSPACE_EVENTS) {
       const entry = WORKSPACE_EVENT_CATALOG.find((item) => item.event === event);
       expect(entry?.label).toBeTruthy();
       expect(entry?.description).toBeTruthy();
     }
+  });
+
+  it("classifies search, AI assistant, social and community sources into allowlisted buckets", () => {
+    expect(
+      classifyAcquisitionSource({
+        search: "?utm_source=xhs",
+        referrer: "",
+        ownHost: "resume.esaylab.com",
+      })
+    ).toBe("src_xhs");
+    expect(
+      classifyAcquisitionSource({
+        search: "",
+        referrer: "https://www.doubao.com/chat/123",
+        ownHost: "resume.esaylab.com",
+      })
+    ).toBe("src_ai_search");
+    expect(
+      classifyAcquisitionSource({
+        search: "",
+        referrer: "https://cn.bing.com/search?q=免费简历",
+        ownHost: "resume.esaylab.com",
+      })
+    ).toBe("src_bing");
+    expect(
+      classifyAcquisitionSource({
+        search: "",
+        referrer: "https://resume.esaylab.com/r/abc123456789",
+        ownHost: "resume.esaylab.com",
+      })
+    ).toBe("src_community");
+    expect(
+      classifyAcquisitionSource({
+        search: "",
+        referrer: "https://resume.esaylab.com/guides",
+        ownHost: "resume.esaylab.com",
+      })
+    ).toBeNull();
   });
 
   it("respects analyticsEnabled toggle, DNT, webdriver, sends only {event}, and records every send/skip in privacy.ts (capped at 20)", async () => {

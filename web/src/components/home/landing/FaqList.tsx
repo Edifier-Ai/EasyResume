@@ -16,7 +16,7 @@ function FaqItem({ q, a, index }: { q: string; a: string; index: number }) {
   const panelId = `faq-panel-${index}`;
   return (
     <div
-      className="animate-enter-fade-up rounded-xl border border-border bg-card"
+      className="animate-enter-fade-up rounded-2xl border border-border/80 bg-card/95 transition-colors hover:border-border"
       style={{ animationDelay: `${Math.round(index * 40)}ms` }}
     >
       <button
@@ -25,13 +25,13 @@ function FaqItem({ q, a, index }: { q: string; a: string; index: number }) {
         aria-controls={panelId}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
+        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left sm:px-6"
       >
         <span className="text-sm font-semibold sm:text-base">{q}</span>
         <ChevronDown
           className={cn(
             "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-            open && "rotate-180"
+            open && "rotate-180 text-foreground"
           )}
         />
       </button>
@@ -46,7 +46,7 @@ function FaqItem({ q, a, index }: { q: string; a: string; index: number }) {
         )}
       >
         <div className="overflow-hidden">
-          <p className="px-5 pb-4 text-sm leading-relaxed text-muted-foreground">{a}</p>
+          <p className="px-5 pb-5 text-sm leading-relaxed text-muted-foreground sm:px-6">{a}</p>
         </div>
       </div>
     </div>

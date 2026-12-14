@@ -88,3 +88,15 @@ python3 /opt/easy-resume/ops/traffic-baseline.py --since '<ISO8601 baseline>'
 ### 复盘口径说明
 
 - 工作台纯计数仅反映开启统计且未被 DNT/广告拦截屏蔽的聚合使用次数，无法拆解唯一用户数（UV）或单人转化漏斗；复盘时将其与公开页百度统计、站长平台数据分开核对，不混算、不外推。
+
+---
+
+## 2026-12-14 修订：公开工具转化与白名单渠道归类扩展（共 26 项）
+
+在严格维持**零正文、零 PII、零 IP/UA、零原始 URL/Referer、可一键关闭**隐私红线的前提下，将 `/api/events` 白名单由 11 项扩展至 **26 项**（全部公示于 `/privacy` 与 `/settings`），用于打通公开页到工作台的转化漏斗观测，并支持每日自动化复盘：
+
+1. **核心工作台操作（原有 11 项）**：`resume_created`、`resume_imported`、`checkup_viewed`、`screening_run`、`screening_preview`、`share_created`、`export_pdf`、`export_docx`、`export_json`、`export_md`、`returning_day_active`。
+2. **公开免费工具与转化事件（新增 7 项）**：`workspace_entered`（每会话进入工作台计 1 次）、`tool_score_checked`、`tool_card_downloaded`、`tool_ats_checked`、`tool_jd_matched`、`tool_photo_exported`、`mobile_send_to_pc`。
+3. **白名单渠道来源归类（新增 8 项，每会话首访计 1 次，不上传原始网址或搜索词）**：`src_baidu`、`src_bing`、`src_google`、`src_ai_search`、`src_xhs`、`src_zhihu`、`src_bilibili`、`src_community`。
+
+同时将 `publicPageViewKey()` 的动态路径校验收紧为严格小写 kebab-case（`^[a-z0-9]+(?:-[a-z0-9]+)*$`），拦截类似 `/resume-examples/operations)` 的非法 404 路径污染百度统计与同源计数。

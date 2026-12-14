@@ -208,6 +208,16 @@ async function main() {
     `HTTP ${healthResult.response.status}, status=${health?.status ?? "缺失"}, shareStore=${health?.shareStore ?? "缺失"}`,
   );
 
+  for (const geoPath of ["/llms.txt", "/llms-full.txt"]) {
+    const geoRes = await timedFetch(`${base.origin}${geoPath}`);
+    const geoText = await geoRes.response.text();
+    verify(
+      geoRes.response.status === 200 && geoText.includes("Easy Resume"),
+      `GEO ${geoPath}`,
+      `HTTP ${geoRes.response.status}, ${Buffer.byteLength(geoText, "utf8")} bytes`,
+    );
+  }
+
   warn(
     homeResult.elapsedMs < 3_000,
     "单点响应时间（非国内 4G 验收）",

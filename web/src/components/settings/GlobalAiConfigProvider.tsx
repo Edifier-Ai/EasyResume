@@ -1,9 +1,12 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { QuickAiConfigDialog } from "@/components/settings/QuickAiConfigDialog";
-import { trackReturningDayActive } from "@/lib/workspaceEvents";
+import {
+  trackReturningDayActive,
+  trackWorkspaceEnteredOnce,
+} from "@/lib/workspaceEvents";
 
 export interface OpenAiConfigOptions {
   reason?: string;
@@ -23,12 +26,19 @@ export function GlobalAiConfigProvider({
 }: {
   children: React.ReactNode;
 }): React.ReactElement {
+  const pathname = usePathname();
   const [isOpen, setIsOpen] = React.useState(false);
   const [options, setOptions] = React.useState<OpenAiConfigOptions>({});
 
   React.useEffect(() => {
     void trackReturningDayActive();
   }, []);
+
+  React.useEffect(() => {
+    if (pathname === "/dashboard" || pathname?.startsWith("/editor/")) {
+      void trackWorkspaceEnteredOnce();
+    }
+  }, [pathname]);
 
   const openAiConfig = React.useCallback((nextOptions?: OpenAiConfigOptions) => {
     setOptions(nextOptions ?? {});

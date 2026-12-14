@@ -14,6 +14,16 @@ test("maps public pages to fixed metric keys without retaining content slugs", (
   assert.equal(publicPageViewKey("/guides"), "guide");
   assert.equal(publicPageViewKey("/guides/work-experience"), "guide");
   assert.equal(publicPageViewKey("/methodology/resume-checkup"), "methodology");
+  assert.equal(publicPageViewKey("/tools"), "tools");
+  assert.equal(publicPageViewKey("/tools/ats-pdf-checker"), "tool");
+  assert.equal(publicPageViewKey("/compare/free-resume-builders"), "compare");
+});
+
+test("rejects malformed or punctuation-polluted dynamic slugs", () => {
+  assert.equal(publicPageViewKey("/resume-examples/operations)"), null);
+  assert.equal(publicPageViewKey("/guides/work_experience"), null);
+  assert.equal(publicPageViewKey("/tools/Resume-Score"), null);
+  assert.equal(publicPageViewKey("/tools/a/b"), null);
 });
 
 test("excludes local-data, settings and bearer-token share routes", () => {

@@ -13,12 +13,14 @@ import {
   evaluateWorkspaceEventPolicy,
   type WorkspaceAnalyticsBlockReason,
 } from "./analyticsPolicy";
+import { classifyAcquisitionSource } from "./acquisitionSource";
 import {
   WORKSPACE_ACTIVE_DAY_KEY,
   recordWorkspaceEventAudit,
 } from "./privacy";
 
 export const WORKSPACE_EVENTS = [
+  // 核心工作台操作（11 项）
   "resume_created",
   "resume_imported",
   "checkup_viewed",
@@ -30,6 +32,23 @@ export const WORKSPACE_EVENTS = [
   "export_json",
   "export_md",
   "returning_day_active",
+  // 公开工具与漏斗转化（7 项）
+  "workspace_entered",
+  "tool_score_checked",
+  "tool_card_downloaded",
+  "tool_ats_checked",
+  "tool_jd_matched",
+  "tool_photo_exported",
+  "mobile_send_to_pc",
+  // 白名单渠道来源归类（8 项，不发送原始 URL 或 Referer）
+  "src_baidu",
+  "src_bing",
+  "src_google",
+  "src_ai_search",
+  "src_xhs",
+  "src_zhihu",
+  "src_bilibili",
+  "src_community",
 ] as const;
 
 export type WorkspaceEventName = (typeof WORKSPACE_EVENTS)[number];
@@ -102,6 +121,81 @@ export const WORKSPACE_EVENT_CATALOG: readonly WorkspaceEventCatalogItem[] = [
     event: "returning_day_active",
     label: "跨日回访活跃",
     description: "仅在同一设备次日或后续日期再次打开工作台时计数 1 次，不含任何个人标识。",
+  },
+  {
+    event: "workspace_entered",
+    label: "进入简历工作台",
+    description: "仅统计单次浏览器会话进入工作台的次数，用于衡量公开页向编辑器的转化。",
+  },
+  {
+    event: "tool_score_checked",
+    label: "免费工具：简历体检打分",
+    description: "仅统计公开免费体检工具的执行次数，不采集简历原文或得分。",
+  },
+  {
+    event: "tool_card_downloaded",
+    label: "下载体检成绩单图片",
+    description: "仅统计保存脱敏体检长图的次数，不采集图片内容。",
+  },
+  {
+    event: "tool_ats_checked",
+    label: "免费工具：ATS 文字层检测",
+    description: "仅统计公开 PDF 文字层解析检测次数，文件全程在本地浏览器处理。",
+  },
+  {
+    event: "tool_jd_matched",
+    label: "免费工具：JD 关键词匹配",
+    description: "仅统计公开 JD 关键词匹配执行次数，不采集岗位描述或简历内容。",
+  },
+  {
+    event: "tool_photo_exported",
+    label: "免费工具：证件照裁剪换底",
+    description: "仅统计本地证件照导出次数，图片全程不上传服务器。",
+  },
+  {
+    event: "mobile_send_to_pc",
+    label: "复制网址发电脑编辑",
+    description: "仅统计移动端复制站址继续编辑的点击次数，不含任何设备标识。",
+  },
+  {
+    event: "src_baidu",
+    label: "来源归类：百度",
+    description: "按固定分类计 1 次，不上传原始来源网址或搜索词。",
+  },
+  {
+    event: "src_bing",
+    label: "来源归类：必应",
+    description: "按固定分类计 1 次，不上传原始来源网址或搜索词。",
+  },
+  {
+    event: "src_google",
+    label: "来源归类：Google",
+    description: "按固定分类计 1 次，不上传原始来源网址或搜索词。",
+  },
+  {
+    event: "src_ai_search",
+    label: "来源归类：AI 搜索与助手",
+    description: "归类来自豆包、Kimi、DeepSeek、元宝、ChatGPT 等引荐的次数，不上传原始链接。",
+  },
+  {
+    event: "src_xhs",
+    label: "来源归类：小红书",
+    description: "按固定分类计 1 次，不上传原始来源链接。",
+  },
+  {
+    event: "src_zhihu",
+    label: "来源归类：知乎",
+    description: "按固定分类计 1 次，不上传原始来源链接。",
+  },
+  {
+    event: "src_bilibili",
+    label: "来源归类：B 站",
+    description: "按固定分类计 1 次，不上传原始来源链接。",
+  },
+  {
+    event: "src_community",
+    label: "来源归类：社区、导航与分享",
+    description: "归类来自技术社区、开源周刊、导航站或脱敏分享页的次数，不上传具体链接。",
   },
 ] as const;
 
@@ -226,4 +320,47 @@ export async function trackReturningDayActive(
     return { sent: false };
   }
   return trackWorkspaceEvent("returning_day_active");
+}
+
+const WORKSPACE_SESSION_KEY = "er:ws-entered-session";
+const ACQUISITION_SESSION_KEY = "er:acq-source-session";
+
+/** 单次浏览器会话进入简历工作台（/dashboard 或 /editor/*）时仅计 1 次。 */
+export async function trackWorkspaceEnteredOnce(): Promise<TrackWorkspaceEventResult> {
+  if (typeof window === "undefined") {
+    return { sent: false, reason: "ssr" };
+  }
+  try {
+    if (window.sessionStorage.getItem(WORKSPACE_SESSION_KEY) === "1") {
+      return { sent: false };
+    }
+    window.sessionStorage.setItem(WORKSPACE_SESSION_KEY, "1");
+  } catch {
+    return { sent: false };
+  }
+  return trackWorkspaceEvent("workspace_entered");
+}
+
+/** 单次浏览器会话首次落入公开内容页时，按白名单渠道枚举计数 1 次。 */
+export async function trackAcquisitionSourceOnce(): Promise<TrackWorkspaceEventResult> {
+  if (typeof window === "undefined") {
+    return { sent: false, reason: "ssr" };
+  }
+  const sourceEvent = classifyAcquisitionSource({
+    search: window.location?.search ?? "",
+    referrer: typeof document !== "undefined" ? document.referrer : "",
+    ownHost: window.location?.hostname ?? "",
+  });
+  if (!sourceEvent) {
+    return { sent: false };
+  }
+  try {
+    if (window.sessionStorage.getItem(ACQUISITION_SESSION_KEY) === "1") {
+      return { sent: false };
+    }
+    window.sessionStorage.setItem(ACQUISITION_SESSION_KEY, "1");
+  } catch {
+    return { sent: false };
+  }
+  return trackWorkspaceEvent(sourceEvent);
 }

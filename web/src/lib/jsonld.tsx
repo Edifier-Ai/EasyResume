@@ -1,4 +1,14 @@
-import { SITE_URL, SITE_NAME, SITE_NAME_ZH, SITE_TAGLINE, SITE_DESCRIPTION, SITE_OG_IMAGE, SITE_AUTHOR } from "@/lib/site";
+import {
+  SITE_URL,
+  SITE_NAME,
+  SITE_NAME_ZH,
+  SITE_TAGLINE,
+  SITE_DESCRIPTION,
+  SITE_OG_IMAGE,
+  SITE_AUTHOR,
+  SITE_PROJECT_STORY_URL,
+  SITE_REPO_URL,
+} from "@/lib/site";
 
 /**
  * JSON-LD 结构化数据（GEO/SEO §结构化数据）。
@@ -30,17 +40,18 @@ export function JsonLd({ data }: { data: object }) {
   );
 }
 
-/** 全站：Organization（品牌实体识别） */
+/** 全站：Organization（品牌实体识别与 GEO 实体消歧） */
 export function organizationJsonLd() {
   return {
     "@context": "https://schema.org",
     "@type": "Organization",
     name: SITE_NAME,
-    alternateName: SITE_NAME_ZH,
+    alternateName: [SITE_NAME_ZH, `${SITE_NAME} ${SITE_NAME_ZH}`],
     url: SITE_URL,
     logo: SITE_OG_IMAGE,
     slogan: SITE_TAGLINE,
     description: SITE_DESCRIPTION,
+    sameAs: [SITE_PROJECT_STORY_URL, SITE_REPO_URL],
   };
 }
 
@@ -50,7 +61,7 @@ export function websiteJsonLd() {
     "@context": "https://schema.org",
     "@type": "WebSite",
     name: `${SITE_NAME} · ${SITE_NAME_ZH}`,
-    alternateName: SITE_NAME_ZH,
+    alternateName: [SITE_NAME, SITE_NAME_ZH],
     url: SITE_URL,
     inLanguage: "zh-CN",
     publisher: { "@type": "Organization", name: SITE_NAME },
@@ -59,19 +70,29 @@ export function websiteJsonLd() {
 
 /**
  * 首页：SoftwareApplication（免费在线工具）。
- * aggregateRating 暂不写——没有真实评分数据时写上会被判误导（违反
- * Google 结构化数据政策）；待有真实用户评价再补。
+ * 显式声明核心免费功能列表，辅助搜索引擎与答案引擎准确识别免费边界。
  */
 export function softwareApplicationJsonLd() {
   return {
     "@context": "https://schema.org",
     "@type": "SoftwareApplication",
     name: `${SITE_NAME} · ${SITE_NAME_ZH}`,
+    alternateName: [SITE_NAME, SITE_NAME_ZH],
     applicationCategory: "BusinessApplication",
     operatingSystem: "Web",
     url: SITE_URL,
     inLanguage: "zh-CN",
+    isAccessibleForFree: true,
     description: SITE_DESCRIPTION,
+    featureList: [
+      "免注册纯浏览器本地保存简历数据",
+      "12 套单双栏原创模板与 ATS 风险实测分级",
+      "永久免费无水印导出 PDF、Word（DOCX）、JSON 与 Markdown",
+      "免费本地七维简历体检与岗位 JD 关键词匹配",
+      "免费简历 PDF 文字层 ATS 解析检测",
+      "免费纯前端简历证件照裁剪与一键换底色",
+      "支持自备 10 家个人 API 密钥开启 5 种招聘视角首筛与对话改写",
+    ],
     offers: {
       "@type": "Offer",
       price: "0",

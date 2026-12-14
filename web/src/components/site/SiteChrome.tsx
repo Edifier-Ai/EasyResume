@@ -10,7 +10,7 @@ import { ThemeToggle } from "@/components/shared/ThemeToggle";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
-  { href: "/resume-builder", label: "简历制作" },
+  { href: "/tools", label: "免费工具" },
   { href: "/resume-templates", label: "模板库" },
   { href: "/resume-examples", label: "简历范文" },
   { href: "/guides", label: "写作指南" },
@@ -27,8 +27,8 @@ export function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur print:hidden">
-      <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-2 px-4">
+    <header className="sticky top-0 z-30 border-b border-border/80 bg-background/80 backdrop-blur-md print:hidden">
+      <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-2 px-4">
         <Brand />
 
         {/* 桌面端导航 */}

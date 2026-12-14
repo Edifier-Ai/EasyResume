@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Hero } from "@/components/home/landing/Hero";
+import { TemplateShowcase } from "@/components/home/landing/TemplateShowcase";
 import { TryCheckup } from "@/components/home/landing/TryCheckup";
 import { Features } from "@/components/home/landing/Features";
 import { FreePromise } from "@/components/home/landing/FreePromise";
@@ -46,6 +47,7 @@ export default function Home() {
       {/* 首页 JSON-LD：SoftwareApplication（免费在线工具实体） */}
       <JsonLd data={softwareApplicationJsonLd()} />
       <Hero />
+      <TemplateShowcase />
       <TryCheckup />
       <Features />
       <FreePromise />

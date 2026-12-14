@@ -4,11 +4,12 @@ import { useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { publicPageViewKey } from "@/lib/publicPageViews";
 import { canCountPublicVisit } from "@/lib/analyticsPolicy";
+import { trackAcquisitionSourceOnce } from "@/lib/workspaceEvents";
 
 /**
  * First-party, content-free page count. It never reads cookies, storage,
- * referrers, query parameters or resume state. Private product routes are not
- * part of the allowlist in publicPageViewKey().
+ * raw referrers, raw query parameters or resume state. Private product routes
+ * are not part of the allowlist in publicPageViewKey().
  */
 export function PublicPageViewBeacon() {
   const pathname = usePathname();
@@ -36,6 +37,7 @@ export function PublicPageViewBeacon() {
     }).catch(() => {
       // Metrics are best-effort and must never interfere with product flows.
     });
+    void trackAcquisitionSourceOnce();
   }, [pathname]);
 
   return null;

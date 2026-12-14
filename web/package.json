@@ -1,6 +1,6 @@
 {
   "name": "easy-resume-web",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "description": "Easy Resume - Local First AI resume sparring partner (editor + checkup + 5-perspective HR screening + application tracker)",

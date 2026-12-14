@@ -84,7 +84,7 @@ import {
   type ImportMergeMode,
   type ParsedBackup,
 } from "@/lib/backup";
-import { trackWorkspaceEvent } from "@/lib/workspaceEvents";
+import { WORKSPACE_EVENT_CATALOG, trackWorkspaceEvent } from "@/lib/workspaceEvents";
 import type { Resume, ResumeSummary, ScreeningReport } from "@/lib/types";
 import { keyFormatHint, lanHttpWarning } from "./QuickAiConfigDialog";
 
@@ -817,12 +817,12 @@ export function SettingsClient() {
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              仅记录 11 项基础操作次数，不含简历内容与个人信息；关闭后立即生效，且遵循浏览器「请勿追踪」设置。{" "}
+              仅记录 {WORKSPACE_EVENT_CATALOG.length} 项白名单操作与匿名来源归类次数，不含简历内容与个人信息；关闭后立即生效，且遵循浏览器「请勿追踪」设置。{" "}
               <Link
                 href="/privacy#analytics-catalog"
                 className="inline-flex items-center gap-1 text-primary hover:underline"
               >
-                <Lock className="size-3" aria-hidden /> 查看 11 项统计明细与记录
+                <Lock className="size-3" aria-hidden /> 查看 {WORKSPACE_EVENT_CATALOG.length} 项统计明细与记录
               </Link>
             </p>
           </CardContent>

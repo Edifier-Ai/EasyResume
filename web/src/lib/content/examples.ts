@@ -10,6 +10,21 @@
 import type { Resume, TemplateId } from "../types";
 import { createContentItem, createResume, createSection } from "../schema";
 import { extractDateRange } from "../llm/parseResume";
+import { EXTRA_RESUME_EXAMPLES } from "./extraExamples";
+
+export type ExampleCategoryId = "tech" | "product" | "growth" | "function" | "campus";
+
+export const EXAMPLE_CATEGORIES: ReadonlyArray<{
+  id: ExampleCategoryId;
+  label: string;
+  desc: string;
+}> = [
+  { id: "tech", label: "技术研发与数据", desc: "前端、后端、测试、算法、数据分析、运维、嵌入式与安全" },
+  { id: "product", label: "产品与设计", desc: "通用产品、B 端 SaaS、AI 产品经理与 UI/UX 设计" },
+  { id: "growth", label: "运营、市场与销售", desc: "用户/新媒体/电商运营、市场推广、大客户销售与项目管理" },
+  { id: "function", label: "职能、金融与专业服务", desc: "人力招聘、财务会计、行政、银行金融、供应链与法务" },
+  { id: "campus", label: "校招、实习与转行", desc: "应届生、暑期实习、考研转春招、跨行转岗与国企通用" },
+];
 
 export interface ExampleEducation {
   school: string;
@@ -35,6 +50,8 @@ export interface ExampleProject {
 
 export interface ResumeExample {
   slug: string;
+  /** 岗位大类（列表页分组与相关范文聚簇推荐用） */
+  category: ExampleCategoryId;
   /** 角色名（H1 用） */
   title: string;
   /** 一句话定位（列表卡片 / 描述） */
@@ -55,9 +72,10 @@ export interface ResumeExample {
   tldr: string;
 }
 
-export const RESUME_EXAMPLES: ResumeExample[] = [
+const BASE_RESUME_EXAMPLES: ResumeExample[] = [
   {
     slug: "frontend-engineer",
+    category: "tech",
     title: "前端工程师",
     tagline: "写明性能指标前后变化与组件复用范围的前端范文",
     audience: "1–5 年经验的前端 / Web 开发工程师",
@@ -105,6 +123,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
   },
   {
     slug: "product-manager",
+    category: "product",
     title: "产品经理",
     tagline: "以转化率、续约率和评审效率呈现产出的产品经理范文",
     audience: "1–5 年经验的互联网产品经理",
@@ -152,6 +171,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
   },
   {
     slug: "operations",
+    category: "growth",
     title: "运营",
     tagline: "聚焦拉新成本、留存率与标准化流程的运营范文",
     audience: "1–4 年经验的用户/内容/活动运营",
@@ -190,6 +210,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
   },
   {
     slug: "fresh-graduate",
+    category: "campus",
     title: "应届生",
     tagline: "置顶专业成绩并用实习与个人项目支撑岗位的校招范文",
     audience: "应届本科/硕士，无全职经历或仅有短期实习",
@@ -240,6 +261,7 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
   },
   {
     slug: "career-switch",
+    category: "campus",
     title: "转行 / 转岗",
     tagline: "提炼过往通用经验并用实战作品补齐岗位要求的转行范文",
     audience: "跨行业或跨职能求职者（如运营转产品、测试转开发）",
@@ -275,6 +297,11 @@ export const RESUME_EXAMPLES: ResumeExample[] = [
     tldr:
       "转行简历要在前两段直接交代转岗底气：挑选旧工作里与新岗位相通的经验重点展开，大幅压缩无关日常杂事，并在项目经历模块放上 1–2 个带实测数据的目标岗位实战项目。",
   },
+];
+
+export const RESUME_EXAMPLES: ResumeExample[] = [
+  ...BASE_RESUME_EXAMPLES,
+  ...EXTRA_RESUME_EXAMPLES,
 ];
 
 export function getResumeExample(slug: string): ResumeExample | undefined {
@@ -325,8 +352,15 @@ export function buildResumeFromExample(
     ),
   });
 
+  const isCampusEduFirst =
+    example.slug === "fresh-graduate" ||
+    example.slug === "postgrad-spring-job" ||
+    example.slug === "summer-intern" ||
+    example.slug === "banking-finance" ||
+    example.slug === "soe-civil-service";
+
   const workSection = createSection("work", {
-    title: example.slug === "fresh-graduate" ? "实习经历" : "工作经历",
+    title: isCampusEduFirst ? "实习与实践经历" : "工作经历",
     items: example.work.map((w) =>
       createContentItem({
         heading: w.company,
@@ -355,10 +389,9 @@ export function buildResumeFromExample(
     ],
   });
 
-  resume.sections =
-    example.slug === "fresh-graduate"
-      ? [eduSection, workSection, projectSection, skillSection]
-      : [workSection, projectSection, eduSection, skillSection];
+  resume.sections = isCampusEduFirst
+    ? [eduSection, workSection, projectSection, skillSection]
+    : [workSection, projectSection, eduSection, skillSection];
 
   return resume;
 }

@@ -54,9 +54,17 @@ test("SEO discovery surfaces stay canonical, crawlable and enforce 308 alias red
   const sitemap = await page.request.get("/sitemap.xml");
   expect(sitemap.status()).toBe(200);
   const xml = await sitemap.text();
-  expect(xml.match(/<loc>/g)).toHaveLength(34);
+  expect(xml.match(/<loc>/g)).toHaveLength(76);
   expect(xml).not.toMatch(/\/(dashboard|editor|settings|r)(\/|<)/);
-  expect(xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)).toHaveLength(34);
+  expect(xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g)).toHaveLength(76);
+
+  // GEO discovery files
+  const llms = await page.request.get("/llms.txt");
+  expect(llms.status()).toBe(200);
+  expect(await llms.text()).toContain("/llms-full.txt");
+  const llmsFull = await page.request.get("/llms-full.txt");
+  expect(llmsFull.status()).toBe(200);
+  expect(await llmsFull.text()).toContain("/tools/ats-pdf-checker");
 
   // 308 permanent redirects for common short aliases
   for (const [source, destination] of [
@@ -65,10 +73,34 @@ test("SEO discovery surfaces stay canonical, crawlable and enforce 308 alias red
     ["/examples", "/resume-examples"],
     ["/example", "/resume-examples"],
     ["/guide", "/guides"],
+    ["/tool", "/tools"],
+    ["/ats", "/tools/ats-pdf-checker"],
+    ["/jd", "/tools/jd-keyword-match"],
+    ["/photo", "/tools/resume-photo"],
+    ["/word", "/tools/word-resume"],
+    ["/score", "/tools/resume-score"],
+    ["/compare", "/compare/free-resume-builders"],
   ] as const) {
     const redirect = await page.request.get(source, { maxRedirects: 0 });
     expect(redirect.status(), source).toBe(308);
     expect(redirect.headers().location, source).toBe(destination);
+  }
+
+  // Spot-check newly added SEO/GEO tool, guide and example pages
+  for (const [path, heading] of [
+    ["/tools", "免注册的免费简历与求职工具集合"],
+    ["/tools/resume-score", "免费在线简历体检与打分工具"],
+    ["/tools/ats-pdf-checker", "免费简历 ATS 解析与 PDF 文字层检测"],
+    ["/tools/jd-keyword-match", "免费简历与岗位 JD 关键词匹配工具"],
+    ["/tools/resume-photo", "免费简历证件照裁剪与一键换底"],
+    ["/tools/word-resume", "免费无水印 Word（DOCX）简历模板与在线导出"],
+    ["/compare/free-resume-builders", "真正免费的在线简历制作网站怎么选？"],
+    ["/resume-examples/java-backend", "Java 后端工程师简历范文"],
+    ["/guides/postgrad-to-spring-recruitment", "考研后转春招简历怎么写"],
+  ] as const) {
+    const res = await page.goto(path);
+    expect(res?.status(), path).toBe(200);
+    await expect(page.getByRole("heading", { level: 1 })).toContainText(heading);
   }
 
   await page.goto("/guides");
@@ -96,7 +128,7 @@ test("POST /api/events counts allowlisted events, skips audit header, and reject
     totals: Record<string, number>;
     events: string[];
   };
-  expect(before.events).toHaveLength(11);
+  expect(before.events).toHaveLength(26);
   const prevDocx = before.totals.export_docx ?? 0;
 
   // Audit header must skip counting
@@ -204,9 +236,9 @@ test("settings and privacy disclose 11 anonymous events, toggle controls, and al
   await settingsAnalyticsSwitch.click();
   await expect(settingsAnalyticsSwitch).toHaveAttribute("aria-checked", "false");
 
-  // Privacy page discloses all 11 events, reflects toggle state, and states 20-record cap
+  // Privacy page discloses all allowlisted events, reflects toggle state, and states 20-record cap
   await page.goto("/privacy");
-  await expect(page.getByText("匿名功能使用次数统计（共 11 项）")).toBeVisible();
+  await expect(page.getByText("匿名功能使用次数统计（共 26 项）")).toBeVisible();
   await expect(page.getByText("export_docx")).toBeVisible();
   await expect(page.getByText("returning_day_active")).toBeVisible();
   await expect(page.getByText(/保留最近 20 条/).first()).toBeVisible();

@@ -23,8 +23,10 @@ import {
 } from "@/lib/copy";
 import { MAX_AI_REQUEST_RECORDS } from "@/lib/privacy";
 import { SITE_NAME, getStaticRouteLastModified } from "@/lib/site";
+import { WORKSPACE_EVENT_CATALOG } from "@/lib/workspaceEvents";
 
 const KEY_FEATURE_LIST = KEY_REQUIRED_FEATURES.map((f) => f.name).join("、");
+const EVENT_COUNT = WORKSPACE_EVENT_CATALOG.length;
 
 /**
  * /privacy（位于 (workspace) 根文档以彻底卸载第三方统计脚本）。
@@ -32,7 +34,7 @@ const KEY_FEATURE_LIST = KEY_REQUIRED_FEATURES.map((f) => f.name).join("、");
 export const metadata = seoPage({
   title: "隐私政策",
   description:
-    "Easy Resume 隐私政策：简历、投递看板与设置默认仅保存在当前浏览器，服务端不保存简历。支持查看 11 项可关闭的匿名次数统计公示与最近 20 条网络请求检查器。",
+    `Easy Resume 隐私政策：简历、投递看板与设置默认仅保存在当前浏览器，服务端不保存简历。支持查看 ${EVENT_COUNT} 项可关闭的匿名次数统计公示与最近 20 条网络请求检查器。`,
   path: "/privacy",
   ogDescription:
     "简历数据仅存当前浏览器，服务端不留存简历；公开分享支持自定义有效期与访问密码。可在线核对本机存储、匿名统计与每次外发请求。",
@@ -144,7 +146,7 @@ export default function PrivacyPage() {
             <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
               <li>
                 <strong className="text-foreground">功能使用次数匿名统计（可随时关闭）</strong>：
-                默认仅记录 11 项基础操作（如新建、导入、体检、导出、分享）的每日总次数，不收集简历正文、文档名、联系方式、IP 或个人信息。
+                默认仅记录 {EVENT_COUNT} 项白名单操作与来源归类（工作台基础操作、公开免费工具与匿名来源分类）的每日总次数，不收集简历正文、文档名、联系方式、原始网址、IP 或个人信息。
                 可在下方开关或{" "}
                 <Link href="/settings#analytics-setting" className="text-primary hover:underline">
                   设置页

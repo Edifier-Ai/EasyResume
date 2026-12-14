@@ -26,13 +26,15 @@ export function ContentHero({
   return (
     <div className="border-b border-border bg-muted/30">
       <div className="mx-auto max-w-3xl px-4 pb-10 pt-10 sm:pt-14">
-        <Link
-          href={back.href}
-          className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="size-3.5" /> {back.label}
-        </Link>
-        <Badge variant="secondary" className="mt-4">{badge}</Badge>
+        <div>
+          <Link
+            href={back.href}
+            className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="size-3.5" /> {back.label}
+          </Link>
+        </div>
+        <Badge variant="secondary" className="mt-3.5">{badge}</Badge>
         <h1 className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
         {desc ? <p className="mt-3 max-w-2xl leading-relaxed text-muted-foreground">{desc}</p> : null}
       </div>
@@ -85,6 +87,10 @@ function resolveBreadcrumbs(path: string, title: string): { name: string; path: 
     items.push({ name: "简历模板", path: "/resume-templates" });
   } else if (path.startsWith("/resume-examples/")) {
     items.push({ name: "简历范文", path: "/resume-examples" });
+  } else if (path.startsWith("/tools/")) {
+    items.push({ name: "免费工具箱", path: "/tools" });
+  } else if (path.startsWith("/compare/")) {
+    items.push({ name: "免费工具箱", path: "/tools" });
   }
   items.push({ name: title, path });
   return items;
@@ -142,8 +148,8 @@ export function Byline({
           <CalendarDays className="size-3.5" /> 更新于 {updated}
         </span>
         {method ? (
-          <span className="inline-flex flex-wrap items-center gap-1.5">
-            <FlaskConical className="size-3.5 shrink-0" />
+          <span className="inline-flex items-start gap-1.5">
+            <FlaskConical className="mt-0.5 size-3.5 shrink-0" />
             <span>{method}</span>
           </span>
         ) : null}
@@ -173,14 +179,30 @@ export function ContentCta({
           {buttonLabel} <ArrowRight className="size-4" />
         </Link>
       </Button>
-      <p className="mt-3 text-xs text-muted-foreground">
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-muted-foreground">
+        <Link href="/tools/resume-score" className="hover:text-foreground hover:underline">
+          免费简历打分
+        </Link>
+        <span aria-hidden>·</span>
+        <Link href="/tools/ats-pdf-checker" className="hover:text-foreground hover:underline">
+          ATS 文字层检测
+        </Link>
+        <span aria-hidden>·</span>
+        <Link href="/tools/jd-keyword-match" className="hover:text-foreground hover:underline">
+          JD 关键词匹配
+        </Link>
+        <span aria-hidden>·</span>
+        <Link href="/tools/resume-photo" className="hover:text-foreground hover:underline">
+          证件照换底
+        </Link>
+        <span aria-hidden>·</span>
         <Link
           href="/privacy"
           className="inline-flex items-center gap-1 hover:text-foreground hover:underline"
         >
-          <Lock className="size-3" aria-hidden /> 隐私与本地保存说明
+          <Lock className="size-3" aria-hidden /> 隐私说明
         </Link>
-      </p>
+      </div>
     </div>
   );
 }

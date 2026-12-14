@@ -37,14 +37,20 @@ export const SITE_KEYWORDS: string[] = [
   "免费在线简历制作",
   "在线简历制作",
   "免费简历模板",
+  "免费 Word 简历模板",
   "简历怎么写",
   "应届生简历",
+  "考研转春招简历",
   "简历范文",
   "简历体检",
   "AI 简历",
   "ATS 简历检查",
+  "简历 PDF 文字层检查",
+  "JD 关键词匹配",
+  "免费简历证件照换底",
   "简历导出 Word",
   "Easy Resume",
+  "AI 简历陪练",
 ];
 
 /** 组织/作者署名（GEO：内容页标注作者与审核者） */
@@ -52,13 +58,14 @@ export const SITE_AUTHOR = "Easy Resume 团队";
 
 /** 产品公开案例与作者背景，用于自然来源说明，不作为交换外链。 */
 export const SITE_PROJECT_STORY_URL = "https://summer2077.com/projects/easy-resume/";
+export const SITE_REPO_URL = "https://github.com/Edifier-Ai/EasyResume";
 
 /**
  * 动态内容集合的实际内容更新时间。
  * 仅在模板/示例正文发生实质变化时更新；不要使用构建时间冒充页面更新时间。
  */
 export const TEMPLATE_CONTENT_LAST_MODIFIED = "2026-12-13";
-export const EXAMPLE_CONTENT_LAST_MODIFIED = "2026-12-13";
+export const EXAMPLE_CONTENT_LAST_MODIFIED = "2026-12-14";
 
 export type PublicStaticRoute = {
   path: string;
@@ -74,12 +81,19 @@ export type PublicStaticRoute = {
  */
 export const PUBLIC_STATIC_ROUTES: PublicStaticRoute[] = [
   { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-12-13" },
+  { path: "/tools", changeFrequency: "weekly", priority: 0.9, lastModified: "2026-12-14" },
+  { path: "/tools/resume-score", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-14" },
+  { path: "/tools/ats-pdf-checker", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-14" },
+  { path: "/tools/jd-keyword-match", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-14" },
+  { path: "/tools/resume-photo", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-14" },
+  { path: "/tools/word-resume", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-14" },
+  { path: "/compare/free-resume-builders", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-14" },
   { path: "/resume-builder", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-13" },
   { path: "/ai-resume-review", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-13" },
   { path: "/ats-resume-check", changeFrequency: "monthly", priority: 0.9, lastModified: "2026-12-13" },
   { path: "/resume-templates", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-13" },
-  { path: "/resume-examples", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
-  { path: "/guides", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-12-13" },
+  { path: "/resume-examples", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-12-14" },
+  { path: "/guides", changeFrequency: "weekly", priority: 0.8, lastModified: "2026-12-14" },
   { path: "/guides/work-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
   { path: "/guides/project-experience", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
   { path: "/guides/quantify-achievements", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
@@ -89,7 +103,7 @@ export const PUBLIC_STATIC_ROUTES: PublicStaticRoute[] = [
   { path: "/guides/one-page-resume", changeFrequency: "monthly", priority: 0.7, lastModified: "2026-12-13" },
   { path: "/methodology/resume-checkup", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-13" },
   { path: "/methodology/six-second-screening", changeFrequency: "monthly", priority: 0.6, lastModified: "2026-12-13" },
-  { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-12-13" },
+  { path: "/privacy", changeFrequency: "yearly", priority: 0.3, lastModified: "2026-12-14" },
 ];
 
 /** 按静态路由读取与 sitemap 完全一致的内容更新时间（单一事实来源） */

@@ -7,16 +7,14 @@ import {
 } from "@/lib/site";
 import { TEMPLATE_DETAILS } from "@/lib/content/templates";
 import { RESUME_EXAMPLES } from "@/lib/content/examples";
+import { EXTRA_GUIDES, EXTRA_GUIDE_LAST_MODIFIED } from "@/lib/content/extraGuides";
 
 /**
  * sitemap.xml（SEO §robots 与 sitemap）。
  *
- * 只收录「公开获客页」：首页、各主题内容页、每套模板页、每个示例页、隐私页。
- * 私密路由（/dashboard /editor /settings /r）一律不收录——它们还应配合页面级
- * noindex（见各页 metadata），从索引层面彻底排除。
- *
- * lastModified 来自人工维护的实际内容更新时间，不使用构建期时间；否则每次发布都会
- * 向搜索引擎错误宣告全站内容已更新。
+ * 只收录公开获客页：首页、免费工具页、选型对比页、核心专题页、12 套模板页、
+ * 30 份岗位范文页、17 篇写作指南页与隐私页。私密路由（/dashboard /editor /settings /r）
+ * 一律不收录，并配合页面级 noindex。
  */
 export default function sitemap(): MetadataRoute.Sitemap {
   const staticEntries: MetadataRoute.Sitemap = PUBLIC_STATIC_ROUTES.map((r) => ({
@@ -37,8 +35,20 @@ export default function sitemap(): MetadataRoute.Sitemap {
     url: `${SITE_URL}/resume-examples/${e.slug}`,
     lastModified: EXAMPLE_CONTENT_LAST_MODIFIED,
     changeFrequency: "monthly",
-    priority: 0.6,
+    priority: 0.7,
   }));
 
-  return [...staticEntries, ...templateEntries, ...exampleEntries];
+  const extraGuideEntries: MetadataRoute.Sitemap = EXTRA_GUIDES.map((g) => ({
+    url: `${SITE_URL}/guides/${g.slug}`,
+    lastModified: EXTRA_GUIDE_LAST_MODIFIED,
+    changeFrequency: "monthly",
+    priority: 0.7,
+  }));
+
+  return [
+    ...staticEntries,
+    ...templateEntries,
+    ...exampleEntries,
+    ...extraGuideEntries,
+  ];
 }

@@ -4,13 +4,13 @@
 
 隐私优先（Local First）的 AI 简历陪练：编辑排版、12 套模板、本地七维体检与全格式无水印导出永久免费；按需配置个人 API 密钥（API Key）后可开启 5 种招聘视角首筛与深度陪练。
 
-**当前版本**：`v0.3.0` · **里程碑**：M1.5（自研编辑器 + 本地七维体检 + 5 种招聘视角首筛 + 深度体检 / 对话改写 / JD 语义分析 + 全格式导入导出 + 投递看板）
+**当前版本**：`v0.4.0` · **里程碑**：M1.6（76 页 SEO/GEO 公开矩阵 + 5 个纯本地免费求职小工具 + 30 份高频岗位范文 + 17 篇写作指南 + 渠道归因匿名计数）
 
 **文档索引**：[需求文档](docs/PRD-M1.md) · [文案规范](docs/copy-style-guide.md) · [生产部署手册](docs/deploy/README.md) · [统计基线](docs/deploy/analytics-baseline-2026-11-13.md)
 
 **生产地址**：<https://resume.esaylab.com>
 
-**公开内容**：[简历制作](https://resume.esaylab.com/resume-builder) · [12 套简历模板](https://resume.esaylab.com/resume-templates) · [简历范文](https://resume.esaylab.com/resume-examples) · [写作指南](https://resume.esaylab.com/guides) · [简历体检方法论](https://resume.esaylab.com/methodology/resume-checkup) · [六秒首筛方法论](https://resume.esaylab.com/methodology/six-second-screening) · [项目故事与赞助支持](https://summer2077.com/projects/easy-resume/)
+**公开内容**：[免费工具箱](https://resume.esaylab.com/tools) · [简历打分](https://resume.esaylab.com/tools/resume-score) · [ATS 文字层检测](https://resume.esaylab.com/tools/ats-pdf-checker) · [JD 关键词匹配](https://resume.esaylab.com/tools/jd-keyword-match) · [免费证件照换底](https://resume.esaylab.com/tools/resume-photo) · [免费 Word 简历](https://resume.esaylab.com/tools/word-resume) · [12 套简历模板](https://resume.esaylab.com/resume-templates) · [30 份岗位范文](https://resume.esaylab.com/resume-examples) · [17 篇写作指南](https://resume.esaylab.com/guides) · [选型对比](https://resume.esaylab.com/compare/free-resume-builders) · [项目故事与赞助支持](https://summer2077.com/projects/easy-resume/)
 
 ---
 
@@ -156,6 +156,12 @@ LLM_E2E_PROVIDER=deepseek LLM_E2E_API_KEY=sk-... pnpm test:llm
 ---
 
 ## 版本记录
+
+### v0.4.0（2026-12）
+
+- **独立免费求职工具矩阵**：新增 `/tools` 工具箱及 5 个纯浏览器本地工具落地页（`/tools/resume-score` 体检打分与脱敏成绩单 PNG 长图、`/tools/ats-pdf-checker` PDF 文字层解析检测、`/tools/jd-keyword-match` 岗位 JD 关键词匹配、`/tools/resume-photo` 证件照裁剪与一键换底、`/tools/word-resume` 免费无水印 Word 简历导出）及 `/compare/free-resume-builders` 选型对比页。
+- **程序化 SEO 扩容**：岗位简历范文由 5 份扩充至 30 份（五大职类分组与岗位 FAQ），写作指南由 7 篇扩充至 17 篇（覆盖考研转春招、PDF vs Word、免费无水印避坑、空窗期、暑期实习、国企网申等高频搜索场景），公开索引页由 34 页增至 76 页并新增 7 个 308 永久短链。
+- **GEO 与归因升级**：升级 `/llms.txt` 并新增 `/llms-full.txt` 完整机器可读知识库，增强 `robots.txt` AI 爬虫策略与 JSON-LD 实体信息；收紧动态路径校验拦截脏 URL，扩展匿名纯计数事件至 26 项（含白名单渠道归类与工具/工作台转化漏斗）并新增移动端复制网址发电脑引导条。
 
 ### v0.3.0（2026-12）
 

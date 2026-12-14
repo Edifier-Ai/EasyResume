@@ -10,6 +10,9 @@ export const PUBLIC_PAGE_VIEW_KEYS = [
   "resume-example",
   "guide",
   "methodology",
+  "tools",
+  "tool",
+  "compare",
 ] as const;
 
 export type PublicPageViewKey = (typeof PUBLIC_PAGE_VIEW_KEYS)[number];
@@ -25,7 +28,17 @@ const EXACT_PUBLIC_PAGES = new Map<string, PublicPageViewKey>([
   ["/resume-templates", "resume-templates"],
   ["/resume-examples", "resume-examples"],
   ["/guides", "guide"],
+  ["/tools", "tools"],
+  ["/compare/free-resume-builders", "compare"],
 ]);
+
+// 严格匹配小写 kebab-case slug，阻断外部括号黏连等非法 404 路径污染统计报表
+const VALID_SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const TEMPLATE_DETAIL_RE = new RegExp(`^/resume-templates/${VALID_SLUG}$`);
+const EXAMPLE_DETAIL_RE = new RegExp(`^/resume-examples/${VALID_SLUG}$`);
+const GUIDE_DETAIL_RE = new RegExp(`^/guides/${VALID_SLUG}$`);
+const METHODOLOGY_DETAIL_RE = new RegExp(`^/methodology/${VALID_SLUG}$`);
+const TOOL_DETAIL_RE = new RegExp(`^/tools/${VALID_SLUG}$`);
 
 /**
  * Map only marketing/content routes to fixed, non-sensitive metric names.
@@ -37,10 +50,11 @@ export function publicPageViewKey(pathname: string): PublicPageViewKey | null {
   const exact = EXACT_PUBLIC_PAGES.get(normalized);
   if (exact) return exact;
 
-  if (/^\/resume-templates\/[^/]+$/.test(normalized)) return "resume-template";
-  if (/^\/resume-examples\/[^/]+$/.test(normalized)) return "resume-example";
-  if (/^\/guides\/[^/]+$/.test(normalized)) return "guide";
-  if (/^\/methodology\/[^/]+$/.test(normalized)) return "methodology";
+  if (TEMPLATE_DETAIL_RE.test(normalized)) return "resume-template";
+  if (EXAMPLE_DETAIL_RE.test(normalized)) return "resume-example";
+  if (GUIDE_DETAIL_RE.test(normalized)) return "guide";
+  if (METHODOLOGY_DETAIL_RE.test(normalized)) return "methodology";
+  if (TOOL_DETAIL_RE.test(normalized)) return "tool";
   return null;
 }
 

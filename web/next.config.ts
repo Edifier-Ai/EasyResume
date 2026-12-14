@@ -139,6 +139,13 @@ const nextConfig: NextConfig = {
       { source: "/examples", destination: "/resume-examples", permanent: true },
       { source: "/example", destination: "/resume-examples", permanent: true },
       { source: "/guide", destination: "/guides", permanent: true },
+      { source: "/tool", destination: "/tools", permanent: true },
+      { source: "/score", destination: "/tools/resume-score", permanent: true },
+      { source: "/ats", destination: "/tools/ats-pdf-checker", permanent: true },
+      { source: "/jd", destination: "/tools/jd-keyword-match", permanent: true },
+      { source: "/photo", destination: "/tools/resume-photo", permanent: true },
+      { source: "/word", destination: "/tools/word-resume", permanent: true },
+      { source: "/compare", destination: "/compare/free-resume-builders", permanent: true },
     ];
   },
   async headers() {

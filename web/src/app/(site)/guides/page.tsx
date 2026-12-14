@@ -9,18 +9,28 @@ import {
   RefreshCw,
   Ruler,
 } from "lucide-react";
-import { Byline, ContentCta, ContentHero, Tldr } from "@/components/content/ContentPage";
+import { Byline, ContentCta, ContentHero, SectionTitle, Tldr } from "@/components/content/ContentPage";
+import { MobileHandoverBar } from "@/components/tools/MobileHandoverBar";
+import { EXTRA_GUIDES } from "@/lib/content/extraGuides";
 import { JsonLd, itemListJsonLd } from "@/lib/jsonld";
 import { seoPage } from "@/lib/seo";
 import { getStaticRouteLastModified } from "@/lib/site";
 
 export const metadata = seoPage({
-  title: "简历怎么写：应届校招、社招与转行写作指南",
+  title: "简历怎么写：应届校招、社招、考研转春招与转行写作指南（17 篇）",
   description:
-    "Easy Resume 简历写作指南：覆盖应届生无实习简历、跨行转岗、网申 ATS 关键词匹配、一页纸内容删减、工作经历、项目经历与成果量化 7 个高频场景，附前后改写对比。",
+    "Easy Resume 简历写作指南：系统覆盖应届生无实习、考研转春招、暑期实习、跨行转岗、PDF 与 Word 格式选择、网申 ATS 关键词、空窗期、证件照与成果量化等 17 个高频求职场景。",
   path: "/guides",
-  ogDescription: "覆盖应届校招、转行、ATS 关键词与成果量化的 7 篇实操简历写作指南。",
-  keywords: ["简历怎么写", "简历写作指南", "应届生简历怎么写", "转行简历怎么写", "ATS 简历关键词"],
+  ogDescription: "覆盖校招、春招、社招、转行与网申避坑的 17 篇实操简历写作指南。",
+  keywords: [
+    "简历怎么写",
+    "简历写作指南",
+    "应届生简历怎么写",
+    "考研转春招简历",
+    "转行简历怎么写",
+    "ATS 简历关键词",
+    "简历发 PDF 还是 Word",
+  ],
 });
 
 const GUIDES = [
@@ -81,12 +91,19 @@ export default function GuidesPage() {
     <div>
       <JsonLd
         data={itemListJsonLd({
-          name: "简历写作指南：7 个高频难题实操拆解",
-          items: GUIDES.map((g) => ({
-            name: g.title,
-            path: g.href,
-            description: g.desc,
-          })),
+          name: "简历写作指南：高频求职难题实操拆解",
+          items: [
+            ...GUIDES.map((g) => ({
+              name: g.title,
+              path: g.href,
+              description: g.desc,
+            })),
+            ...EXTRA_GUIDES.map((g) => ({
+              name: g.title,
+              path: `/guides/${g.slug}`,
+              description: g.description,
+            })),
+          ],
         })}
       />
       <ContentHero
@@ -130,6 +147,36 @@ export default function GuidesPage() {
             </Link>
           ))}
         </div>
+
+        <section className="space-y-4">
+          <SectionTitle>更多高频求职场景与投递指南（{EXTRA_GUIDES.length} 篇）</SectionTitle>
+          <div className="grid gap-3.5 sm:grid-cols-2">
+            {EXTRA_GUIDES.map((guide) => (
+              <Link
+                key={guide.slug}
+                href={`/guides/${guide.slug}`}
+                className="group flex flex-col rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/45 hover:bg-muted/25"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-muted-foreground">
+                    {guide.intent}
+                  </span>
+                </div>
+                <h3 className="mt-3 text-base font-semibold tracking-tight group-hover:text-primary">
+                  {guide.shortTitle}
+                </h3>
+                <p className="mt-1.5 flex-1 text-xs leading-relaxed text-muted-foreground">
+                  {guide.description}
+                </p>
+                <span className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-primary">
+                  阅读实操拆解 <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
+                </span>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <MobileHandoverBar path="/guides" />
 
         <aside className="rounded-xl border border-border bg-muted/40 p-5 text-sm leading-relaxed text-muted-foreground">
           <strong className="text-foreground">真实性底线：</strong>

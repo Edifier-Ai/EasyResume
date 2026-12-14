@@ -574,7 +574,7 @@ export function PrivacyClient({ embedded = false }: { embedded?: boolean }) {
               </p>
               <p>
                 <span className="font-medium text-foreground">2. 功能次数统计：</span>
-                仅记录 11 项基础操作次数，不含简历正文与个人信息；关闭上方开关即停止发送。
+                仅记录 {WORKSPACE_EVENT_CATALOG.length} 项白名单操作与匿名来源归类次数，不含简历正文与个人信息；关闭上方开关即停止发送。
               </p>
               <p>
                 <span className="font-medium text-foreground">3. GitHub 贡献图（可选）：</span>

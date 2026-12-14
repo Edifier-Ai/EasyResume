@@ -12,6 +12,8 @@ import {
   RelatedLinks,
 } from "@/components/content/ContentPage";
 import { Button } from "@/components/ui/button";
+import { MobileHandoverBar } from "@/components/tools/MobileHandoverBar";
+import { JsonLd, faqPageJsonLd } from "@/lib/jsonld";
 import { RESUME_EXAMPLES, getResumeExample } from "@/lib/content/examples";
 import { EXAMPLE_CONTENT_LAST_MODIFIED } from "@/lib/site";
 
@@ -46,8 +48,31 @@ export default async function ResumeExampleDetailPage({
   const e = getResumeExample(role);
   if (!e) notFound();
 
-  const others = RESUME_EXAMPLES.filter((x) => x.slug !== e.slug).slice(0, 3);
+  const sameCategory = RESUME_EXAMPLES.filter(
+    (x) => x.slug !== e.slug && x.category === e.category
+  );
+  const crossCategory = RESUME_EXAMPLES.filter(
+    (x) => x.slug !== e.slug && x.category !== e.category
+  );
+  const others = [...sameCategory, ...crossCategory].slice(0, 6);
   const dashboardHref = `/dashboard?example=${e.slug}`;
+  const isCampusEduFirst =
+    e.slug === "fresh-graduate" ||
+    e.slug === "postgrad-spring-job" ||
+    e.slug === "summer-intern" ||
+    e.slug === "banking-finance" ||
+    e.slug === "soe-civil-service";
+
+  const roleFaqs = [
+    {
+      q: `${e.title}简历应该重点写哪些内容？`,
+      a: e.tldr,
+    },
+    {
+      q: `${e.title}简历适合套用哪类免费模板与导出格式？`,
+      a: `投递企业官网网申系统建议优先使用经典单栏、极简或典雅等 ATS 低风险单栏模板，确保导出 PDF 具备真实可复制文字层；若招聘方要求 Word 附件，可直接免费无水印导出 .docx 版本。`,
+    },
+  ];
 
   const educationBlock = e.education && e.education.length > 0 ? (
     <section className="space-y-4">
@@ -87,6 +112,7 @@ export default async function ResumeExampleDetailPage({
 
   return (
     <div>
+      <JsonLd data={faqPageJsonLd(roleFaqs)} />
       {/* 页头 */}
       <div className="border-b border-border bg-muted/30">
         <div className="mx-auto max-w-3xl px-4 pb-10 pt-10 sm:pt-14">
@@ -154,14 +180,14 @@ export default async function ResumeExampleDetailPage({
           </blockquote>
         </section>
 
-        {/* 应届生范文将教育背景置顶展示 */}
-        {e.slug === "fresh-graduate" ? educationBlock : null}
+        {/* 校招/实习/金融/国企范文将教育背景置顶展示 */}
+        {isCampusEduFirst ? educationBlock : null}
 
         {/* 工作/实习经历 */}
         <section className="space-y-4">
           <SectionTitle>
             <span className="inline-flex items-center gap-2">
-              <Briefcase className="size-5 text-primary" /> {e.slug === "fresh-graduate" ? "实习经历" : "工作经历"}
+              <Briefcase className="size-5 text-primary" /> {isCampusEduFirst ? "实习与实践经历" : "工作经历"}
             </span>
           </SectionTitle>
           <div className="space-y-4">
@@ -212,8 +238,8 @@ export default async function ResumeExampleDetailPage({
           </div>
         </section>
 
-        {/* 非应届生范文将教育背景放在项目经历之后 */}
-        {e.slug !== "fresh-graduate" ? educationBlock : null}
+        {/* 非校招置顶范文将教育背景放在项目经历之后 */}
+        {!isCampusEduFirst ? educationBlock : null}
 
         {/* 技能 */}
         <section className="space-y-3">
@@ -232,7 +258,19 @@ export default async function ResumeExampleDetailPage({
         </section>
 
         <section className="space-y-3">
-          <SectionTitle>其他岗位简历范文</SectionTitle>
+          <SectionTitle>{e.title}简历常见问题</SectionTitle>
+          <div className="space-y-2.5">
+            {roleFaqs.map((item) => (
+              <div key={item.q} className="rounded-xl border border-border bg-card p-4">
+                <h3 className="text-sm font-semibold">{item.q}</h3>
+                <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{item.a}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="space-y-3">
+          <SectionTitle>相关岗位简历范文</SectionTitle>
           <ul className="grid gap-2.5 sm:grid-cols-3">
             {others.map((o) => (
               <li key={o.slug}>
@@ -248,6 +286,8 @@ export default async function ResumeExampleDetailPage({
           </ul>
         </section>
 
+        <MobileHandoverBar path={`/resume-examples/${e.slug}`} />
+
         <ContentCta
           title={`套用这份${e.title}范文在线改写`}
           href={dashboardHref}
@@ -256,10 +296,10 @@ export default async function ResumeExampleDetailPage({
 
         <RelatedLinks
           links={[
-            { href: "/resume-examples", label: "各岗位完整简历范文参考" },
-            { href: "/guides/quantify-achievements", label: "简历没有数据怎么写：6 种量化方法" },
-            { href: "/guides/work-experience", label: "简历工作经历怎么写" },
-            { href: "/resume-templates", label: "12 套免费简历模板" },
+            { href: "/tools/jd-keyword-match", label: "免费核对你的简历与目标岗位 JD 关键词匹配度" },
+            { href: "/tools/resume-score", label: "免费在线简历体检与打分" },
+            { href: "/resume-examples", label: `查看全部 ${RESUME_EXAMPLES.length} 份岗位简历范文` },
+            { href: "/tools/word-resume", label: "免费无水印 Word（DOCX）简历模板" },
           ]}
         />
       </div>

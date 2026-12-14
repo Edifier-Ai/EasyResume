@@ -39,13 +39,16 @@ export const FAQS: { q: string; a: string }[] = [
 
 export function Faq() {
   return (
-    <section id="faq" className="mx-auto max-w-3xl px-4 py-16 sm:py-20">
-      {/* FAQPage JSON-LD：富摘要（与 SSR 文本一致，mainEntity 由 FAQS 生成） */}
-      <JsonLd data={faqPageJsonLd(FAQS)} />
-      <div className="animate-enter-fade-up text-center">
-        <h2 className="text-3xl font-bold tracking-tight">常见问题</h2>
+    <section id="faq" className="border-t border-border/80">
+      <div className="mx-auto max-w-3xl px-4 py-16 sm:py-24">
+        {/* FAQPage JSON-LD：富摘要（与 SSR 文本一致，mainEntity 由 FAQS 生成） */}
+        <JsonLd data={faqPageJsonLd(FAQS)} />
+        <div className="animate-enter-fade-up text-center">
+          <p className="text-xs font-semibold tracking-wider text-primary">常见疑问</p>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">常见问题</h2>
+        </div>
+        <FaqList faqs={FAQS} />
       </div>
-      <FaqList faqs={FAQS} />
     </section>
   );
 }
