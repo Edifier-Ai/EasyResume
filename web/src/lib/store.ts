@@ -37,6 +37,10 @@ import {
   saveResumeJdText,
   saveUndoHistory,
 } from "./db";
+import {
+  trackEditorFirstEditOnce,
+  trackEditorSavedOnce,
+} from "./workspaceEvents";
 
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 export type SaveErrorReason = "quota" | "unavailable" | "conflict" | null;
@@ -282,6 +286,7 @@ export const useEditor = create<EditorState>()((set, get) => {
           expectedStoredVersion: expected,
           force: opts?.force,
         });
+        void trackEditorSavedOnce();
         broadcastSaved(snapshot.id, snapshot.meta.version);
         const cur = get();
         if (cur.resume?.id === snapshot.id) {
@@ -370,6 +375,7 @@ export const useEditor = create<EditorState>()((set, get) => {
     };
     const newPast = [...past, resume].slice(-HISTORY_LIMIT);
     set({ resume: next, past: newPast, future: [], _lastEditKey: null });
+    void trackEditorFirstEditOnce();
     scheduleSave();
   };
 
@@ -397,6 +403,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         _lastEditAt: now,
       });
     }
+    void trackEditorFirstEditOnce();
     scheduleSave();
   };
 
@@ -1055,6 +1062,7 @@ export const useEditor = create<EditorState>()((set, get) => {
         version: next.meta.version + 1,
       };
       set({ resume: next, _lastEditKey: null });
+      void trackEditorFirstEditOnce();
       scheduleSave();
     },
 

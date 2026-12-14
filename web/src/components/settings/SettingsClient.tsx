@@ -817,7 +817,9 @@ export function SettingsClient() {
               />
             </div>
             <p className="text-xs text-muted-foreground">
-              仅记录 {WORKSPACE_EVENT_CATALOG.length} 项白名单操作与匿名来源归类次数，不含简历内容与个人信息；关闭后立即生效，且遵循浏览器「请勿追踪」设置。{" "}
+              仅记录 {WORKSPACE_EVENT_CATALOG.length} 项白名单操作、脱敏路径与编辑器可见停留时长（经同源{" "}
+              <code className="rounded bg-muted px-1">/api/events</code> 与{" "}
+              <code className="rounded bg-muted px-1">/_ph</code> 上报，已关闭录屏与自动表单捕获），不含简历内容与个人信息；关闭后立即生效，且遵循浏览器「请勿追踪」设置。{" "}
               <Link
                 href="/privacy#analytics-catalog"
                 className="inline-flex items-center gap-1 text-primary hover:underline"

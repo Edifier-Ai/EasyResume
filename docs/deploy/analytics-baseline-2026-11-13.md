@@ -100,3 +100,18 @@ python3 /opt/easy-resume/ops/traffic-baseline.py --since '<ISO8601 baseline>'
 3. **白名单渠道来源归类（新增 8 项，每会话首访计 1 次，不上传原始网址或搜索词）**：`src_baidu`、`src_bing`、`src_google`、`src_ai_search`、`src_xhs`、`src_zhihu`、`src_bilibili`、`src_community`。
 
 同时将 `publicPageViewKey()` 的动态路径校验收紧为严格小写 kebab-case（`^[a-z0-9]+(?:-[a-z0-9]+)*$`），拦截类似 `/resume-examples/operations)` 的非法 404 路径污染百度统计与同源计数。
+
+---
+
+## 2026-12-14 修订（二）：全站接入 PostHog EU 同源反代与编辑器漏斗补齐（共 38 项白名单事件）
+
+在保留中文公开页百度统计（不进入工作台与英文站）和同源 `/api/events` 计数的基础上，新增全站 **PostHog EU（经本站 `/_ph` Nginx 同源反代）** 产品行为与漏斗统计，覆盖 `resume.esaylab.com` 与 `en.esaylab.com` 的公开页及工作台：
+
+1. **同源反代与隐私边界**：
+   - Nginx 在中英文双站均挂载 `/_ph/static/`（转发至 `https://eu-assets.i.posthog.com/static/`）与 `/_ph/`（转发至 `https://eu.i.posthog.com/`），透传 `X-Real-IP` / `X-Forwarded-For` 以还原国内与海外访客地区。
+   - PostHog SDK 随前端构建打包，禁用 `autocapture`、禁用录屏（`disable_session_recording: true`）、禁用外部脚本拉取（`disable_external_dependency_loading: true`）、禁用自动 PV。
+   - 页面上报仅发送脱敏路径（`/editor/<id>` 归一化为 `/editor`，`/r/<code>` 归一化为 `/r/[code]`，不带查询参数与原始 referrer）；与 `/settings` 统计开关及 DNT 实时联动。
+2. **新增 7 项编辑器深度行为与停留里程碑事件（同步写入 `/api/events` 白名单与 `/privacy` 清单）**：
+   - `editor_opened`、`editor_first_edit`、`editor_saved`、`editor_stay_1m`、`editor_stay_5m`、`editor_stay_15m`、`editor_exported_session`。
+   - PostHog 额外接收 `export_completed`（含 `format: pdf|docx|json|md`）与 `editor_engagement`（前台可见有效停留秒数 `visible_seconds`、`segment_seconds` 及分档 `bucket`）。
+3. **修复漏报**：补齐 `HomeClient.tsx` 中通过 `?example=`、`?from=try`、`?template=` 自动建稿与复制简历时的 `resume_created` 上报，以及英文站编辑器的编辑、保存、JSON 导出与停留时长追踪。

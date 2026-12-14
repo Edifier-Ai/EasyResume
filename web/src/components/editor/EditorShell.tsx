@@ -29,6 +29,7 @@ import { PreviewPane } from "@/components/preview/PreviewPane";
 import { FadeIn, scoreTextColor } from "@/components/shared/Animated";
 import { Button } from "@/components/ui/button";
 import { findTiptapEditor } from "./tiptapRegistry";
+import { useEditorEngagementTracking } from "./useEditorEngagementTracking";
 import { getStorageMode, subscribeStorageMode } from "@/lib/db";
 import { exportResumeJSON } from "@/lib/export";
 import { isPositiveNote } from "@/lib/checkup/engine";
@@ -104,6 +105,7 @@ export function EditorShell() {
 
   // 顶层维护实时体检、编辑区原文建议同步与历史分数快照，避免切换预览页签导致失步
   const liveCheckup = useLiveCheckup(resume);
+  useEditorEngagementTracking(resume?.id ?? null);
 
   const quickCheckup = useMemo(() => {
     const report = liveCheckup.report;

@@ -5,6 +5,8 @@ test("local and automated checks do not send production analytics", async ({ pag
   page.on("request", (request) => {
     if (
       request.url().includes("hm.baidu.com") ||
+      request.url().includes("posthog.com") ||
+      request.url().includes("/_ph/") ||
       request.url().includes("/api/page-view/") ||
       request.url().includes("/api/events")
     ) {

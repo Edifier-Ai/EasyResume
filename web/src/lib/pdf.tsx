@@ -31,7 +31,10 @@ import {
   resumeFileName,
 } from "./export";
 import { extractPdfTextFromData } from "./pdfExtract";
-import { trackWorkspaceEvent } from "./workspaceEvents";
+import {
+  trackEditorExportedSessionOnce,
+  trackWorkspaceEvent,
+} from "./workspaceEvents";
 import {
   fetchGithubContributions,
   type ContributionWeeks,
@@ -1229,6 +1232,7 @@ export async function exportResumePDF(resume: Resume): Promise<PdfExportResult> 
   const generated = await generateResumePdfBlob(resume);
   downloadBlob(generated.blob, generated.filename, "application/pdf");
   void trackWorkspaceEvent("export_pdf");
+  void trackEditorExportedSessionOnce();
   return {
     pageCount: generated.pageCount,
     fittedToOnePage: generated.fittedToOnePage,

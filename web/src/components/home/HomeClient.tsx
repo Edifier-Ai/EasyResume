@@ -303,6 +303,7 @@ export function HomeClient() {
           if (example) {
             const draft = buildResumeFromExample(example, chosenTemplate);
             await saveResume(draft);
+            void trackWorkspaceEvent("resume_created", { entry: "example" });
             openResume(draft, true);
             return;
           }
@@ -334,6 +335,7 @@ export function HomeClient() {
               );
             }
             await saveResume(draft);
+            void trackWorkspaceEvent("resume_created", { entry: "try" });
             openResume(draft, true);
             return;
           }
@@ -346,6 +348,7 @@ export function HomeClient() {
           }
           const draft = createResume(templateParam);
           await saveResume(draft);
+          void trackWorkspaceEvent("resume_created", { entry: "template" });
           openResume(draft, true);
         }
       } catch (err) {
@@ -508,6 +511,7 @@ export function HomeClient() {
         },
       };
       await saveResume(copy);
+      void trackWorkspaceEvent("resume_created", { entry: "duplicate" });
       toast.success("已复制简历（仅修改文档名，不影响简历抬头姓名）");
       bumpReload();
     } catch (err) {

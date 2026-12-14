@@ -128,7 +128,7 @@ test("POST /api/events counts allowlisted events, skips audit header, and reject
     totals: Record<string, number>;
     events: string[];
   };
-  expect(before.events).toHaveLength(31);
+  expect(before.events).toHaveLength(38);
   const prevDocx = before.totals.export_docx ?? 0;
 
   // Audit header must skip counting
@@ -238,7 +238,8 @@ test("settings and privacy disclose 11 anonymous events, toggle controls, and al
 
   // Privacy page discloses all allowlisted events, reflects toggle state, and states 20-record cap
   await page.goto("/privacy");
-  await expect(page.getByText("匿名功能使用次数统计（共 31 项）")).toBeVisible();
+  await expect(page.getByText("匿名功能使用次数统计（共 38 项）")).toBeVisible();
+  await expect(page.getByText("editor_first_edit")).toBeVisible();
   await expect(page.getByText("export_docx")).toBeVisible();
   await expect(page.getByText("returning_day_active")).toBeVisible();
   await expect(page.getByText(/保留最近 20 条/).first()).toBeVisible();

@@ -4,6 +4,11 @@ export const ANALYTICS_ORIGIN = "https://resume.esaylab.com";
 export const GLOBAL_ANALYTICS_ORIGIN = "https://en.esaylab.com";
 const PUBLIC_ANALYTICS_ORIGINS = new Set([ANALYTICS_ORIGIN, GLOBAL_ANALYTICS_ORIGIN]);
 export const BAIDU_SCRIPT_URL = "https://hm.baidu.com/hm.js?18a36571df3afce699ade1dab6d3b8c1";
+export const POSTHOG_PROJECT_KEY =
+  process.env.NEXT_PUBLIC_POSTHOG_KEY?.trim() ||
+  "phc_vbxNSjUTjoPcr73soyBSeBsdADDFSHjQ5EJwwi85XmBm";
+export const POSTHOG_API_HOST = process.env.NEXT_PUBLIC_POSTHOG_HOST?.trim() || "/_ph";
+export const POSTHOG_UI_HOST = "https://eu.posthog.com";
 
 const SENSITIVE_QUERY_KEYS = new Set([
   "apikey",
@@ -99,4 +104,45 @@ export function evaluateWorkspaceEventPolicy(input: {
     return { allowed: false, reason: "audit_or_sensitive_query" };
   }
   return { allowed: true };
+}
+
+export function resolveAnalyticsSite(origin: string): "zh" | "en" {
+  return origin === GLOBAL_ANALYTICS_ORIGIN ? "en" : "zh";
+}
+
+/** 归一化私密动态段，避免向 PostHog 发送本地简历 ID 或分享访问令牌。 */
+export function sanitizePostHogPathname(pathname: string): string {
+  const trimmed = pathname.trim();
+  if (!trimmed || trimmed === "/") return "/";
+  const normalized = trimmed.replace(/\/+$/, "") || "/";
+  if (normalized === "/editor" || normalized.startsWith("/editor/")) {
+    return "/editor";
+  }
+  if (normalized === "/r" || normalized.startsWith("/r/")) {
+    return "/r/[code]";
+  }
+  return normalized;
+}
+
+/**
+ * 全站 PostHog（经本站 /_ph 同源反代至 PostHog EU）启用判定：
+ * 仅在正式生产域名生效，受用户设置开关、DNT、webdriver 与审计查询参数控制。
+ */
+export function canLoadPostHog(input: {
+  production: boolean;
+  origin: string;
+  search: string;
+  automated: boolean;
+  doNotTrack: string | null | undefined;
+  analyticsEnabled: boolean;
+}): boolean {
+  if (!input.production || !PUBLIC_ANALYTICS_ORIGINS.has(input.origin)) {
+    return false;
+  }
+  return evaluateWorkspaceEventPolicy({
+    analyticsEnabled: input.analyticsEnabled,
+    automated: input.automated,
+    doNotTrack: input.doNotTrack,
+    search: input.search,
+  }).allowed;
 }

@@ -2,7 +2,10 @@ import type { Resume } from "./types";
 import { htmlToLines } from "./richtext";
 import { migrateResume } from "./schema";
 import { parseExternalResume, redactResumeSecrets } from "./backup";
-import { trackWorkspaceEvent } from "./workspaceEvents";
+import {
+  trackEditorExportedSessionOnce,
+  trackWorkspaceEvent,
+} from "./workspaceEvents";
 
 const INVALID_FILENAME_CHARS = /[<>:"/\\|?*\u0000-\u001f]+/g;
 
@@ -74,6 +77,7 @@ export function exportResumeJSON(resume: Resume) {
   });
   downloadBlob(blob, resumeFileName(resume, "json"), "application/json;charset=utf-8");
   void trackWorkspaceEvent("export_json");
+  void trackEditorExportedSessionOnce();
 }
 
 /** 构造 ATS / 纯文本结构化阅读视图（用于 Markdown 导出与 ATS 文本层回退） */
@@ -174,6 +178,7 @@ export function exportResumeMarkdown(resume: Resume) {
   const blob = new Blob([lines.join("\n")], { type: "text/markdown;charset=utf-8" });
   downloadBlob(blob, resumeFileName(resume, "md"), "text/markdown;charset=utf-8");
   void trackWorkspaceEvent("export_md");
+  void trackEditorExportedSessionOnce();
 }
 
 /** 导出标准无水印 Word（.docx）文档 */
@@ -187,6 +192,7 @@ export async function exportResumeDocx(resume: Resume): Promise<{ filename: stri
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   );
   void trackWorkspaceEvent("export_docx");
+  void trackEditorExportedSessionOnce();
   return { filename, bytes: blob.size };
 }
 

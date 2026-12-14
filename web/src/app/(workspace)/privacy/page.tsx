@@ -145,8 +145,11 @@ export default function PrivacyPage() {
             </h2>
             <ul className="mt-3 list-disc space-y-1.5 pl-5 leading-relaxed text-muted-foreground">
               <li>
-                <strong className="text-foreground">功能使用次数匿名统计（可随时关闭）</strong>：
-                默认仅记录 {EVENT_COUNT} 项白名单操作与来源归类（工作台基础操作、公开免费工具与匿名来源分类）的每日总次数，不收集简历正文、文档名、联系方式、原始网址、IP 或个人信息。
+                <strong className="text-foreground">全站匿名功能与漏斗统计（可随时关闭）</strong>：
+                默认经同源路径 <code className="rounded bg-muted px-1">/api/events</code> 与{" "}
+                <code className="rounded bg-muted px-1">/_ph</code>（转发至 PostHog EU）记录{" "}
+                {EVENT_COUNT} 项白名单操作、脱敏路径（不含简历 ID 与分享口令）及编辑器前台可见停留时长；
+                已禁用录屏与自动点击/表单捕获，不收集简历正文、文档名、联系方式或个人资料。
                 可在下方开关或{" "}
                 <Link href="/settings#analytics-setting" className="text-primary hover:underline">
                   设置页
@@ -154,8 +157,8 @@ export default function PrivacyPage() {
                 一键关闭，并自动遵循浏览器「请勿追踪」设置。
               </li>
               <li>
-                <strong className="text-foreground">公开内容页访问统计</strong>：
-                仅在首页、模板库与写作指南等公开阅读页运行；进入我的简历、编辑器、设置、分享页或本页时会彻底卸载第三方统计脚本。
+                <strong className="text-foreground">公开内容页百度统计</strong>：
+                仅在中文首页、模板库与写作指南等公开阅读页运行；进入我的简历、编辑器、设置、分享页或本页时会彻底卸载百度统计脚本。
               </li>
               <li>
                 <strong className="text-foreground">GitHub 公开贡献图（可选）</strong>：

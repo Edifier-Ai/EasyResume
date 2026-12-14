@@ -24,7 +24,13 @@ import {
   type EnResumeData,
   type EnTemplateId,
 } from "@/lib/enBuilderExport";
-import { trackWorkspaceEvent } from "@/lib/workspaceEvents";
+import { useEditorEngagementTracking } from "@/components/editor/useEditorEngagementTracking";
+import {
+  trackEditorExportedSessionOnce,
+  trackEditorFirstEditOnce,
+  trackEditorSavedOnce,
+  trackWorkspaceEvent,
+} from "@/lib/workspaceEvents";
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "er:en-resume-v1";
@@ -251,6 +257,8 @@ function splitBullets(raw: string): string[] {
 
 export function EnResumeBuilderClient({ initialPreset }: { initialPreset?: string }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const initialSavedRef = useRef(false);
+  useEditorEngagementTracking("en-builder");
   const [data, setData] = useState<EnResumeData>(() => {
     if (initialPreset && EN_BUILDER_PRESETS[initialPreset]) {
       return EN_BUILDER_PRESETS[initialPreset].data;
@@ -289,6 +297,12 @@ export function EnResumeBuilderClient({ initialPreset }: { initialPreset?: strin
     if (!hydrated) return;
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      if (initialSavedRef.current) {
+        void trackEditorFirstEditOnce();
+        void trackEditorSavedOnce();
+      } else {
+        initialSavedRef.current = true;
+      }
     } catch {
       // Ignore quota errors
     }
@@ -301,8 +315,9 @@ export function EnResumeBuilderClient({ initialPreset }: { initialPreset?: strin
     setStatusMessage(null);
     try {
       await exportEnResumePdf(data);
-      void trackWorkspaceEvent("en_builder_exported");
+      void trackWorkspaceEvent("en_builder_exported", { format: "pdf" });
       void trackWorkspaceEvent("export_pdf");
+      void trackEditorExportedSessionOnce();
       setStatusMessage("Exported selectable-text ATS PDF (watermark-free).");
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : "PDF export failed.");
@@ -316,8 +331,9 @@ export function EnResumeBuilderClient({ initialPreset }: { initialPreset?: strin
     setStatusMessage(null);
     try {
       await exportEnResumeDocx(data);
-      void trackWorkspaceEvent("en_builder_exported");
+      void trackWorkspaceEvent("en_builder_exported", { format: "docx" });
       void trackWorkspaceEvent("export_docx");
+      void trackEditorExportedSessionOnce();
       setStatusMessage("Exported editable Word (.docx) resume (watermark-free).");
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : "DOCX export failed.");
@@ -336,6 +352,8 @@ export function EnResumeBuilderClient({ initialPreset }: { initialPreset?: strin
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void trackWorkspaceEvent("export_json");
+    void trackEditorExportedSessionOnce();
     setStatusMessage("Saved local JSON backup.");
   };
 

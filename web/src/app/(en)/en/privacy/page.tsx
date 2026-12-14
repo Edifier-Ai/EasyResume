@@ -41,13 +41,16 @@ export default function EnPrivacyPage() {
 
         <section className="rounded-2xl border border-border bg-card p-5">
           <h2 className="text-base font-semibold text-foreground">
-            2. Zero Third-Party Trackers on the Global Site
+            2. Minimal, Content-Free Product Analytics
           </h2>
           <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-            en.esaylab.com loads zero ad pixels, zero Google Analytics cookies, and zero China
-            third-party analytics scripts. Only aggregate, content-free first-party counters (such
-            as tool execution counts) are logged, respecting browser Do Not Track and Global Privacy
-            Control signals.
+            en.esaylab.com loads zero ad pixels, zero Google Analytics cookies, zero session
+            recording, and zero China third-party analytics scripts. First-party proxied PostHog EU
+            analytics (via <code className="rounded bg-muted px-1">/_ph</code> with autocapture and
+            session replay disabled) and aggregate counters only log sanitized paths, allowlisted
+            feature actions, and visible editor engagement time, never resume text or PII. Browser
+            Do Not Track, Global Privacy Control, and the in-app analytics toggle disable reporting
+            immediately.
           </p>
         </section>
 

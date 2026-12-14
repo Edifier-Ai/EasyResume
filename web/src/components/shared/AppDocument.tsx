@@ -2,6 +2,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "@/app/globals.css";
+import { PostHogTracker } from "@/components/analytics/PostHogTracker";
 import { PublicPageViewBeacon } from "@/components/analytics/PublicPageViewBeacon";
 import { Providers } from "@/components/providers";
 import { OfflineBanner } from "@/components/shared/OfflineBanner";
@@ -139,6 +140,7 @@ export default function AppDocument({
           {children}
         </Providers>
         <PublicPageViewBeacon />
+        <PostHogTracker />
         {analytics}
       </body>
     </html>

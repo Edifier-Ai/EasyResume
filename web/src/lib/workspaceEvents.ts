@@ -14,15 +14,23 @@ import {
   type WorkspaceAnalyticsBlockReason,
 } from "./analyticsPolicy";
 import { classifyAcquisitionSource } from "./acquisitionSource";
+import { capturePostHogEvent, type PostHogProperties } from "./posthogClient";
 import {
   WORKSPACE_ACTIVE_DAY_KEY,
   recordWorkspaceEventAudit,
 } from "./privacy";
 
 export const WORKSPACE_EVENTS = [
-  // 核心工作台操作（11 项）
+  // 核心工作台操作（18 项）
   "resume_created",
   "resume_imported",
+  "editor_opened",
+  "editor_first_edit",
+  "editor_saved",
+  "editor_stay_1m",
+  "editor_stay_5m",
+  "editor_stay_15m",
+  "editor_exported_session",
   "checkup_viewed",
   "screening_run",
   "screening_preview",
@@ -81,6 +89,41 @@ export const WORKSPACE_EVENT_CATALOG: readonly WorkspaceEventCatalogItem[] = [
     event: "resume_imported",
     label: "导入简历",
     description: "仅统计导入简历的次数，不采集源文件或解析内容。",
+  },
+  {
+    event: "editor_opened",
+    label: "打开简历编辑器",
+    description: "单次浏览器会话首次打开简历编辑页时计 1 次，不采集简历 ID 或内容。",
+  },
+  {
+    event: "editor_first_edit",
+    label: "首次有效修改简历",
+    description: "单次浏览器会话在编辑器中首次修改正文或样式时计 1 次，不采集任何修改文本。",
+  },
+  {
+    event: "editor_saved",
+    label: "修改并保存成功",
+    description: "单次浏览器会话首次将编辑结果成功写入本地存储时计 1 次，不采集简历正文。",
+  },
+  {
+    event: "editor_stay_1m",
+    label: "编辑器停留满 1 分钟",
+    description: "单次浏览器会话在编辑页前台可见停留累计满 1 分钟时计 1 次。",
+  },
+  {
+    event: "editor_stay_5m",
+    label: "编辑器停留满 5 分钟",
+    description: "单次浏览器会话在编辑页前台可见停留累计满 5 分钟时计 1 次。",
+  },
+  {
+    event: "editor_stay_15m",
+    label: "编辑器停留满 15 分钟",
+    description: "单次浏览器会话在编辑页前台可见停留累计满 15 分钟时计 1 次。",
+  },
+  {
+    event: "editor_exported_session",
+    label: "单次会话完成导出",
+    description: "单次浏览器会话完成至少 1 次导出（PDF/Word/JSON/Markdown）时计 1 次。",
   },
   {
     event: "checkup_viewed",
@@ -278,12 +321,20 @@ export interface TrackWorkspaceEventResult {
   reason?: WorkspaceAnalyticsBlockReason | "ssr" | "network_error";
 }
 
+const EXPORT_FORMAT_MAP: Partial<Record<WorkspaceEventName, string>> = {
+  export_pdf: "pdf",
+  export_docx: "docx",
+  export_json: "json",
+  export_md: "md",
+};
+
 /**
  * 上报一次白名单匿名计数事件。
  * 无论发送还是跳过，都会写入 privacy.ts 审计记录，且绝不抛出异常阻断业务主流程。
  */
 export async function trackWorkspaceEvent(
-  event: WorkspaceEventName
+  event: WorkspaceEventName,
+  posthogProperties?: PostHogProperties
 ): Promise<TrackWorkspaceEventResult> {
   if (typeof window === "undefined") {
     return { sent: false, reason: "ssr" };
@@ -313,6 +364,15 @@ export async function trackWorkspaceEvent(
     label,
     status: "sent",
   });
+
+  void capturePostHogEvent(event, posthogProperties);
+  const exportFormat = EXPORT_FORMAT_MAP[event];
+  if (exportFormat) {
+    void capturePostHogEvent("export_completed", {
+      format: exportFormat,
+      ...posthogProperties,
+    });
+  }
 
   try {
     const res = await fetch("/api/events", {
@@ -354,21 +414,98 @@ export async function trackReturningDayActive(
 
 const WORKSPACE_SESSION_KEY = "er:ws-entered-session";
 const ACQUISITION_SESSION_KEY = "er:acq-source-session";
+const EDITOR_OPENED_SESSION_KEY = "er:editor-opened-session";
+const EDITOR_FIRST_EDIT_SESSION_KEY = "er:editor-first-edit-session";
+const EDITOR_SAVED_SESSION_KEY = "er:editor-saved-session";
+const EDITOR_EXPORTED_SESSION_KEY = "er:editor-exported-session";
+const EDITOR_STAY_SESSION_PREFIX = "er:editor-stay-session:";
 
-/** 单次浏览器会话进入简历工作台（/dashboard 或 /editor/*）时仅计 1 次。 */
-export async function trackWorkspaceEnteredOnce(): Promise<TrackWorkspaceEventResult> {
+async function trackSessionOnce(
+  storageKey: string,
+  event: WorkspaceEventName,
+  posthogProperties?: PostHogProperties
+): Promise<TrackWorkspaceEventResult> {
   if (typeof window === "undefined") {
     return { sent: false, reason: "ssr" };
   }
   try {
-    if (window.sessionStorage.getItem(WORKSPACE_SESSION_KEY) === "1") {
+    if (window.sessionStorage.getItem(storageKey) === "1") {
       return { sent: false };
     }
-    window.sessionStorage.setItem(WORKSPACE_SESSION_KEY, "1");
+    window.sessionStorage.setItem(storageKey, "1");
   } catch {
     return { sent: false };
   }
-  return trackWorkspaceEvent("workspace_entered");
+  return trackWorkspaceEvent(event, posthogProperties);
+}
+
+/** 单次浏览器会话进入简历工作台（/dashboard 或 /editor/*）时仅计 1 次。 */
+export async function trackWorkspaceEnteredOnce(): Promise<TrackWorkspaceEventResult> {
+  return trackSessionOnce(WORKSPACE_SESSION_KEY, "workspace_entered");
+}
+
+/** 单次浏览器会话首次打开简历编辑器时计 1 次。 */
+export async function trackEditorOpenedOnce(): Promise<TrackWorkspaceEventResult> {
+  return trackSessionOnce(EDITOR_OPENED_SESSION_KEY, "editor_opened");
+}
+
+/** 单次浏览器会话首次在编辑器中产生有效内容或样式修改时计 1 次。 */
+export async function trackEditorFirstEditOnce(): Promise<TrackWorkspaceEventResult> {
+  return trackSessionOnce(EDITOR_FIRST_EDIT_SESSION_KEY, "editor_first_edit");
+}
+
+/** 单次浏览器会话首次修改并成功保存至本地存储时计 1 次。 */
+export async function trackEditorSavedOnce(): Promise<TrackWorkspaceEventResult> {
+  return trackSessionOnce(EDITOR_SAVED_SESSION_KEY, "editor_saved");
+}
+
+/** 单次浏览器会话完成至少 1 次简历导出时计 1 次。 */
+export async function trackEditorExportedSessionOnce(): Promise<TrackWorkspaceEventResult> {
+  return trackSessionOnce(EDITOR_EXPORTED_SESSION_KEY, "editor_exported_session");
+}
+
+/** 单次浏览器会话在编辑器前台可见停留跨过指定阈值时计 1 次。 */
+export async function trackEditorStayMilestoneOnce(
+  milestone: "1m" | "5m" | "15m"
+): Promise<TrackWorkspaceEventResult> {
+  const event: WorkspaceEventName =
+    milestone === "1m"
+      ? "editor_stay_1m"
+      : milestone === "5m"
+        ? "editor_stay_5m"
+        : "editor_stay_15m";
+  return trackSessionOnce(`${EDITOR_STAY_SESSION_PREFIX}${milestone}`, event, {
+    milestone,
+  });
+}
+
+function resolveEngagementBucket(visibleSeconds: number): string {
+  if (visibleSeconds >= 900) return "15m+";
+  if (visibleSeconds >= 300) return "5-15m";
+  if (visibleSeconds >= 60) return "1-5m";
+  return "<1m";
+}
+
+/** 上报编辑器前台可见停留时长数值至 PostHog（用于均长、中位数与分位分布）。 */
+export async function trackEditorEngagementSeconds(
+  visibleSeconds: number,
+  segmentSeconds: number
+): Promise<boolean> {
+  if (typeof window === "undefined" || visibleSeconds < 5 || segmentSeconds < 5) {
+    return false;
+  }
+  const decision = evaluateWorkspaceEventPolicy({
+    analyticsEnabled: readWorkspaceAnalyticsEnabled(),
+    automated: Boolean(window.navigator?.webdriver),
+    doNotTrack: readDoNotTrack(),
+    search: window.location?.search ?? "",
+  });
+  if (!decision.allowed) return false;
+  return capturePostHogEvent("editor_engagement", {
+    visible_seconds: Math.round(visibleSeconds),
+    segment_seconds: Math.round(segmentSeconds),
+    bucket: resolveEngagementBucket(visibleSeconds),
+  });
 }
 
 /** 单次浏览器会话首次落入公开内容页时，按白名单渠道枚举计数 1 次。 */
@@ -384,13 +521,5 @@ export async function trackAcquisitionSourceOnce(): Promise<TrackWorkspaceEventR
   if (!sourceEvent) {
     return { sent: false };
   }
-  try {
-    if (window.sessionStorage.getItem(ACQUISITION_SESSION_KEY) === "1") {
-      return { sent: false };
-    }
-    window.sessionStorage.setItem(ACQUISITION_SESSION_KEY, "1");
-  } catch {
-    return { sent: false };
-  }
-  return trackWorkspaceEvent(sourceEvent);
+  return trackSessionOnce(ACQUISITION_SESSION_KEY, sourceEvent);
 }

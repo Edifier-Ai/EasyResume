@@ -2,13 +2,21 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   canCountPublicVisit,
   canLoadBaidu,
+  canLoadPostHog,
   evaluateWorkspaceEventPolicy,
+  resolveAnalyticsSite,
+  sanitizePostHogPathname,
 } from "./analyticsPolicy";
 import { classifyAcquisitionSource } from "./acquisitionSource";
 import {
   WORKSPACE_EVENT_CATALOG,
   WORKSPACE_EVENTS,
   readWorkspaceAnalyticsEnabled,
+  trackEditorExportedSessionOnce,
+  trackEditorFirstEditOnce,
+  trackEditorOpenedOnce,
+  trackEditorSavedOnce,
+  trackEditorStayMilestoneOnce,
   trackReturningDayActive,
   trackWorkspaceEvent,
 } from "./workspaceEvents";
@@ -127,6 +135,39 @@ describe("analytics privacy boundary", () => {
         search: "?audit=1",
       })
     ).toEqual({ allowed: false, reason: "audit_or_sensitive_query" });
+  });
+
+  it("enforces PostHog production origin, opt-out, DNT, and sanitizes private dynamic paths", () => {
+    const base = {
+      production: true,
+      origin: "https://resume.esaylab.com",
+      search: "",
+      automated: false,
+      doNotTrack: null,
+      analyticsEnabled: true,
+    };
+    expect(canLoadPostHog(base)).toBe(true);
+    expect(canLoadPostHog({ ...base, origin: "https://en.esaylab.com" })).toBe(true);
+    expect(resolveAnalyticsSite("https://resume.esaylab.com")).toBe("zh");
+    expect(resolveAnalyticsSite("https://en.esaylab.com")).toBe("en");
+
+    for (const patch of [
+      { production: false },
+      { origin: "http://127.0.0.1:3000" },
+      { analyticsEnabled: false },
+      { automated: true },
+      { doNotTrack: "1" },
+      { search: "?audit=1" },
+      { search: "?token=secret" },
+    ]) {
+      expect(canLoadPostHog({ ...base, ...patch })).toBe(false);
+    }
+
+    expect(sanitizePostHogPathname("/editor/res_123456")).toBe("/editor");
+    expect(sanitizePostHogPathname("/editor/res_123456/")).toBe("/editor");
+    expect(sanitizePostHogPathname("/r/share_secret_code")).toBe("/r/[code]");
+    expect(sanitizePostHogPathname("/guides/one-page-resume/")).toBe("/guides/one-page-resume");
+    expect(sanitizePostHogPathname("/")).toBe("/");
   });
 });
 
@@ -259,5 +300,49 @@ describe("workspace anonymous event tracking and privacy audit trail", () => {
       await trackWorkspaceEvent("checkup_viewed");
     }
     expect(listAiRequests()).toHaveLength(MAX_AI_REQUEST_RECORDS);
+  });
+
+  it("deduplicates editor funnel and stay milestone events per browser session", async () => {
+    const local = createMemoryStorage();
+    const session = createMemoryStorage();
+    const sentEvents: string[] = [];
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { event?: string };
+      if (parsed.event) sentEvents.push(parsed.event);
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    });
+
+    vi.stubGlobal("localStorage", local);
+    vi.stubGlobal("sessionStorage", session);
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("window", {
+      localStorage: local,
+      sessionStorage: session,
+      navigator: { webdriver: false, doNotTrack: null },
+      location: { search: "", origin: "http://127.0.0.1:3000", pathname: "/editor/demo" },
+    });
+
+    await trackEditorOpenedOnce();
+    await trackEditorOpenedOnce();
+    await trackEditorFirstEditOnce();
+    await trackEditorFirstEditOnce();
+    await trackEditorSavedOnce();
+    await trackEditorSavedOnce();
+    await trackEditorStayMilestoneOnce("1m");
+    await trackEditorStayMilestoneOnce("1m");
+    await trackEditorStayMilestoneOnce("5m");
+    await trackEditorStayMilestoneOnce("15m");
+    await trackEditorExportedSessionOnce();
+    await trackEditorExportedSessionOnce();
+
+    expect(sentEvents).toEqual([
+      "editor_opened",
+      "editor_first_edit",
+      "editor_saved",
+      "editor_stay_1m",
+      "editor_stay_5m",
+      "editor_stay_15m",
+      "editor_exported_session",
+    ]);
   });
 });
