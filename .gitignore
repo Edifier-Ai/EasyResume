@@ -12,3 +12,6 @@ tmp/
 
 # 分享快照本地 SQLite（开发期 lib/share-store.ts 默认落点；生产经 SHARE_DB_PATH 指向数据卷）
 web/data/
+
+# 本地每日运营复盘记录（含统计数据，不公开入库）
+docs/ops/daily-reviews/

@@ -20,6 +20,9 @@ map $uri $easy_resume_page_view_key {
     /api/page-view/resume-example resume-example;
     /api/page-view/guide guide;
     /api/page-view/methodology methodology;
+    /api/page-view/tools tools;
+    /api/page-view/tool tool;
+    /api/page-view/compare compare;
 }
 
 map "$request_method:$easy_resume_page_view_key:$http_x_easy_resume_audit" $easy_resume_page_view_loggable {
