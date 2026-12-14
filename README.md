@@ -1,14 +1,16 @@
-# Easy Resume · AI 简历陪练
+# Easy Resume · Free Local-First Resume Builder & ATS Toolkit（AI 简历陪练）
 
-> 免费在线简历制作、本地七维体检与 5 种招聘视角首筛。
+> **Global English Site**: <https://en.esaylab.com> · **中文主站（中国大陆直连）**: <https://resume.esaylab.com> · **License**: [MIT](LICENSE)
 
-隐私优先（Local First）的 AI 简历陪练：编辑排版、12 套模板、本地七维体检与全格式无水印导出永久免费；按需配置个人 API 密钥（API Key）后可开启 5 种招聘视角首筛与深度陪练。
+**English**: Free, open-source, local-first resume builder and ATS toolkit built with Next.js 16. Zero sign-up, zero download paywalls, zero server-side resume storage — export watermark-free selectable-text PDF & Word (`.docx`), inspect PDF ATS text layers, score bullets across 7 dimensions, match job descriptions, and crop/recolor passport & resume headshots directly in your browser.
 
-**当前版本**：`v0.4.0` · **里程碑**：M1.6（76 页 SEO/GEO 公开矩阵 + 5 个纯本地免费求职小工具 + 30 份高频岗位范文 + 17 篇写作指南 + 渠道归因匿名计数）
+**中文**：隐私优先（Local First）的免费开源在线简历制作与 AI 简历陪练。编辑排版、12 套 ATS 分级模板、本地七维体检、5 个求职小工具与 PDF / Word 无水印导出永久免费；按需配置个人 API 密钥（BYOK）后可开启 5 种招聘视角首筛与深度陪练。
+
+**当前版本**：`v0.5.0` · **双站架构**：中文站 `resume.esaylab.com`（76 页，国内直连低延迟 + 百度/必应/Google 适配） + 全球英文站 `en.esaylab.com`（37 页，Cloudflare 全球边缘加速 + 零国内第三方脚本 + 双向 `hreflang` + 英文 `/llms.txt`）
 
 **文档索引**：[需求文档](docs/PRD-M1.md) · [文案规范](docs/copy-style-guide.md) · [生产部署手册](docs/deploy/README.md) · [统计基线](docs/deploy/analytics-baseline-2026-11-13.md)
 
-**生产地址**：<https://resume.esaylab.com>
+**生产地址**：<https://resume.esaylab.com>（中文主站） · <https://en.esaylab.com>（Global English）
 
 **公开内容**：[免费工具箱](https://resume.esaylab.com/tools) · [简历打分](https://resume.esaylab.com/tools/resume-score) · [ATS 文字层检测](https://resume.esaylab.com/tools/ats-pdf-checker) · [JD 关键词匹配](https://resume.esaylab.com/tools/jd-keyword-match) · [免费证件照换底](https://resume.esaylab.com/tools/resume-photo) · [免费 Word 简历](https://resume.esaylab.com/tools/word-resume) · [12 套简历模板](https://resume.esaylab.com/resume-templates) · [30 份岗位范文](https://resume.esaylab.com/resume-examples) · [17 篇写作指南](https://resume.esaylab.com/guides) · [选型对比](https://resume.esaylab.com/compare/free-resume-builders) · [项目故事与赞助支持](https://summer2077.com/projects/easy-resume/)
 

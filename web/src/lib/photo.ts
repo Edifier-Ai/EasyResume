@@ -70,6 +70,8 @@ export interface ProcessIdPhotoOptions extends IdPhotoCropOptions, BackgroundRec
   size: IdPhotoSizeId;
   background: IdPhotoBackgroundId;
   quality?: number;
+  /** Optional custom pixel dimensions for international standards (e.g. US 2x2in 600x600, EU 35x45mm 413x531) */
+  customDimensions?: { width: number; height: number };
 }
 
 function parseHexRgb(hex: string): [number, number, number] {
@@ -399,7 +401,10 @@ export async function processIdPhoto(
   source: File | string,
   options: ProcessIdPhotoOptions
 ): Promise<string> {
-  const spec = ID_PHOTO_SIZES[options.size];
+  const baseSpec = ID_PHOTO_SIZES[options.size];
+  const spec = options.customDimensions
+    ? { ...baseSpec, width: options.customDimensions.width, height: options.customDimensions.height }
+    : baseSpec;
   const bg = ID_PHOTO_BACKGROUNDS[options.background];
   const srcUrl = typeof source === "string" ? source : await readFileAsDataUrl(source);
   const img = await loadImageElement(srcUrl);

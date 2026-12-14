@@ -1,10 +1,20 @@
-# Easy Resume · Nginx 反代（生产 https://resume.esaylab.com）
+# Easy Resume · Nginx 反代（双主站生产：中文 https://resume.esaylab.com + 全球英文 https://en.esaylab.com）
 
-# 本文件由 sites-enabled 在 http 上下文中 include，因此可在 server 外声明 map/format/upstream。
+# 本文件由 sites-enabled 在 http 上下文中 include，因此可在 server 外声明 map/format/upstream/cache。
 # 仅固定公开页分类 beacon 写入最小 JSON 日志；不记录 URI、查询串或 Referer。
 upstream easy_resume_upstream {
     server 127.0.0.1:3010;
     keepalive 32;
+}
+
+# 公开静态页微缓存：仅缓存 200 GET 公开内容页，显著降低并发抓取与全球直连源站 TTFB；
+# 严禁缓存 /api/*、工作台私密路由（/dashboard /editor /settings /r）及 >=400 错误响应。
+proxy_cache_path /var/cache/nginx/easy_resume levels=1:2 keys_zone=easy_resume_public_cache:16m max_size=256m inactive=60m use_temp_path=off;
+
+map $uri $easy_resume_bypass_cache {
+    default 0;
+    ~^/(api|dashboard|editor|settings|r)(/|$) 1;
+    ~^/(sitemap\.xml|robots\.txt|release\.json|sw\.js)$ 1;
 }
 
 map $uri $easy_resume_page_view_key {
@@ -31,9 +41,12 @@ map "$request_method:$easy_resume_page_view_key:$http_x_easy_resume_audit" $easy
 }
 
 log_format easy_resume_public escape=json
-    '{"time":"$time_iso8601","key":"$easy_resume_page_view_key",'
+    '{"time":"$time_iso8601","host":"$host","key":"$easy_resume_page_view_key",'
     '"status":$status,"requestTime":$request_time}';
 
+# ---------------------------------------------------------------------------
+# 1. 中文主站（https://resume.esaylab.com — 国内直连低延迟 + 百度蜘蛛友好）
+# ---------------------------------------------------------------------------
 server {
     listen 80;
     listen [::]:80;
@@ -50,8 +63,6 @@ server {
 }
 
 server {
-    # Ubuntu 24.04 自带 nginx 1.24，不认识 1.25.1 才加入的 `http2 on;`，
-    # 因此用 listen 参数开启 HTTP/2（新版 nginx 仅提示弃用，仍可用）。
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
     server_name resume.esaylab.com;
@@ -64,11 +75,8 @@ server {
     access_log off;
     error_log  /var/log/nginx/easy-resume/error.log;
 
-    # PDF/OCR 均在浏览器本地完成；服务端 API 不接受大文件。
     client_max_body_size 1m;
 
-    # 由 Nginx 统一负责 Brotli + Gzip 压缩；反代到本机 Node 时清空 Accept-Encoding，
-    # 避免 Node 先做 gzip 导致 Nginx 无法输出 Brotli。
     gzip on;
     gzip_vary on;
     gzip_proxied any;
@@ -77,10 +85,10 @@ server {
     gzip_types
         text/plain
         text/css
+        text/xml
         application/json
         application/javascript
         text/javascript
-        text/xml
         application/xml
         application/xml+rss
         image/svg+xml
@@ -92,10 +100,10 @@ server {
     brotli_types
         text/plain
         text/css
+        text/xml
         application/json
         application/javascript
         text/javascript
-        text/xml
         application/xml
         application/xml+rss
         image/svg+xml
@@ -157,6 +165,120 @@ server {
     }
 
     location / {
+        proxy_cache easy_resume_public_cache;
+        proxy_cache_key "$scheme://$host$uri";
+        proxy_cache_methods GET HEAD;
+        proxy_cache_valid 200 10m;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        proxy_cache_bypass $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
+        proxy_no_cache $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
+        add_header X-Origin-Cache $upstream_cache_status always;
+
+        proxy_pass http://easy_resume_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 120s;
+    }
+}
+
+# ---------------------------------------------------------------------------
+# 2. 海外英文主站（https://en.esaylab.com — Cloudflare 全球边缘加速 + 无百度脚本）
+# ---------------------------------------------------------------------------
+server {
+    listen 80;
+    listen [::]:80;
+    server_name en.esaylab.com;
+    access_log off;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name en.esaylab.com;
+
+    ssl_certificate     /etc/letsencrypt/live/en.esaylab.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/en.esaylab.com/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    access_log off;
+    error_log  /var/log/nginx/easy-resume/error.log;
+
+    client_max_body_size 1m;
+
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types
+        text/plain
+        text/css
+        text/xml
+        application/json
+        application/javascript
+        text/javascript
+        application/xml
+        application/xml+rss
+        image/svg+xml
+        application/manifest+json;
+
+    brotli on;
+    brotli_comp_level 5;
+    brotli_min_length 256;
+    brotli_types
+        text/plain
+        text/css
+        text/xml
+        application/json
+        application/javascript
+        text/javascript
+        application/xml
+        application/xml+rss
+        image/svg+xml
+        application/manifest+json;
+
+    location ^~ /api/page-view/ {
+        access_log /var/log/nginx/easy-resume/public-access.log easy_resume_public
+            if=$easy_resume_page_view_loggable;
+        proxy_pass http://easy_resume_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 120s;
+    }
+
+    location / {
+        proxy_cache easy_resume_public_cache;
+        proxy_cache_key "$scheme://$host$uri";
+        proxy_cache_methods GET HEAD;
+        proxy_cache_valid 200 10m;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        proxy_cache_bypass $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
+        proxy_no_cache $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
+        add_header X-Origin-Cache $upstream_cache_status always;
+
         proxy_pass http://easy_resume_upstream;
         proxy_http_version 1.1;
         proxy_set_header Connection "";

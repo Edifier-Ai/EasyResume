@@ -1,6 +1,8 @@
 import { publicPageViewKey } from "./publicPageViews";
 
 export const ANALYTICS_ORIGIN = "https://resume.esaylab.com";
+export const GLOBAL_ANALYTICS_ORIGIN = "https://en.esaylab.com";
+const PUBLIC_ANALYTICS_ORIGINS = new Set([ANALYTICS_ORIGIN, GLOBAL_ANALYTICS_ORIGIN]);
 export const BAIDU_SCRIPT_URL = "https://hm.baidu.com/hm.js?18a36571df3afce699ade1dab6d3b8c1";
 
 const SENSITIVE_QUERY_KEYS = new Set([
@@ -43,7 +45,7 @@ export function canCountPublicVisit(input: {
   // （PublicAnalytics 仅上报白名单 pathname，不发送 query/hash）。
   return (
     input.production &&
-    input.origin === ANALYTICS_ORIGIN &&
+    PUBLIC_ANALYTICS_ORIGINS.has(input.origin) &&
     !input.automated &&
     !isDoNotTrackEnabled(input.doNotTrack) &&
     !hasExcludedAnalyticsQuery(input.search) &&
@@ -52,8 +54,12 @@ export function canCountPublicVisit(input: {
 }
 
 export function canLoadBaidu(input: Parameters<typeof canCountPublicVisit>[0]): boolean {
-  // The privacy page contains a local storage/network inspector.
-  return canCountPublicVisit(input) && input.pathname.replace(/\/+$/, "") !== "/privacy";
+  // Baidu Tongji only runs on the Chinese public site (never on en.esaylab.com or /privacy).
+  return (
+    input.origin === ANALYTICS_ORIGIN &&
+    canCountPublicVisit(input) &&
+    input.pathname.replace(/\/+$/, "") !== "/privacy"
+  );
 }
 
 export type WorkspaceAnalyticsBlockReason =

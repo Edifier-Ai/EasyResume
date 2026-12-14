@@ -3,10 +3,11 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, ShieldCheck, X } from "lucide-react";
+import { Globe, Menu, ShieldCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Brand } from "@/components/shared/Brand";
 import { ThemeToggle } from "@/components/shared/ThemeToggle";
+import { GLOBAL_SITE_URL } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const NAV_LINKS = [
@@ -53,6 +54,11 @@ export function SiteHeader() {
             <Link href="/privacy" prefetch={false}>
               <ShieldCheck className="size-4" /> 隐私
             </Link>
+          </Button>
+          <Button variant="ghost" size="sm" asChild>
+            <a href={GLOBAL_SITE_URL} hrefLang="en" title="Global English Site">
+              <Globe className="size-3.5" /> EN
+            </a>
           </Button>
           <ThemeToggle />
           <Button size="sm" asChild className="ml-1">
@@ -114,6 +120,14 @@ export function SiteHeader() {
             >
               <ShieldCheck className="size-4 text-primary" /> 隐私政策与自查
             </Link>
+            <a
+              href={GLOBAL_SITE_URL}
+              hrefLang="en"
+              onClick={() => setMenuOpen(false)}
+              className="flex items-center gap-1.5 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent"
+            >
+              <Globe className="size-4 text-primary" /> Global English Site
+            </a>
           </div>
         </nav>
       )}

@@ -39,8 +39,9 @@ export const WORKSPACE_EVENTS = [
   "tool_ats_checked",
   "tool_jd_matched",
   "tool_photo_exported",
+  "en_builder_exported",
   "mobile_send_to_pc",
-  // 白名单渠道来源归类（8 项，不发送原始 URL 或 Referer）
+  // 白名单渠道来源归类（12 项，不发送原始 URL 或 Referer）
   "src_baidu",
   "src_bing",
   "src_google",
@@ -49,6 +50,10 @@ export const WORKSPACE_EVENTS = [
   "src_zhihu",
   "src_bilibili",
   "src_community",
+  "src_github",
+  "src_reddit",
+  "src_hackernews",
+  "src_producthunt",
 ] as const;
 
 export type WorkspaceEventName = (typeof WORKSPACE_EVENTS)[number];
@@ -153,6 +158,11 @@ export const WORKSPACE_EVENT_CATALOG: readonly WorkspaceEventCatalogItem[] = [
     description: "仅统计本地证件照导出次数，图片全程不上传服务器。",
   },
   {
+    event: "en_builder_exported",
+    label: "海外英文简历编辑器导出",
+    description: "仅统计海外英文站本地导出 PDF/DOCX 的次数，不采集任何正文内容。",
+  },
+  {
     event: "mobile_send_to_pc",
     label: "复制网址发电脑编辑",
     description: "仅统计移动端复制站址继续编辑的点击次数，不含任何设备标识。",
@@ -196,6 +206,26 @@ export const WORKSPACE_EVENT_CATALOG: readonly WorkspaceEventCatalogItem[] = [
     event: "src_community",
     label: "来源归类：社区、导航与分享",
     description: "归类来自技术社区、开源周刊、导航站或脱敏分享页的次数，不上传具体链接。",
+  },
+  {
+    event: "src_github",
+    label: "来源归类：GitHub / 开源榜单",
+    description: "按固定分类计 1 次，不上传具体仓库或 Issue 链接。",
+  },
+  {
+    event: "src_reddit",
+    label: "来源归类：Reddit",
+    description: "按固定分类计 1 次，不上传帖子链接。",
+  },
+  {
+    event: "src_hackernews",
+    label: "来源归类：Hacker News",
+    description: "按固定分类计 1 次，不上传帖子链接。",
+  },
+  {
+    event: "src_producthunt",
+    label: "来源归类：Product Hunt",
+    description: "按固定分类计 1 次，不上传具体页面链接。",
   },
 ] as const;
 

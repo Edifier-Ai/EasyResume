@@ -9,6 +9,7 @@
  */
 
 const DEFAULT_BASE_URL = "https://resume.esaylab.com";
+const DEFAULT_GLOBAL_URL = "https://en.esaylab.com";
 const AUDIT_HEADERS = {
   "user-agent": "EasyResumeDailyGrowthCheck/1.0 (+https://resume.esaylab.com)",
   "X-Easy-Resume-Audit": "1",
@@ -121,6 +122,10 @@ async function main() {
     "src_zhihu",
     "src_bilibili",
     "src_community",
+    "src_github",
+    "src_reddit",
+    "src_hackernews",
+    "src_producthunt",
   ];
   const toolKeys = [
     "workspace_entered",
@@ -129,6 +134,7 @@ async function main() {
     "tool_ats_checked",
     "tool_jd_matched",
     "tool_photo_exported",
+    "en_builder_exported",
     "mobile_send_to_pc",
   ];
   const coreKeys = [
@@ -148,9 +154,28 @@ async function main() {
   const pick = (obj, keys) =>
     Object.fromEntries(keys.map((k) => [k, Number(obj?.[k] ?? 0)]));
 
+  const [enHomeRes, enSitemapRes, enRobotsRes, enLlmsRes] = await Promise.all([
+    fetchTimed(`${DEFAULT_GLOBAL_URL}/`),
+    fetchTimed(`${DEFAULT_GLOBAL_URL}/sitemap.xml`),
+    fetchTimed(`${DEFAULT_GLOBAL_URL}/robots.txt`),
+    fetchTimed(`${DEFAULT_GLOBAL_URL}/llms.txt`),
+  ]);
+  const enSitemapUrls = [...enSitemapRes.text.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g)].map((m) => m[1]);
+
   const report = {
     checkedAt: new Date().toISOString(),
     origin,
+    globalSite: {
+      origin: DEFAULT_GLOBAL_URL,
+      homeStatus: enHomeRes.status,
+      homeElapsedMs: enHomeRes.elapsedMs,
+      server: enHomeRes.server,
+      robotsStatus: enRobotsRes.status,
+      sitemapStatus: enSitemapRes.status,
+      sitemapUrlCount: enSitemapUrls.length,
+      llmsTxtStatus: enLlmsRes.status,
+      llmsTxtBytes: enLlmsRes.bytes,
+    },
     release: safeJson(releaseRes.text),
     health: {
       status: healthRes.status,

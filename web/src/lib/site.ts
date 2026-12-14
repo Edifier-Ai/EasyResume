@@ -13,9 +13,33 @@
  */
 
 const ENV_URL = process.env.NEXT_PUBLIC_SITE_URL?.trim();
+const ENV_GLOBAL_URL = process.env.NEXT_PUBLIC_GLOBAL_SITE_URL?.trim();
 
 /** 规范站点源（origin），无尾斜杠。 */
 export const SITE_URL: string = (ENV_URL && ENV_URL.replace(/\/+$/, "")) || "https://resume.esaylab.com";
+
+/** 海外英文主站规范源（origin），经 Cloudflare 全球边缘节点分发，无尾斜杠。 */
+export const GLOBAL_SITE_URL: string =
+  (ENV_GLOBAL_URL && ENV_GLOBAL_URL.replace(/\/+$/, "")) || "https://en.esaylab.com";
+
+export const GLOBAL_SITE_NAME = "Easy Resume";
+export const GLOBAL_SITE_TAGLINE = "Free Local-First Resume Builder & ATS Checker";
+export const GLOBAL_SITE_DESCRIPTION =
+  "Free, open-source, local-first resume builder and ATS toolkit. No sign-up, no watermarks, no cloud upload — export ATS-friendly PDF & Word (.docx), check PDF text layers, score bullets, match job descriptions, and resize ID photos directly in your browser.";
+
+export function localeAlternates(zhPath: string, enPath: string): {
+  languages: Record<string, string>;
+} {
+  const normZh = zhPath === "/" ? "" : zhPath.replace(/\/+$/, "");
+  const normEn = enPath === "/" ? "" : enPath.replace(/\/+$/, "");
+  return {
+    languages: {
+      "zh-CN": `${SITE_URL}${normZh || "/"}`,
+      en: `${GLOBAL_SITE_URL}${normEn || "/"}`,
+      "x-default": `${GLOBAL_SITE_URL}${normEn || "/"}`,
+    },
+  };
+}
 
 /** 品牌与品类口径（全站统一为 Easy Resume · AI 简历陪练） */
 export const SITE_NAME = "Easy Resume";

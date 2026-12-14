@@ -70,6 +70,18 @@ describe("analytics privacy boundary", () => {
     expect(canCountPublicVisit({ ...publicVisit, pathname: "/editor/private-id" })).toBe(false);
   });
 
+  it("counts first-party visits on en.esaylab.com without ever loading Baidu Tongji", () => {
+    const enVisit = {
+      ...publicVisit,
+      origin: "https://en.esaylab.com",
+      pathname: "/tools/ats-pdf-checker",
+    };
+    expect(canCountPublicVisit(enVisit)).toBe(true);
+    expect(canLoadBaidu(enVisit)).toBe(false);
+    expect(canCountPublicVisit({ ...enVisit, pathname: "/examples/software-engineer" })).toBe(true);
+    expect(canLoadBaidu({ ...enVisit, pathname: "/" })).toBe(false);
+  });
+
   it("evaluates workspace anonymous counter policy with user opt-out, DNT, webdriver and audit query", () => {
     expect(
       evaluateWorkspaceEventPolicy({

@@ -6,7 +6,11 @@ export type AcquisitionSourceEvent =
   | "src_xhs"
   | "src_zhihu"
   | "src_bilibili"
-  | "src_community";
+  | "src_community"
+  | "src_github"
+  | "src_reddit"
+  | "src_hackernews"
+  | "src_producthunt";
 
 const UTM_SOURCE_MAP: Readonly<Record<string, AcquisitionSourceEvent>> = {
   baidu: "src_baidu",
@@ -29,13 +33,23 @@ const UTM_SOURCE_MAP: Readonly<Record<string, AcquisitionSourceEvent>> = {
   zhihu: "src_zhihu",
   bilibili: "src_bilibili",
   bili: "src_bilibili",
+  github: "src_github",
+  hellogithub: "src_github",
+  reddit: "src_reddit",
+  hn: "src_hackernews",
+  hackernews: "src_hackernews",
+  producthunt: "src_producthunt",
+  ph: "src_producthunt",
   v2ex: "src_community",
   juejin: "src_community",
   sspai: "src_community",
-  github: "src_community",
   ruanyf: "src_community",
   linuxdo: "src_community",
   nowcoder: "src_community",
+  cnblogs: "src_community",
+  csdn: "src_community",
+  devto: "src_community",
+  alternativeto: "src_community",
   nav: "src_community",
   share: "src_community",
 };
@@ -85,15 +99,36 @@ const REFERRER_HOST_RULES: ReadonlyArray<{
     patterns: [/(^|\.)bilibili\.com$/i, /(^|\.)b23\.tv$/i],
   },
   {
+    event: "src_github",
+    patterns: [/(^|\.)github\.com$/i, /(^|\.)hellogithub\.com$/i],
+  },
+  {
+    event: "src_reddit",
+    patterns: [/(^|\.)reddit\.com$/i, /(^|\.)redd\.it$/i],
+  },
+  {
+    event: "src_hackernews",
+    patterns: [/(^|\.)news\.ycombinator\.com$/i],
+  },
+  {
+    event: "src_producthunt",
+    patterns: [/(^|\.)producthunt\.com$/i],
+  },
+  {
     event: "src_community",
     patterns: [
       /(^|\.)v2ex\.com$/i,
       /(^|\.)juejin\.cn$/i,
       /(^|\.)sspai\.com$/i,
-      /(^|\.)github\.com$/i,
       /(^|\.)ruanyifeng\.com$/i,
       /(^|\.)linux\.do$/i,
       /(^|\.)nowcoder\.com$/i,
+      /(^|\.)cnblogs\.com$/i,
+      /(^|\.)csdn\.net$/i,
+      /(^|\.)segmentfault\.com$/i,
+      /(^|\.)oschina\.net$/i,
+      /(^|\.)dev\.to$/i,
+      /(^|\.)alternativeto\.net$/i,
       /(^|\.)appinn\.com$/i,
       /(^|\.)iplaysoft\.com$/i,
       /(^|\.)summer2077\.com$/i,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import sitemap from "./sitemap";
+import { buildEnSitemapXml } from "./(en)/en/sitemap.xml/route";
 
 describe("public sitemap", () => {
   it("contains only unique canonical public URLs with stable content dates", () => {
@@ -23,5 +24,18 @@ describe("public sitemap", () => {
     expect(entries.find((entry) => entry.url.endsWith("/resume-templates/classic"))?.lastModified).toBe("2026-12-13");
     expect(entries.find((entry) => entry.url.endsWith("/resume-examples/java-backend"))?.lastModified).toBe("2026-12-14");
     expect(entries.find((entry) => entry.url.endsWith("/guides/postgrad-to-spring-recruitment"))?.lastModified).toBe("2026-12-14");
+  });
+
+  it("emits canonical Global English sitemap with 37 unique URLs and hreflang alternates", () => {
+    const xml = buildEnSitemapXml();
+    const locs = Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), (m) => m[1]);
+    expect(locs).toHaveLength(37);
+    expect(new Set(locs).size).toBe(37);
+    expect(locs.every((u) => u.startsWith("https://en.esaylab.com/"))).toBe(true);
+    expect(locs).toContain("https://en.esaylab.com/");
+    expect(locs).toContain("https://en.esaylab.com/tools/resume-builder");
+    expect(locs).toContain("https://en.esaylab.com/compare/zety-resume-io-alternatives");
+    expect(xml).toContain('hreflang="zh-CN"');
+    expect(xml).toContain('hreflang="x-default"');
   });
 });

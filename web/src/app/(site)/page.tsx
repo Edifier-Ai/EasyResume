@@ -7,7 +7,13 @@ import { FreePromise } from "@/components/home/landing/FreePromise";
 import { Faq } from "@/components/home/landing/Faq";
 import { ClosingCta } from "@/components/home/landing/Closing";
 import { JsonLd, softwareApplicationJsonLd } from "@/lib/jsonld";
-import { SITE_NAME, SITE_NAME_ZH, SITE_OG_IMAGE, SITE_AUTHOR } from "@/lib/site";
+import {
+  SITE_NAME,
+  SITE_NAME_ZH,
+  SITE_OG_IMAGE,
+  SITE_AUTHOR,
+  localeAlternates,
+} from "@/lib/site";
 
 /**
  * 首页 metadata（P0 §页面 Metadata / §首页搜索意图）。
@@ -20,7 +26,10 @@ export const metadata: Metadata = {
   },
   description:
     "免注册的免费在线简历制作工具：在线编辑、12 套模板、本地七维体检、岗位 JD 匹配及 PDF / Word 无水印导出永久免费；配置个人 API 密钥可开启 5 种招聘视角首筛、深度体检与对话改写。",
-  alternates: { canonical: "/" },
+  alternates: {
+    canonical: "/",
+    ...localeAlternates("/", "/"),
+  },
   authors: [{ name: SITE_AUTHOR }],
   openGraph: {
     title: `免费在线简历制作 · 简历体检｜${SITE_NAME} ${SITE_NAME_ZH}`,

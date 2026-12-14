@@ -21,24 +21,31 @@ const PUBLIC_PAGE_VIEW_KEY_SET = new Set<string>(PUBLIC_PAGE_VIEW_KEYS);
 
 const EXACT_PUBLIC_PAGES = new Map<string, PublicPageViewKey>([
   ["/", "home"],
+  ["/en", "home"],
   ["/privacy", "privacy"],
+  ["/en/privacy", "privacy"],
   ["/resume-builder", "resume-builder"],
   ["/ats-resume-check", "ats-resume-check"],
   ["/ai-resume-review", "ai-resume-review"],
   ["/resume-templates", "resume-templates"],
   ["/resume-examples", "resume-examples"],
+  ["/examples", "resume-examples"],
+  ["/en/examples", "resume-examples"],
   ["/guides", "guide"],
+  ["/en/guides", "guide"],
   ["/tools", "tools"],
+  ["/en/tools", "tools"],
   ["/compare/free-resume-builders", "compare"],
 ]);
 
 // 严格匹配小写 kebab-case slug，阻断外部括号黏连等非法 404 路径污染统计报表
 const VALID_SLUG = "[a-z0-9]+(?:-[a-z0-9]+)*";
 const TEMPLATE_DETAIL_RE = new RegExp(`^/resume-templates/${VALID_SLUG}$`);
-const EXAMPLE_DETAIL_RE = new RegExp(`^/resume-examples/${VALID_SLUG}$`);
-const GUIDE_DETAIL_RE = new RegExp(`^/guides/${VALID_SLUG}$`);
+const EXAMPLE_DETAIL_RE = new RegExp(`^(?:/en)?/(?:resume-examples|examples)/${VALID_SLUG}$`);
+const GUIDE_DETAIL_RE = new RegExp(`^(?:/en)?/guides/${VALID_SLUG}$`);
 const METHODOLOGY_DETAIL_RE = new RegExp(`^/methodology/${VALID_SLUG}$`);
-const TOOL_DETAIL_RE = new RegExp(`^/tools/${VALID_SLUG}$`);
+const TOOL_DETAIL_RE = new RegExp(`^(?:/en)?/tools/${VALID_SLUG}$`);
+const COMPARE_DETAIL_RE = new RegExp(`^(?:/en)?/compare/${VALID_SLUG}$`);
 
 /**
  * Map only marketing/content routes to fixed, non-sensitive metric names.
@@ -55,6 +62,7 @@ export function publicPageViewKey(pathname: string): PublicPageViewKey | null {
   if (GUIDE_DETAIL_RE.test(normalized)) return "guide";
   if (METHODOLOGY_DETAIL_RE.test(normalized)) return "methodology";
   if (TOOL_DETAIL_RE.test(normalized)) return "tool";
+  if (COMPARE_DETAIL_RE.test(normalized)) return "compare";
   return null;
 }
 

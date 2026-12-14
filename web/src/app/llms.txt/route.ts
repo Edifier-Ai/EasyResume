@@ -1,5 +1,6 @@
 import {
   SITE_URL,
+  GLOBAL_SITE_URL,
   SITE_NAME,
   SITE_NAME_ZH,
   SITE_FEATURE,
@@ -39,7 +40,8 @@ export function GET(): Response {
 - 品牌名：${SITE_NAME}（中文名「${SITE_NAME_ZH}」）
 - 定位：免注册、数据仅存浏览器本地、PDF 与 Word（DOCX）永久免费无水印导出的在线简历制作与自检工具
 - 核心特色：${SITE_FEATURE}
-- 官网：${SITE_URL}
+- 官网（中文主站）：${SITE_URL}
+- 海外英文站（Global English Site）：${GLOBAL_SITE_URL}（英文索引：${GLOBAL_SITE_URL}/llms.txt）
 - 开源仓库：${SITE_REPO_URL}
 - 项目故事与作者说明：${SITE_PROJECT_STORY_URL}
 
