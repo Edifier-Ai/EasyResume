@@ -268,17 +268,90 @@ server {
         proxy_read_timeout 120s;
     }
 
-    location / {
+    # 去重：en.esaylab.com/en* 永久 308 归一为无 /en 前缀的规范英文 URL
+    location = /en {
+        return 308 https://en.esaylab.com/$is_args$args;
+    }
+    location ~ ^/en/(.*)$ {
+        return 308 https://en.esaylab.com/$1$is_args$args;
+    }
+
+    # 英文站高频短链 308 永久重定向
+    location = /builder { return 308 https://en.esaylab.com/tools/resume-builder; }
+    location = /resume-builder { return 308 https://en.esaylab.com/tools/resume-builder; }
+    location = /ats { return 308 https://en.esaylab.com/tools/ats-pdf-checker; }
+    location = /score { return 308 https://en.esaylab.com/tools/resume-score; }
+    location = /jd { return 308 https://en.esaylab.com/tools/jd-keyword-match; }
+    location = /photo { return 308 https://en.esaylab.com/tools/resume-photo; }
+    location = /compare { return 308 https://en.esaylab.com/compare/free-resume-builders; }
+
+    # 英文主站页面与 SEO/GEO 端点：由 Nginx 零额外跳数直接重写至 Next /en/* 并启用微缓存
+    location = / {
         proxy_cache easy_resume_public_cache;
         proxy_cache_key "$scheme://$host$uri";
         proxy_cache_methods GET HEAD;
         proxy_cache_valid 200 10m;
         proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
         proxy_cache_lock on;
-        proxy_cache_bypass $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
-        proxy_no_cache $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
+        proxy_cache_bypass $http_rsc $http_next_router_state_tree;
+        proxy_no_cache $http_rsc $http_next_router_state_tree;
         add_header X-Origin-Cache $upstream_cache_status always;
 
+        rewrite ^/$ /en break;
+        proxy_pass http://easy_resume_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Er-Internal-En-Rewrite "1";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 120s;
+    }
+
+    location ~ ^/(sitemap\.xml|robots\.txt|llms\.txt|llms-full\.txt)$ {
+        rewrite ^/(.*)$ /en/$1 break;
+        proxy_pass http://easy_resume_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Er-Internal-En-Rewrite "1";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 120s;
+    }
+
+    location ~ ^/(tools|examples|guides|compare|privacy)(/.*)?$ {
+        proxy_cache easy_resume_public_cache;
+        proxy_cache_key "$scheme://$host$uri";
+        proxy_cache_methods GET HEAD;
+        proxy_cache_valid 200 10m;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        proxy_cache_bypass $http_rsc $http_next_router_state_tree;
+        proxy_no_cache $http_rsc $http_next_router_state_tree;
+        add_header X-Origin-Cache $upstream_cache_status always;
+
+        rewrite ^/(.*)$ /en/$1 break;
+        proxy_pass http://easy_resume_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Accept-Encoding "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Er-Internal-En-Rewrite "1";
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Request-ID $request_id;
+        proxy_read_timeout 120s;
+    }
+
+    location / {
         proxy_pass http://easy_resume_upstream;
         proxy_http_version 1.1;
         proxy_set_header Connection "";

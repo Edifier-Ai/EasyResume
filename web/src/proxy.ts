@@ -67,6 +67,9 @@ export function proxy(request: NextRequest): NextResponse {
 
   const rewriteToEn = (targetPath: string): NextResponse => {
     const url = request.nextUrl.clone();
+    if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
+      url.protocol = "http:";
+    }
     url.pathname = targetPath;
     const headers = new Headers(request.headers);
     headers.set("x-er-internal-en-rewrite", "1");
