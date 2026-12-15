@@ -13,7 +13,7 @@ proxy_cache_path /var/cache/nginx/easy_resume levels=1:2 keys_zone=easy_resume_p
 
 map $uri $easy_resume_bypass_cache {
     default 0;
-    ~^/(api|_ph|dashboard|editor|settings|r)(/|$) 1;
+    ~^/(api|_ph|_next/image|dashboard|editor|settings|r)(/|$) 1;
     ~^/(sitemap\.xml|robots\.txt|release\.json|sw\.js)$ 1;
 }
 
@@ -71,6 +71,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/resume.esaylab.com/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    ssl_buffer_size 4k;
 
     access_log off;
     error_log  /var/log/nginx/easy-resume/error.log;
@@ -195,9 +196,11 @@ server {
         proxy_cache_methods GET HEAD;
         proxy_cache_valid 200 10m;
         proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_background_update on;
         proxy_cache_lock on;
-        proxy_cache_bypass $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
-        proxy_no_cache $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree;
+        proxy_ignore_headers Vary Cache-Control;
+        proxy_cache_bypass $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree $http_next_router_prefetch $http_next_router_segment_prefetch;
+        proxy_no_cache $easy_resume_bypass_cache $http_rsc $http_next_router_state_tree $http_next_router_prefetch $http_next_router_segment_prefetch;
         add_header X-Origin-Cache $upstream_cache_status always;
 
         proxy_pass http://easy_resume_upstream;
@@ -240,6 +243,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/en.esaylab.com/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    ssl_buffer_size 4k;
 
     access_log off;
     error_log  /var/log/nginx/easy-resume/error.log;
@@ -342,9 +346,11 @@ server {
         proxy_cache_methods GET HEAD;
         proxy_cache_valid 200 10m;
         proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_background_update on;
         proxy_cache_lock on;
-        proxy_cache_bypass $http_rsc $http_next_router_state_tree;
-        proxy_no_cache $http_rsc $http_next_router_state_tree;
+        proxy_ignore_headers Vary Cache-Control;
+        proxy_cache_bypass $http_rsc $http_next_router_state_tree $http_next_router_prefetch $http_next_router_segment_prefetch;
+        proxy_no_cache $http_rsc $http_next_router_state_tree $http_next_router_prefetch $http_next_router_segment_prefetch;
         add_header X-Origin-Cache $upstream_cache_status always;
 
         rewrite ^/$ /en break;
@@ -382,9 +388,11 @@ server {
         proxy_cache_methods GET HEAD;
         proxy_cache_valid 200 10m;
         proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_background_update on;
         proxy_cache_lock on;
-        proxy_cache_bypass $http_rsc $http_next_router_state_tree;
-        proxy_no_cache $http_rsc $http_next_router_state_tree;
+        proxy_ignore_headers Vary Cache-Control;
+        proxy_cache_bypass $http_rsc $http_next_router_state_tree $http_next_router_prefetch $http_next_router_segment_prefetch;
+        proxy_no_cache $http_rsc $http_next_router_state_tree $http_next_router_prefetch $http_next_router_segment_prefetch;
         add_header X-Origin-Cache $upstream_cache_status always;
 
         rewrite ^/(.*)$ /en/$1 break;

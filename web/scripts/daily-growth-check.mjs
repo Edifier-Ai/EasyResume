@@ -58,6 +58,8 @@ async function fetchTimed(url) {
       text,
       location: res.headers.get("location"),
       server: res.headers.get("server"),
+      originCache: res.headers.get("x-origin-cache"),
+      contentEncoding: res.headers.get("content-encoding"),
     };
   } catch (err) {
     return {
@@ -68,6 +70,8 @@ async function fetchTimed(url) {
       text: "",
       location: null,
       server: null,
+      originCache: null,
+      contentEncoding: null,
       error: err instanceof Error ? err.message : String(err),
     };
   }
@@ -94,19 +98,21 @@ async function main() {
       fetchTimed(`${origin}/llms-full.txt`),
     ]);
 
-  const routeChecks = await Promise.all(
-    CORE_ROUTES.map(async (path) => {
-      const r = await fetchTimed(`${origin}${path}`);
-      return {
-        path,
-        status: r.status,
-        elapsedMs: r.elapsedMs,
-        bytes: r.bytes,
-        location: r.location,
-        error: r.error ?? null,
-      };
-    })
-  );
+  // 顺序巡检核心公开路由：复用 keep-alive 连接，避免 10 路同时建连造成跨境链路排队失真。
+  const routeChecks = [];
+  for (const path of CORE_ROUTES) {
+    const r = await fetchTimed(`${origin}${path}`);
+    routeChecks.push({
+      path,
+      status: r.status,
+      elapsedMs: r.elapsedMs,
+      bytes: r.bytes,
+      originCache: r.originCache,
+      contentEncoding: r.contentEncoding,
+      location: r.location,
+      error: r.error ?? null,
+    });
+  }
 
   const sitemapUrls = [...sitemapRes.text.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/g)].map((m) => m[1]);
   const eventsJson = safeJson(eventsRes.text);
